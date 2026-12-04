@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IMAGE TOOLS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%230369A1'/></svg>">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Перейти к инструментам</a>
+
+  <!-- Компактная командная шапка -->
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <a href="/" class="brand" data-nav="home" aria-label="IMAGE TOOLS — главная">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect width="28" height="28" rx="6" fill="var(--accent)"/>
+          <path d="M8 10h12M8 14h8M8 18h10" stroke="var(--accent-ink)" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+        <span class="brand__name">IMAGE TOOLS</span>
+      </a>
+
+      <div class="cmd-search">
+        <span class="cmd-search__icon" data-icon="search"></span>
+        <label for="global-tool-search" class="sr-only">Быстрый поиск инструмента</label>
+        <input id="global-tool-search" type="search" class="cmd-search__input" placeholder="Найти инструмент: сжатие, HEIC, обрезка, PDF...">
+        <kbd class="cmd-search__kbd" aria-hidden="true">/</kbd>
+      </div>
+
+      <nav class="quick-header-nav" aria-label="Быстрые инструменты">
+        <a class="qnav-btn" href="%BASE_URL%" data-nav="home" aria-current="page">Каталог</a>
+        <a class="qnav-btn" href="%BASE_URL%compress/" data-nav="compress">Сжать</a>
+        <a class="qnav-btn" href="%BASE_URL%crop/" data-nav="crop">Обрезать</a>
+      </nav>
+
+      <div class="header-right">
+        <span class="local-pill" title="Файлы открываются только в вашем браузере">
+          <span data-icon="shield"></span>
+          <span>Без сервера</span>
+        </span>
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Переключить на тёмную тему" title="Сменить тему">
+          <span id="theme-icon"></span>
+        </button>
+        <button type="button" class="icon-btn mobile-menu-btn" id="mobile-menu-toggle" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Меню">
+          <span id="menu-icon"></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-drawer" id="mobile-drawer" hidden>
+      <div class="container mobile-drawer__inner">
+        <a class="mobile-nav-item" href="%BASE_URL%" data-nav="home">Все инструменты</a>
+        <a class="mobile-nav-item" href="%BASE_URL%compress/" data-nav="compress">Сжать фото</a>
+        <a class="mobile-nav-item" href="%BASE_URL%crop/" data-nav="crop">Обрезать фото</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="main-shell" tabindex="-1">
+    <!-- ==================== HOME VIEW ==================== -->
+    <section id="view-home" class="view-section" aria-labelledby="utility-title">
+      <div class="container utility-home">
+        <!-- Верхняя компактная панель быстрого старта (без раздутого Hero) -->
+        <div class="action-ribbon">
+          <div class="action-ribbon__intro">
+            <h1 id="utility-title" class="utility-h1" tabindex="-1">Инструменты для фото в браузере</h1>
+            <p class="utility-sub">Бесплатно, без регистрации. Фото остаются на вашем устройстве.</p>
+            <div class="top-4-chips" aria-label="Частые действия">
+              <a class="fast-chip fast-chip--accent" href="%BASE_URL%compress/" data-nav="compress">
+                <span data-icon="compress"></span>
+                <span>Сжать фото</span>
+              </a>
+              <a class="fast-chip" href="%BASE_URL%crop/" data-nav="crop">
+                <span data-icon="crop"></span>
+                <span>Обрезать кадр</span>
+              </a>
+              <a class="fast-chip" href="%BASE_URL%compress-target/" data-nav="compress-target">
+                <span data-icon="target"></span>
+                <span>Сжать до КБ</span>
+              </a>
+              <a class="fast-chip" href="%BASE_URL%convert/" data-nav="convert">
+                <span data-icon="convert"></span>
+                <span>Конвертация</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Встроенная компактная Drop-зона на первом экране -->
+          <div class="ribbon-drop" id="home-dropzone">
+            <div class="ribbon-drop__icon" data-icon="upload"></div>
+            <div class="ribbon-drop__copy">
+              <strong>Быстрый старт с файлом</strong>
+              <span>Перетащите фото сюда или выберите с устройства.</span>
+            </div>
+            <button type="button" class="btn btn--primary btn--sm" data-choose="home-file-input">Выбрать фото</button>
+            <input id="home-file-input" type="file" accept="image/*" multiple hidden>
+          </div>
+        </div>
+
+        <!-- Панель фильтрации и масштабирования -->
+        <div id="catalog-search" class="directory-toolbar">
+          <div class="cat-tabs" id="u-cat-tabs" role="group" aria-label="Категории инструментов"></div>
+
+          <div class="directory-toolbar__right">
+            <div class="mobile-search-wrap">
+              <label for="mobile-tool-search" class="sr-only">Поиск инструмента</label>
+              <input id="mobile-tool-search" type="search" class="input" placeholder="Поиск инструмента...">
+            </div>
+          </div>
+        </div>
+
+        <!-- Уровень 1: 4 ключевых инструмента (крупные приоритетные плитки) -->
+        <div id="u-featured-section" class="u-section">
+          <h2 class="u-section-title">Востребованные задачи</h2>
+          <div class="featured-grid" id="u-featured-grid"></div>
+        </div>
+
+        <!-- Уровень 2: Остальные инструменты каталога в плотном сканируемом виде -->
+        <div class="u-section">
+            <h2 class="u-section-title" id="u-all-heading" aria-live="polite">Все инструменты каталога</h2>
+          <div class="compact-grid" id="u-compact-grid"></div>
+          <div id="u-empty-state" class="u-empty" hidden>
+            <p>Инструмент не найден. Попробуйте другой запрос (например: «HEIC», «PDF», «EXIF»).</p>
+            <button type="button" class="btn btn--secondary btn--sm" id="u-reset-filter">Сбросить фильтры</button>
+          </div>
+        </div>
+
+        <!-- Компактная плашка конфиденциальности -->
+        <div class="privacy-bar">
+          <span class="privacy-bar__icon" data-icon="lock"></span>
+          <p><strong>Фото остаются в браузере.</strong> Файлы не отправляются на сервер.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-tool" aria-labelledby="tool-title" hidden></section>
+    <section id="view-not-found" class="container ws-body" aria-labelledby="not-found-title" hidden>
+      <h1 id="not-found-title" tabindex="-1">Страница не найдена</h1>
+      <a class="btn btn--primary" href="%BASE_URL%" data-nav="home">Все инструменты</a>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container site-footer__inner">
+      <div><strong>IMAGE TOOLS</strong></div>
+      <div class="site-footer__nav">
+        <a class="footer-link" href="%BASE_URL%" data-nav="home">Каталог</a>
+        <a class="footer-link" href="%BASE_URL%compress/" data-nav="compress">Сжать фото</a>
+        <a class="footer-link" href="%BASE_URL%crop/" data-nav="crop">Обрезать фото</a>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="/src/app.ts"></script>
+</body>
+</html>

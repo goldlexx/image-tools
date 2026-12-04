@@ -1,0 +1,316 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { resolve, extname, sep } from 'node:path';
+import { chromium, firefox, webkit } from 'playwright';
+import axe from 'axe-core';
+import { tools, toolPath } from '../src/tools.ts';
+import './headers.mjs';
+import { verifyCompression } from './compression.mjs';
+import { verifyRegression } from './regression.mjs';
+import { base } from '../scripts/base.mjs';
+import { inspectFiles, standardImages, heifImages, maxFileBytes } from '../src/core/files.ts';
+
+const resultDir = resolve(process.env.IMAGE_TOOLS_QA_DIR ?? 'qa-results');
+await mkdir(resultDir, { recursive: true });
+const dist = resolve('dist');
+const mime = { '.css': 'text/css', '.js': 'text/javascript', '.html': 'text/html; charset=utf-8', '.woff2': 'font/woff2' };
+const server = createServer(async (req, res) => {
+  const request = new URL(req.url, 'http://localhost');
+  if (base !== '/' && request.pathname === base.slice(0, -1)) return res.writeHead(308,{Location:base}).end();
+  if (!request.pathname.startsWith(base)) return res.writeHead(404).end();
+  const path = resolve(dist, './' + decodeURIComponent(request.pathname.slice(base.length)) + (request.pathname.endsWith('/') ? 'index.html' : ''));
+  if (!path.startsWith(dist + sep)) return res.writeHead(404).end();
+  try {
+    const body = await readFile(path);
+    res.writeHead(200, { 'Content-Type': mime[extname(path)] ?? 'application/octet-stream' }).end(body);
+  } catch {
+    res.writeHead(404, { 'Content-Type': mime['.html'] }).end(await readFile(resolve(dist, '404.html')));
+  }
+});
+await new Promise(ready => server.listen(0, '127.0.0.1', ready));
+const origin = 'http://127.0.0.1:' + server.address().port;
+const url = origin + base.slice(0, -1);
+const report = { base, staticRoutes: 0, layouts: 0, axe: 0, browserSmoke: [], regressions: [], flows: [], issues: [] };
+const browsers = [];
+
+function observe(page) {
+  page.on('pageerror', error => report.issues.push(error.message));
+  page.on('console', message => {
+    if (message.type() === 'error') report.issues.push(message.text());
+  });
+  page.on('request', request => {
+    const address = new URL(request.url());
+    if (address.protocol === 'blob:' || address.protocol === 'data:') return;
+    if (address.origin !== origin || !address.pathname.startsWith(base) || request.method() !== 'GET') report.issues.push(request.method() + ' ' + request.url());
+  });
+  page.on('requestfailed', request => {
+    if (request.failure()?.errorText !== 'net::ERR_ABORTED') report.issues.push(request.url() + ' ' + request.failure()?.errorText);
+  });
+}
+
+async function assertLayout(page, path, width, dark) {
+  const mode = dark ? 'dark' : 'light';
+  assert.equal(await page.locator('html').getAttribute('data-theme'), mode, path);
+  const title = page.getByRole('heading', { level: 1 });
+  await title.waitFor();
+  const tool = tools.find(item => toolPath(item.id) === path);
+  const heading = tool && ('heading' in tool ? tool.heading : tool.title);
+  assert.equal(await title.innerText(), heading || 'Инструменты для фото в браузере');
+  assert.equal(await page.title(), (heading || 'Каталог') + ' · IMAGE TOOLS');
+  const fonts = await page.evaluate(async () => {
+    const loaded = await document.fonts.load('700 16px "Manrope Variable"', 'Фото IMAGE');
+    return [getComputedStyle(document.body).fontFamily, loaded.length, loaded.every(face => face.status === 'loaded')];
+  });
+  assert.match(fonts[0], /Manrope Variable/);
+  assert.ok(fonts[1] >= 2 && fonts[2], 'Both Latin and Cyrillic Manrope subsets loaded');
+  const scrollWidth = await page.locator('html').evaluate(node => node.scrollWidth);
+  assert.ok(scrollWidth <= width, `${path} at ${width}px, ${mode}: ${scrollWidth}px`);
+  report.layouts++;
+}
+
+async function axeCheck(page, context) {
+  if (!await page.evaluate(() => Boolean(window.axe))) await page.addScriptTag({ content: axe.source });
+  const result = await page.evaluate(() => window.axe.run({
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+  }));
+  assert.deepEqual(result.violations.map(({ id, nodes }) => ({ id, targets: nodes.map(node => node.target) })), [], context);
+  report.axe++;
+}
+
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DQAAAEgQGALFXOsAAAAABJRU5ErkJggg==', 'base64');
+const photo = { name: 'Фото.png', mimeType: 'image/png', buffer: png };
+const corrupt = { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from([137,80,78,71,13,10,26,10,0]) };
+
+try {
+  assert.equal(tools.length, 12);
+  assert.equal(new Set(tools.map(tool => tool.id)).size, tools.length);
+  for (const path of ['/', ...tools.map(tool => toolPath(tool.id))]) {
+    const response = await fetch(url + path);
+    assert.equal(response.status, 200, path);
+    const html = await response.text();
+    assert.match(html, /\/assets\/index-.*\.js/);
+    report.staticRoutes++;
+  }
+  for (const path of ['/unknown/', '/compare/', '/variant-a/', '/variant-c/']) {
+    assert.equal((await fetch(url + path)).status, 404, path);
+  }
+
+  const ftyp = Buffer.from('00000018667479706d696631000000006d69663161766966', 'hex');
+  const validations = await inspectFiles([
+    new File([png], 'aliased.bin', { type: 'image/svg+xml' }),
+    new File([ftyp], 'modern.heic'),
+    new File([], 'empty.jpg'),
+    new File([Buffer.from('<svg></svg>')], 'renamed.jpg'),
+  ], standardImages, 4);
+  assert.deepEqual(validations.photos.map(item => item.mime), ['image/png', 'image/avif']);
+  assert.deepEqual(validations.issues.map(item => item.code), ['empty-file', 'unsupported-format']);
+  assert.deepEqual((await inspectFiles([new File([png], 'a.png')], heifImages, 1)).issues.map(item => item.code), ['unsupported-format']);
+  assert.deepEqual((await inspectFiles([new File([png], 'a.png')], standardImages, 0)).issues.map(item => item.code), ['file-limit']);
+  assert.deepEqual((await inspectFiles([new File([new Uint8Array(maxFileBytes + 1)], 'huge.png')], standardImages, 1)).issues.map(item => item.code), ['file-too-large']);
+  report.flows.push('File signatures, spoofed MIME, size and count limits');
+
+  const chrome = await chromium.launch();
+  browsers.push(chrome);
+  const missing = await chrome.newPage({serviceWorkers:'block'});
+  assert.equal((await missing.goto(url + '/unknown/')).status(),404);
+  await missing.getByRole('heading',{name:'Страница не найдена'}).waitFor();
+  await missing.getByRole('link',{name:'Все инструменты',exact:true}).click();
+  await missing.waitForURL(url + '/');
+  await missing.close();
+  const paths = ['/', ...tools.map(tool => toolPath(tool.id))];
+  for (const dark of [false, true]) {
+    const context = await chrome.newContext({ colorScheme: dark ? 'dark' : 'light', serviceWorkers: 'block' });
+    const page = await context.newPage();
+    observe(page);
+    for (const width of [320, 360, 390, 430, 768, 1024, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const path of paths) {
+        const response = await page.goto(url + path);
+        assert.equal(response.status(), 200);
+        await assertLayout(page, path, width, dark);
+        if (width === 390 || width === 1440) {
+          await axeCheck(page, `${path} ${width} ${dark ? 'dark' : 'light'}`);
+          if (['/', '/compress/', '/crop/'].includes(path)) {
+            await page.screenshot({ path: resolve(resultDir, `${path.split('/')[1] || 'catalog'}-${width}-${dark ? 'dark' : 'light'}.png`) });
+          }
+        }
+      }
+    }
+    await context.close();
+  }
+
+  const context = await chrome.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', colorScheme: 'light', acceptDownloads: true });
+  await context.addInitScript(() => {
+    const revoke = URL.revokeObjectURL;
+    window.revokedPhotoUrls = [];
+    URL.revokeObjectURL = url => {
+      window.revokedPhotoUrls.push(url);
+      revoke(url);
+    };
+  });
+  const page = await context.newPage();
+  observe(page);
+  const downloads = [];
+  page.on('download', download => downloads.push(download.suggestedFilename()));
+  await page.goto(url + '/');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator(':focus').getAttribute('class'), 'skip-link');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'main-content');
+  await page.keyboard.press('/');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'global-tool-search');
+  await page.locator('#global-tool-search').fill('HEIC');
+  assert.equal(await page.locator('#u-compact-grid .compact-tile').count(), 1);
+  await page.locator('#u-compact-grid a').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForURL('**/heic-to-jpg/');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'tool-title');
+  await page.goBack();
+  assert.equal(await page.locator('#u-compact-grid .compact-tile').count(), 1);
+  await page.locator('#global-tool-search').fill('неизвестный-запрос');
+  await page.getByRole('button', { name: 'Сбросить фильтры' }).click();
+  assert.equal(await page.locator('#u-featured-grid a').count(), 4);
+  await page.getByRole('button', { name: 'Конвертация (2)' }).click();
+  assert.equal(await page.locator('#u-compact-grid a').count(), 2);
+
+  await page.locator('#home-file-input').setInputFiles([photo, { ...photo, name: '<img src=x>.png' }]);
+  await page.waitForURL('**/compress/');
+  await page.getByRole('img', { name: 'Оригинал выбранного фото' }).waitFor();
+  assert.equal(await page.locator('#photo-dimensions').innerText(), '1 × 1 px');
+  assert.equal(await page.locator('.u-tag').evaluate(node => getComputedStyle(node).position), 'absolute');
+  assert.equal(await page.locator('#photo-name').innerText(), 'Фото.png');
+  assert.equal(await page.locator('#queue-tabs button').count(), 2);
+  assert.equal(await page.locator('#compress-start').isEnabled(), true);
+  assert.match(await page.locator('#metrics').innerText(), /Результат\s*—/);
+  await page.locator('#queue-tabs button').nth(1).click();
+  await page.getByRole('img', { name: 'Оригинал выбранного фото' }).waitFor();
+  assert.equal(await page.locator('#photo-name').innerText(), '<img src=x>.png');
+  assert.equal(await page.locator('#photo-name img').count(), 0);
+  assert.match(await page.locator('#queue-tabs :focus').innerText(), /^<img src=x>\.png/);
+  await axeCheck(page, 'Preview and file queue');
+  await page.screenshot({ path: resolve(resultDir, 'compress-loaded-1440-light.png') });
+  await page.locator('#remove-photo').click();
+  await page.getByRole('img', { name: 'Оригинал выбранного фото' }).waitFor();
+  assert.equal(await page.locator('#photo-name').innerText(), 'Фото.png');
+  const old = await page.locator('#preview-image img').getAttribute('src');
+  await page.locator('#tool-file-input').setInputFiles({ name: 'invalid.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
+  assert.match(await page.getByRole('alert').innerText(), /invalid.svg/);
+  assert.equal(await page.locator('#preview-image img').getAttribute('src'), old);
+  await page.locator('#tool-file-input').setInputFiles(corrupt);
+  await page.getByText('Заголовок изображения повреждён', { exact: false }).waitFor();
+  const replaced = await page.locator('#preview-image img').getAttribute('src');
+  await page.getByRole('link', { name: 'Обрезать', exact: true }).click();
+  assert.ok(await page.evaluate(objectUrl => window.revokedPhotoUrls.includes(objectUrl), replaced));
+  await page.locator('#tool-file-input').setInputFiles(photo);
+  await page.getByRole('img', { name: 'Оригинал выбранного фото' }).waitFor();
+  const pngBytes = [...png];
+  await page.locator('#preview').evaluate((target, bytes) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([new Uint8Array(bytes)], 'drop.png', { type: 'image/png' }));
+    target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+  }, pngBytes);
+  await page.waitForFunction(() => document.getElementById('photo-name').textContent === 'drop.png');
+  await page.getByRole('img', { name: 'Оригинал выбранного фото' }).waitFor();
+  assert.equal(await page.locator('#queue').isHidden(), true);
+  await page.screenshot({ path: resolve(resultDir, 'crop-loaded-1440-light.png') });
+  await page.setViewportSize({ width: 320, height: 780 });
+  await assertLayout(page, '/crop/', 320, false);
+  await axeCheck(page, 'Mobile crop with photo');
+  await page.getByRole('button', { name: 'Меню', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: 'Меню', exact: true }).getAttribute('aria-expanded'), 'true');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'mobile-menu-toggle');
+  await page.getByRole('button', { name: 'Переключить на тёмную тему' }).click();
+  await page.reload();
+  await assertLayout(page, '/crop/', 320, true);
+  assert.equal(await page.getByRole('img', { name: 'Оригинал выбранного фото' }).count(), 0);
+  assert.deepEqual(downloads, []);
+  await page.setViewportSize({width:1440,height:900});
+  await page.emulateMedia({colorScheme:'light'});
+  await page.evaluate(() => localStorage.clear());
+  await verifyCompression(page, url, resultDir, axeCheck);
+  report.regressions.push(await verifyRegression(page, url, 'chromium', resultDir));
+  report.flows.push('Native JPEG, PNG and WebP, EXIF 1–8, alpha, worker cancellation/retry, individual download, limits and replacement');
+  report.flows.push('Keyboard, search, filters, history, file queue, literal file names, decode error, URL cleanup, single-file drag/drop, theme persistence');
+  await context.close();
+
+  const offline = await chrome.newContext({ colorScheme: 'light' });
+  const offlinePage = await offline.newPage();
+  observe(offlinePage);
+  await offlinePage.goto(url + '/');
+  await offlinePage.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await offlinePage.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  assert.equal(await offlinePage.evaluate(() => navigator.serviceWorker.ready.then(worker => worker.scope)),url + '/');
+  await offline.setOffline(true);
+  for (const path of ['/', '/compress-target/', '/photo-to-pdf/', '/heic-to-jpg/']) {
+    await offlinePage.goto(url + path);
+    await assertLayout(offlinePage, path, 1280, false);
+  }
+  await offlinePage.locator('#tool-file-input').setInputFiles({
+    name: 'preview.heif', mimeType: 'image/heif',
+    buffer: Buffer.from('00000018667479706d696631000000006d6966316d736631', 'hex'),
+  });
+  await offlinePage.getByText('Браузер не смог открыть превью в этом формате.').waitFor();
+  await offlinePage.goto(url + '/compress/');
+  await offlinePage.locator('#tool-file-input').setInputFiles(photo);
+  await offlinePage.locator('#compress-start').click();
+  await offlinePage.locator('#compress-download').waitFor();
+  const cachePaths = await offlinePage.evaluate(async () => {
+    const keys = await caches.keys();
+    const cache = await caches.open(keys.find(key => key.startsWith('image-tools-static-')));
+    return (await cache.keys()).map(request => new URL(request.url).pathname);
+  });
+  assert.ok(cachePaths.every(path => path.startsWith(base)));
+  assert.deepEqual(cachePaths.map(path => path.slice(base.length - 1)).filter(path => !/^\/(assets|fonts)\//.test(path)).sort(), paths.sort());
+  report.flows.push('Service worker controls production build, four offline direct navigations, cache allowlist and explicit HEIF preview limitation');
+  await offline.close();
+
+  const fallback = await chrome.newContext({serviceWorkers:'block'});
+  await fallback.addInitScript(() => {
+    window.Worker = class {
+      constructor() { throw new Error('Worker disabled by QA'); }
+    };
+  });
+  const fallbackPage = await fallback.newPage();
+  observe(fallbackPage);
+  await fallbackPage.goto(url + '/compress/');
+  await fallbackPage.locator('#tool-file-input').setInputFiles(['alpha.png','12mp.jpg'].map(file => resolve('qa/fixtures', file)));
+  await fallbackPage.locator('#compress-start').click();
+  await fallbackPage.waitForFunction(() => /Готово 1 из 2/.test(document.querySelector('#compression-state').textContent));
+  assert.match(await fallbackPage.locator('#queue-tabs button').nth(1).innerText(), /безопасный путь/);
+  await fallbackPage.locator('#compress-download').waitFor();
+  report.flows.push('Forced DOM Canvas fallback up to 4 MP; large source refused');
+  await fallback.close();
+
+  for (const engine of [firefox, webkit]) {
+    try { await access(engine.executablePath()); }
+    catch {
+      report.browserSmoke.push(engine.name() + ' skipped: browser binary missing');
+      continue;
+    }
+    const browser = await engine.launch();
+    browsers.push(browser);
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'dark', serviceWorkers: 'block' });
+    observe(page);
+    for (const path of ['/', '/crop/', '/convert/']) {
+      const response = await page.goto(url + path);
+      assert.equal(response.status(), 200);
+      await assertLayout(page, path, 390, true);
+    }
+    await verifyCompression(page, url);
+    report.regressions.push(await verifyRegression(page, url, engine.name(), resultDir));
+    report.browserSmoke.push(engine.name() + ' ' + browser.version());
+  }
+
+  report.browserSmoke.unshift(chromium.name() + ' ' + chrome.version());
+  assert.deepEqual(report.issues, []);
+} catch (error) {
+  report.failure = String(error);
+  throw error;
+} finally {
+  await Promise.all(browsers.map(browser => browser.close()));
+  await new Promise(done => server.close(done));
+  await writeFile(resolve(resultDir, 'audit.json'), JSON.stringify(report, null, 2) + '\n');
+  console.log(JSON.stringify(report, null, 2));
+}

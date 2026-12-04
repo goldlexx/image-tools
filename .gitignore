@@ -1,0 +1,13 @@
+node_modules/
+dist/
+qa-results/
+playwright-report/
+test-results/
+qa-archive/
+releases/
+qa-local/
+*.log
+temp-*.jpg
+temp-*.png
+temp-*.webp
+.codex-token-guard/

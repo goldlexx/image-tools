@@ -1,0 +1,95 @@
+import type { Tool } from '../tools.ts';
+import { icon } from './icons.ts';
+import { compressionFields, compressionNote } from './compression.ts';
+
+export const unavailable = 'Обработка и скачивание пока недоступны.';
+
+function settings(tool: Tool) {
+  if (tool.id === 'compress') return compressionFields();
+  if (tool.panel === 'web' || tool.panel === 'target') {
+    const target = tool.panel === 'target';
+    return `
+      <div class="u-field">
+        <span class="u-label">Быстрые задачи</span>
+        <div class="u-preset-list" role="group" aria-label="Пресеты">
+          <button type="button" class="u-chip ${target ? '' : 'is-active'}">Для сайта (WebP 80%)</button>
+          <button type="button" class="u-chip ${target ? 'is-active' : ''}">Маркетплейс (≤ 500 КБ)</button>
+          <button type="button" class="u-chip">Мессенджер (45%)</button>
+        </div>
+      </div>
+      <label class="u-field" ${target ? 'hidden' : ''}>
+        <span class="u-row-between u-label">Качество <span class="u-badge t-num">80%</span></span>
+        <input type="range" min="15" max="100" value="80" class="range-input">
+      </label>
+      <div class="u-field">
+        <label class="u-row-between u-label">Точный лимит веса <input type="checkbox" ${target ? 'checked' : ''}></label>
+        <label class="u-target-row" ${target ? '' : 'hidden'}>
+          <span class="sr-only">Максимальный размер файла</span>
+          <input type="number" class="input t-num" value="500" min="20" max="10000">
+          <span class="u-unit">КБ</span>
+        </label>
+      </div>
+      <div class="u-field">
+        <span class="u-label">Формат результата</span>
+        <div class="u-fmt-grid" role="group" aria-label="Формат результата">
+          ${['Авто', 'WebP', 'JPG', 'AVIF'].map(value => `<button type="button" class="u-fmt-btn ${value === 'WebP' ? 'is-active' : ''}">${value}</button>`).join('')}
+        </div>
+      </div>
+      <label class="u-field">
+        <span class="u-label">Ширина не более</span>
+        <select class="select"><option>Оригинальная</option><option>2560 px</option><option>1920 px</option><option>1200 px</option></select>
+      </label>`;
+  }
+  if (tool.panel === 'crop') return `
+      <div class="u-field">
+        <span class="u-label">Форматы и маркетплейсы</span>
+        <div class="u-ratio-grid" role="group" aria-label="Пропорции обрезки">
+          ${['Свободно', '1:1 Аватар', '3:4 Ozon/WB', '4:3 Классика', '16:9 Экран', '9:16 Сторис'].map((ratio, index) =>
+            `<button type="button" class="u-ratio-btn ${index === 2 ? 'is-active' : ''}">${ratio}</button>`).join('')}
+        </div>
+      </div>
+      <div class="u-field">
+        <span class="u-label">Размер области (px)</span>
+        <div class="u-px-row">
+          <label><span>Ширина</span><input type="number" class="input t-num" min="1"></label>
+          <label><span>Высота</span><input type="number" class="input t-num" min="1"></label>
+        </div>
+      </div>
+      <label class="u-field"><span class="u-label">Формат результата</span>
+        <select class="select"><option>JPG</option><option>PNG</option><option>WebP</option></select>
+      </label>`;
+  return (tool.fields ?? []).map(([label, control, value]) => {
+    const field = control === 'select'
+      ? `<select class="select">${value.split('|').map(option => `<option>${option}</option>`).join('')}</select>`
+      : `<input type="${control}" class="${control === 'range' ? 'range-input' : control === 'checkbox' ? '' : 'input'}" value="${value}">`;
+    return `<label class="u-field ${control === 'checkbox' ? 'u-setting-check' : ''}"><span class="u-label">${label}</span>${field}</label>`;
+  }).join('');
+}
+
+export function settingsPanel(tool: Tool) {
+  const active = tool.id === 'compress';
+  return `
+    <aside class="u-controls-panel" aria-label="Настройки инструмента">
+      <div class="u-controls-card">
+        <div class="u-controls-head">
+          <h2>${tool.panel === 'crop' ? 'Пропорции' : 'Настройки'}</h2>
+          ${tool.panel === 'crop' ? '<span class="u-badge t-num">3:4</span>' : '<button type="button" class="btn btn--ghost btn--xs" ' + (active ? 'id="compress-reset"' : 'disabled') + '>Сброс</button>'}
+        </div>
+        <fieldset class="u-settings" ${active ? 'id="compress-settings"' : ''} disabled aria-describedby="tool-unavailable">
+          <legend class="sr-only">Настройки обработки</legend>
+          ${settings(tool)}
+        </fieldset>
+        ${active ? `<div class="u-actions u-compress-actions">
+          <button type="button" class="btn btn--primary" id="compress-start" disabled>Сжать фото</button>
+          <button type="button" class="btn btn--secondary" id="compress-cancel" hidden>Отменить обработку</button>
+          <button type="button" class="btn btn--secondary" id="compress-download" hidden>${icon('download')} Скачать результат</button>
+          <div id="compression-feedback" class="compression-feedback">
+            <p id="compression-state" role="status" aria-live="polite"></p>
+            <progress id="compression-progress" aria-label="Обработка пакета" hidden></progress>
+            <p id="compression-error" class="u-alert u-alert--err" role="alert" hidden></p>
+          </div>
+        </div>` : '<div class="u-actions"><button type="button" class="btn btn--primary btn--full" disabled>Обработать</button></div>'}
+        <p class="u-note" id="tool-unavailable">${active ? compressionNote : unavailable}</p>
+      </div>
+    </aside>`;
+}

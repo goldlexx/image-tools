@@ -1,0 +1,59 @@
+import { compress, encodePhoto, fallbackPixels } from './compress.ts';
+import { ImageError } from './headers.ts';
+import type { Artifact, WorkEvent, WorkRequest, WorkerCommand } from './types.ts';
+
+export async function runFile(job: WorkRequest, signal: AbortSignal, onEvent: (event: WorkEvent) => void): Promise<Artifact> {
+  signal.throwIfAborted();
+  try {
+    return await new Promise<Artifact>((resolve, reject) => {
+      let worker: Worker;
+      try { worker = new Worker(new URL('./worker.ts', import.meta.url), {type: 'module'}); }
+      catch { reject(new ImageError('browser-unsupported')); return; }
+      function close() {
+        signal.removeEventListener('abort', abort);
+        worker.terminate();
+      }
+      function abort() { close(); reject(signal.reason); }
+      signal.addEventListener('abort', abort, {once: true});
+      worker.onmessage = ({data}: MessageEvent<WorkEvent>) => {
+        if (data.id !== job.id || signal.aborted) {
+          if (data.type === 'bitmap') data.decoded.bitmap.close();
+          return;
+        }
+        if (data.type === 'running') onEvent(data);
+        if (data.type === 'complete') { close(); resolve(data.artifacts[0]); }
+        if (data.type === 'bitmap') {
+          close();
+          const progress = (stage: Extract<WorkEvent, {type: 'running'}>['stage']) =>
+            onEvent({id: job.id, type: 'running', stage, completed: 0, total: 1});
+          setTimeout(() => {
+            void encodePhoto(data.decoded, job.files[0].original, job.options, document.createElement('canvas'), progress, signal)
+              .then(resolve, reject);
+          }, 0);
+        }
+        if (data.type === 'failed') { close(); reject(new ImageError(data.issue.code)); }
+      };
+      worker.onerror = event => {
+        event.preventDefault();
+        close();
+        reject(new ImageError('browser-unsupported'));
+      };
+      worker.onmessageerror = () => { close(); reject(new ImageError('browser-unsupported')); };
+      const message: WorkerCommand = {type: 'run', job};
+      try { worker.postMessage(message); }
+      catch { close(); reject(new ImageError('browser-unsupported')); }
+    });
+  } catch (error) {
+    signal.throwIfAborted();
+    const [photo] = job.files;
+    const header = photo.header;
+    if (!(error instanceof ImageError) || error.code !== 'browser-unsupported' ||
+        !header || header.width * header.height > fallbackPixels) throw error;
+    // Yield before the lightweight DOM canvas path so status and cancellation can paint.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    signal.throwIfAborted();
+    return compress(photo, job.options, document.createElement('canvas'), stage => {
+      onEvent({id: job.id, type: 'running', stage, completed: 0, total: 1});
+    }, true, signal);
+  }
+}

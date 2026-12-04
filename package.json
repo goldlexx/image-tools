@@ -1,0 +1,22 @@
+{
+  "name": "image-tools",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "check": "tsc --noEmit",
+    "build": "npm run check && vite build && node scripts/static.mjs",
+    "preview": "vite preview --host 127.0.0.1",
+    "qa": "npm run build && node qa/check.mjs"
+  },
+  "devDependencies": {
+    "vite": "6.4.6",
+    "typescript": "5.9.3",
+    "playwright": "1.65.2",
+    "axe-core": "4.14.1"
+  }
+}

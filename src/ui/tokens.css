@@ -1,0 +1,74 @@
+:root {
+  --bg-canvas: #f2f5f8;
+  --bg-surface: #ffffff;
+  --bg-subtle: #e6ecf2;
+  --bg-stage: #dce3ec;
+  --ink-primary: #0f172a;
+  --ink-secondary: #475569;
+  --ink-muted: #5f6e82;
+  --border: #cbd5e1;
+  --border-strong: #94a3b8;
+  --accent: #0369a1;
+  --accent-hover: #075985;
+  --accent-ink: #ffffff;
+  --accent-soft: #e0f2fe;
+  --teal: #0f766e;
+  --teal-soft: #ccfbf1;
+  --success: #15803d;
+  --success-bg: #dcfce7;
+  --error: #b91c1c;
+  --error-bg: #fee2e2;
+
+  /* Category icon colors (paired with readable text/icon surface) */
+  --cat-optimize-fg: #0369a1;
+  --cat-optimize-bg: #e0f2fe;
+  --cat-geometry-fg: #0f766e;
+  --cat-geometry-bg: #ccfbf1;
+  --cat-convert-fg: #b45309;
+  --cat-convert-bg: #fef3c7;
+  --cat-protect-fg: #334155;
+  --cat-protect-bg: #e2e8f0;
+  --cat-color-fg: #047857;
+  --cat-color-bg: #d1fae5;
+
+  --font-sans: 'Manrope Variable', system-ui, sans-serif;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --container-max: 1380px;
+  --tr: 140ms ease;
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #0b1118;
+  --bg-surface: #131c26;
+  --bg-subtle: #1c2733;
+  --bg-stage: #070b10;
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #94a3b8;
+  --ink-muted: #9cacc1;
+  --border: #273545;
+  --border-strong: #3e5268;
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-ink: #082f49;
+  --accent-soft: #132c42;
+  --teal: #2dd4bf;
+  --teal-soft: #123332;
+  --success: #4ade80;
+  --success-bg: #112d1d;
+  --error: #f87171;
+  --error-bg: #361619;
+
+  --cat-optimize-fg: #38bdf8;
+  --cat-optimize-bg: #132c42;
+  --cat-geometry-fg: #2dd4bf;
+  --cat-geometry-bg: #123332;
+  --cat-convert-fg: #fbbf24;
+  --cat-convert-bg: #33250e;
+  --cat-protect-fg: #cbd5e1;
+  --cat-protect-bg: #222e3c;
+  --cat-color-fg: #34d399;
+  --cat-color-bg: #103025;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
