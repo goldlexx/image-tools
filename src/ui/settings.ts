@@ -1,9 +1,11 @@
 import type { Tool } from '../tools.ts';
 import { icon } from './icons.ts';
+import { adjustFields, adjustNote } from './adjust.ts';
 import { compressionFields, compressionNote, targetFields, targetNote } from './compression.ts';
 import { convertFields, convertNote } from './convert.ts';
 import { cropFields, cropNote } from './crop.ts';
 import { resizeFields, resizeNote } from './resize.ts';
+import { rotateFields, rotateNote } from './rotate.ts';
 
 export const unavailable = 'Обработка и скачивание пока недоступны.';
 
@@ -13,6 +15,8 @@ function settings(tool: Tool) {
   if (tool.id === 'resize') return resizeFields();
   if (tool.id === 'convert') return convertFields();
   if (tool.id === 'crop') return cropFields();
+  if (tool.id === 'rotate') return rotateFields();
+  if (tool.id === 'adjust') return adjustFields();
   if (tool.panel === 'web' || tool.panel === 'target') {
     const target = tool.panel === 'target';
     return `
@@ -74,21 +78,27 @@ function settings(tool: Tool) {
 }
 
 export function settingsPanel(tool: Tool) {
-  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop';
+  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust';
   const target = tool.id === 'compress-target';
   const resize = tool.id === 'resize';
   const convert = tool.id === 'convert';
   const crop = tool.id === 'crop';
+  const rotate = tool.id === 'rotate';
+  const adjust = tool.id === 'adjust';
   const startLabel = resize ? 'Изменить размер'
     : target ? 'Подобрать и сжать'
       : convert ? 'Конвертировать'
         : crop ? 'Обрезать фото'
-          : 'Сжать фото';
+          : rotate ? 'Повернуть фото'
+            : adjust ? 'Применить коррекцию'
+              : 'Сжать фото';
   const note = resize ? resizeNote
     : target ? targetNote
       : convert ? convertNote
         : crop ? cropNote
-          : active ? compressionNote : unavailable;
+          : rotate ? rotateNote
+            : adjust ? adjustNote
+              : active ? compressionNote : unavailable;
   return `
     <aside class="u-controls-panel" aria-label="Настройки инструмента">
       <div class="u-controls-card">

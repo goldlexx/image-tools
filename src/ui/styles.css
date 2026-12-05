@@ -582,6 +582,9 @@ a.btn--primary, .fast-chip--accent { color: var(--accent-ink); }
   .u-actions.u-compress-actions { display: flex; }
 }
 .u-fmt-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.u-fmt-grid--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.u-flip-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.u-flip-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding-inline: 8px; }
 .u-resize-sub { display: grid; gap: 10px; }
 .u-resize-sub[hidden] { display: none; }
 .u-resize-preview-row { flex-direction: row; align-items: center; justify-content: space-between; }

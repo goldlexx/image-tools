@@ -11,7 +11,7 @@ import { pixelLimit } from '../core/headers.ts';
 import { route } from './routes.ts';
 
 function layout(tool: Tool, formats: string) {
-  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop';
+  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust';
   const target = tool.id === 'compress-target';
   const resize = tool.id === 'resize';
   const crop = tool.id === 'crop';
@@ -88,7 +88,7 @@ function layout(tool: Tool, formats: string) {
 }
 
 export function mountWorkspace(container: HTMLElement, tool: Tool) {
-  const compressing = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop';
+  const compressing = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust';
   const isHeif = tool.id === 'heic-to-jpg';
   const allowed = isHeif ? heifImages : compressing ? standardImages.slice(0, 3) : standardImages;
   const showEmptyWorkbench = tool.panel === 'crop' || !compressing;
@@ -129,7 +129,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
   let url: string | undefined;
   let replacement: LocalPhoto | undefined;
   const compression = compressing
-    ? mountCompression(photos, () => photos[active], render, () => busy, tool.id as 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop')
+    ? mountCompression(photos, () => photos[active], render, () => busy, tool.id as 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' | 'rotate' | 'adjust')
     : undefined;
   hydrateIcons(container);
 
@@ -228,6 +228,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
       if (pending !== image) return;
       previewImage.replaceChildren(image);
       message.hidden = true;
+      compression?.syncPreview();
     }).catch(() => {
       if (pending !== image) return;
       releasePreview();

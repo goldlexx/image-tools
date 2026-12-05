@@ -29,6 +29,23 @@ export interface CropOptions {
   targetFormat: RasterMime;
   quality: number;
 }
+export type RotateAngle = 0 | 90 | 180 | 270;
+export interface RotateTransform {
+  angle: RotateAngle;
+  flipH: boolean;
+  flipV: boolean;
+}
+export interface RotateOptions extends RotateTransform {
+  quality: number;
+}
+export interface AdjustTransform {
+  brightness: number;
+  contrast: number;
+  saturation: number;
+}
+export interface AdjustOptions extends AdjustTransform {
+  quality: number;
+}
 export interface DecodedPhoto {
   bitmap: ImageBitmap;
   mime: RasterMime;
@@ -37,8 +54,10 @@ export interface DecodedPhoto {
   preview: boolean;
   orientation: number;
   passthrough?: Blob;
-  suffix?: 'compressed' | 'resized' | 'converted' | 'cropped';
+  suffix?: 'compressed' | 'resized' | 'converted' | 'cropped' | 'rotated' | 'adjusted';
   crop?: CropRect;
+  rotate?: RotateTransform;
+  adjust?: AdjustTransform;
 }
 
 export interface LocalPhoto {
@@ -54,6 +73,8 @@ export type ErrorCode =
   | 'resize-invalid' | 'resize-limit' | 'resize-worker-limit'
   | 'convert-limit' | 'convert-worker-limit'
   | 'crop-invalid' | 'crop-limit' | 'crop-worker-limit'
+  | 'rotate-limit' | 'rotate-worker-limit'
+  | 'adjust-limit' | 'adjust-worker-limit'
   | 'memory-limit' | 'export-failed' | 'invalid-header'
   | 'animated-image' | 'png-depth' | 'browser-unsupported' | 'width-required' | 'result-limit' | 'worker-resize-required';
 
@@ -77,7 +98,9 @@ export type WorkRequest =
   | { id: string; tool: 'compress-target'; files: readonly LocalPhoto[]; options: TargetOptions }
   | { id: string; tool: 'resize'; files: readonly LocalPhoto[]; options: ResizeOptions }
   | { id: string; tool: 'convert'; files: readonly LocalPhoto[]; options: ConvertOptions }
-  | { id: string; tool: 'crop'; files: readonly LocalPhoto[]; options: CropOptions };
+  | { id: string; tool: 'crop'; files: readonly LocalPhoto[]; options: CropOptions }
+  | { id: string; tool: 'rotate'; files: readonly LocalPhoto[]; options: RotateOptions }
+  | { id: string; tool: 'adjust'; files: readonly LocalPhoto[]; options: AdjustOptions };
 
 export type WorkerCommand = { type: 'run'; job: WorkRequest } | { type: 'cancel'; id: string };
 

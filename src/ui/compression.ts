@@ -2,11 +2,13 @@ import { runFile } from '../core/engine.ts';
 import { describeIssue } from '../core/errors.ts';
 import { formatSize, maxFileBytes } from '../core/files.ts';
 import { ImageError, orientedSize } from '../core/headers.ts';
-import type { Artifact, ConvertOptions, CropOptions, LocalPhoto, ResizeOptions, WorkRequest } from '../core/types.ts';
+import type { AdjustOptions, Artifact, ConvertOptions, CropOptions, LocalPhoto, ResizeOptions, RotateOptions, WorkRequest } from '../core/types.ts';
+import { mountAdjustControls } from './adjust.ts';
 import { required } from './dom.ts';
 import { mountConvertControls } from './convert.ts';
 import { mountCropControls } from './crop.ts';
 import { mountResizeControls } from './resize.ts';
+import { mountRotateControls } from './rotate.ts';
 
 export const compressionNote = 'Перекодирование может удалить метаданные и изменить цветовой профиль. Размер результата зависит от снимка.';
 export const targetNote = 'Подбирает максимальное качество под лимит размера. Разрешение не уменьшается без вашего согласия.';
@@ -65,16 +67,22 @@ export function mountCompression(
   selected: () => LocalPhoto | undefined,
   redraw: () => void,
   checking: () => boolean,
-  mode: 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' = 'compress',
+  mode: 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' | 'rotate' | 'adjust' = 'compress',
 ) {
   const targetMode = mode === 'compress-target';
   const resizeMode = mode === 'resize';
   const convertMode = mode === 'convert';
   const cropMode = mode === 'crop';
+  const rotateMode = mode === 'rotate';
+  const adjustMode = mode === 'adjust';
   const stages = {
     read: targetMode ? 'Подготовка' : 'Проверка файла',
     decode: 'Декодирование',
-    transform: resizeMode ? 'Изменение размера' : cropMode ? 'Обрезка изображения' : 'Подготовка изображения',
+    transform: resizeMode ? 'Изменение размера'
+      : cropMode ? 'Обрезка изображения'
+        : rotateMode ? 'Поворот и отражение'
+          : adjustMode ? 'Коррекция цвета'
+            : 'Подготовка изображения',
     search: 'Подбор качества',
     resize: 'Уменьшение разрешения',
     encode: 'Кодирование',
@@ -113,9 +121,12 @@ export function mountCompression(
   let shown: Artifact | undefined;
   let lastPhoto: LocalPhoto | undefined;
   let activePointerId: number | undefined;
+  let dirty = false;
   const resizeControls = resizeMode ? mountResizeControls(panel, selected, () => { inputError = ''; render(); }) : undefined;
   const convertControls = convertMode ? mountConvertControls(panel, () => { inputError = ''; render(); }) : undefined;
   const cropControls = cropMode ? mountCropControls(panel, preview, selected, () => { inputError = ''; render(); }) : undefined;
+  const rotateControls = rotateMode ? mountRotateControls(panel, preview, selected, () => { inputError = ''; if (results.size) dirty = true; render(); }) : undefined;
+  const adjustControls = adjustMode ? mountAdjustControls(panel, preview, selected, () => { inputError = ''; if (results.size) dirty = true; render(); }) : undefined;
 
   function endDrag(pointerId?: number) {
     if (activePointerId === undefined) return;
@@ -186,7 +197,7 @@ export function mountCompression(
     cancel.hidden = !running;
     cancel.disabled = Boolean(running?.signal.aborted);
     panel.disabled = reset.disabled = !photo || Boolean(running);
-    if (!targetMode && !resizeMode && !convertMode && !cropMode) {
+    if (mode === 'compress') {
       const showQuality = Boolean(photo && photo.mime !== 'image/png');
       required('quality-wrap').hidden = required('quality-presets').hidden = !showQuality;
     }
@@ -206,10 +217,12 @@ export function mountCompression(
         cropControls.syncUi(photo);
       }
     }
+    rotateControls?.syncUi(photo);
+    adjustControls?.syncUi(photo);
     const sameFormat = document.getElementById('same-format');
     if (sameFormat) {
       sameFormat.textContent = photo
-        ? 'Как у оригинала · ' + format(photo.mime) + ((targetMode || resizeMode) && photo.mime === 'image/png' ? ' (без потерь)' : '')
+        ? 'Как у оригинала · ' + format(photo.mime) + ((targetMode || resizeMode || rotateMode || adjustMode) && photo.mime === 'image/png' ? ' (без потерь)' : '')
         : 'Как у оригинала';
     }
     progress.hidden = !running;
@@ -225,8 +238,9 @@ export function mountCompression(
       item.textContent = states.get(photos[index]) ?? 'Файл загружен';
     });
 
-    download.hidden = !result;
-    if (comparison) comparison.hidden = !result;
+    const activeResult = dirty ? undefined : result;
+    download.hidden = !activeResult;
+    if (comparison) comparison.hidden = !activeResult;
     const warning = required('size-warning');
     const resultSize = required('result-size');
     const savings = document.getElementById('savings');
@@ -295,6 +309,9 @@ export function mountCompression(
         warning.textContent = result.passthrough
           ? 'Файл уже в формате PNG — исходный файл возвращён без перекодирования.'
           : 'Размер после конвертации больше исходного из-за особенностей выбранного формата.';
+      } else if (rotateMode || adjustMode) {
+        warning.hidden = !result.passthrough;
+        warning.textContent = 'Параметры не изменились — исходный файл возвращён без перекодирования.';
       } else {
         warning.hidden = difference > 0;
         if (targetMode) {
@@ -307,9 +324,11 @@ export function mountCompression(
       }
     }
 
-    const visible = running ? undefined : result;
+    const visible = running || dirty ? undefined : result;
     if (comparison) comparison.hidden = !visible;
     if (divider) divider.hidden = !visible;
+    rotateControls?.applyPreview(!visible);
+    adjustControls?.applyPreview(!visible);
     if (visible === shown) return;
     releaseResult();
     if (!visible) return;
@@ -453,6 +472,12 @@ export function mountCompression(
       convertControls?.reset();
     } else if (cropMode) {
       cropControls?.reset();
+    } else if (rotateMode) {
+      rotateControls?.reset();
+      if (results.size) dirty = true;
+    } else if (adjustMode) {
+      adjustControls?.reset();
+      if (results.size) dirty = true;
     } else if (targetMode && targetSize && targetUnit && allowResize) {
       targetUnit.value = 'KiB';
       targetSize.min = '1';
@@ -507,11 +532,14 @@ export function mountCompression(
       cropOptions = parsed;
     }
     inputError = '';
+    dirty = false;
     const controller = new AbortController();
     running = controller;
     const compressOptions = {quality: Number(quality?.value ?? 80), maxWidth: Number(width?.value ?? 0)};
     const targetOptions = {targetBytes, allowResize: Boolean(allowResize?.checked)};
     const convertOptions: ConvertOptions | undefined = convertControls?.readOptions();
+    const rotateOptions: RotateOptions | undefined = rotateControls?.readOptions();
+    const adjustOptions: AdjustOptions | undefined = adjustControls?.readOptions();
     releaseDownloads();
     results.clear();
     usedTargets.clear();
@@ -536,7 +564,11 @@ export function mountCompression(
               ? {id, tool: 'convert', files: [photo], options: convertOptions!}
               : cropMode
                 ? {id, tool: 'crop', files: [photo], options: cropOptions!}
-                : {id, tool: 'compress', files: [photo], options: compressOptions};
+                : rotateMode
+                  ? {id, tool: 'rotate', files: [photo], options: rotateOptions!}
+                  : adjustMode
+                    ? {id, tool: 'adjust', files: [photo], options: adjustOptions!}
+                    : {id, tool: 'compress', files: [photo], options: compressOptions};
         const result = await runFile(job, controller.signal, event => {
           if (event.type !== 'running' || disposed) return;
           states.set(photo, stages[event.stage]);
@@ -599,6 +631,13 @@ export function mountCompression(
 
   return {
     render,
+    syncPreview() {
+      const photo = selected();
+      const result = photo && results.get(photo);
+      const visible = running || dirty ? undefined : result;
+      rotateControls?.applyPreview(!visible);
+      adjustControls?.applyPreview(!visible);
+    },
     get running() { return Boolean(running); },
     originalPreview: (photo: LocalPhoto) => results.get(photo)?.originalPreview,
     forget(photo: LocalPhoto) {
@@ -622,6 +661,7 @@ export function mountCompression(
       resizeNeeded.clear();
       total = '';
       inputError = '';
+      dirty = false;
       lastPhoto = undefined;
       releaseResult();
     },

@@ -97,7 +97,7 @@ export const tools = [
     id: "rotate",
     title: "Поворот и зеркальное отражение",
     category: "geometry",
-    formats: "90° · 180° · Отражение",
+    formats: "0° · 90° · 180° · 270° · Отражение",
     description: "Разверните перевёрнутый кадр, выровняйте ориентир или отразите фото по горизонтали и вертикали.",
     icon: "rotate",
     featured: false,
