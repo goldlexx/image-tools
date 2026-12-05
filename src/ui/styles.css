@@ -524,6 +524,30 @@ a.btn--primary, .fast-chip--accent { color: var(--accent-ink); }
 .q-tab [data-file-state] { display: block; font-size: .72rem; color: var(--ink-secondary); }
 .q-tab:has([data-file-state]) { flex: 0 0 auto; }
 .u-metric strong { overflow-wrap: anywhere; }
+.u-target-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.u-chip--compact { text-align: center; padding-inline: 10px; flex: 0 1 auto; }
+.u-unit-select { width: auto; min-width: 72px; flex: 0 0 auto; }
+.u-metrics--target .u-metric:nth-child(4) { border-left: 0; }
+.u-metrics--target .u-metric:nth-child(n+4) { border-top: 1px solid var(--border); }
+@media (max-width: 520px) {
+  .u-metrics--target { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .u-metrics--target .u-metric:nth-child(odd) { border-left: 0; }
+  .u-metrics--target .u-metric:nth-child(even) { border-left: 1px solid var(--border); }
+  .u-metrics--target .u-metric:nth-child(n+3) { border-top: 1px solid var(--border); }
+}
 @media (max-width: 767px) {
   .u-actions.u-compress-actions { display: flex; }
 }
+.u-fmt-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.u-resize-sub { display: grid; gap: 10px; }
+.u-resize-sub[hidden] { display: none; }
+.u-resize-preview-row { flex-direction: row; align-items: center; justify-content: space-between; }
+.u-resize-preview-row .is-limit-warn { color: var(--error); font-weight: 700; font-size: 0.75rem; }
+.u-alert--warn { border-color: #d97706; background: #fffbeb; color: #92400e; margin-bottom: 0; font-size: 0.75rem; }
+html[data-theme="dark"] .u-alert--warn { background: #2b1e08; color: #fde68a; border-color: #d97706; }
+.u-details { border-top: 1px solid var(--border); padding-top: 10px; }
+.u-details summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+.u-details summary::-webkit-details-marker { display: none; }
+.u-details summary::after { content: '▾'; font-size: 0.75rem; color: var(--ink-muted); }
+.u-details[open] summary::after { content: '▴'; }
+.u-details[open] > .u-field { margin-top: 8px; }

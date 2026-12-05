@@ -4,11 +4,25 @@ export type ImageMime = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/avif'
 export type RasterMime = 'image/jpeg' | 'image/png' | 'image/webp';
 export interface ImageHeader { width: number; height: number; orientation: number }
 export interface CompressOptions { quality: number; maxWidth: number }
+export interface TargetOptions { targetBytes: number; allowResize: boolean }
+export interface ResizeOptions {
+  mode: 'pixels' | 'percent' | 'preset';
+  width?: number;
+  height?: number;
+  keepAspect: boolean;
+  percent?: number;
+  quality: number;
+  customQuality?: boolean;
+}
 export interface DecodedPhoto {
   bitmap: ImageBitmap;
   mime: RasterMime;
+  source: {width: number; height: number};
   out: {width: number; height: number};
   preview: boolean;
+  orientation: number;
+  passthrough?: Blob;
+  suffix?: 'compressed' | 'resized';
 }
 
 export interface LocalPhoto {
@@ -20,7 +34,9 @@ export interface LocalPhoto {
 export type ErrorCode =
   | 'empty-file' | 'file-too-large' | 'file-limit' | 'unsupported-format' | 'file-read'
   | 'preview-unavailable' | 'image-too-large' | 'decode-failed' | 'encode-failed'
-  | 'target-unreachable' | 'memory-limit' | 'export-failed' | 'invalid-header'
+  | 'target-unreachable' | 'target-resize-needed' | 'target-png-unreachable' | 'target-png-resize-needed' | 'target-worker-resize'
+  | 'resize-invalid' | 'resize-limit' | 'resize-worker-limit'
+  | 'memory-limit' | 'export-failed' | 'invalid-header'
   | 'animated-image' | 'png-depth' | 'browser-unsupported' | 'width-required' | 'result-limit' | 'worker-resize-required';
 
 export interface FileIssue {
@@ -33,21 +49,21 @@ export interface Artifact {
   name: string;
   width: number;
   height: number;
+  quality?: number;
+  passthrough?: boolean;
   originalPreview?: Blob;
 }
 
-export type WorkRequest<Options = CompressOptions> = {
-  id: string;
-  tool: ToolId;
-  files: readonly LocalPhoto[];
-  options: Options;
-};
+export type WorkRequest =
+  | { id: string; tool: 'compress'; files: readonly LocalPhoto[]; options: CompressOptions }
+  | { id: string; tool: 'compress-target'; files: readonly LocalPhoto[]; options: TargetOptions }
+  | { id: string; tool: 'resize'; files: readonly LocalPhoto[]; options: ResizeOptions };
 
 export type WorkerCommand = { type: 'run'; job: WorkRequest } | { type: 'cancel'; id: string };
 
 export type WorkEvent = { id: string } & (
   | { type: 'queued' | 'cancelled' }
-  | { type: 'running'; stage: 'read' | 'decode' | 'transform' | 'encode' | 'export'; completed: number; total: number }
+  | { type: 'running'; stage: 'read' | 'decode' | 'transform' | 'search' | 'resize' | 'encode' | 'export'; completed: number; total: number }
   | { type: 'complete'; artifacts: readonly Artifact[]; issues: readonly FileIssue[] }
   | { type: 'bitmap'; decoded: DecodedPhoto }
   | { type: 'failed'; issue: FileIssue }

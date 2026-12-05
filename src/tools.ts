@@ -20,7 +20,7 @@ export interface Tool {
   description: string;
   featured: boolean;
   input: 'single' | 'batch' | 'aggregate';
-  panel?: 'web' | 'target' | 'crop';
+  panel?: 'web' | 'target' | 'crop' | 'resize';
   fields?: readonly Setting[];
 }
 
@@ -53,12 +53,12 @@ export const tools = [
     id: "resize",
     title: "Изменение размера",
     category: "geometry",
-    formats: "px · % · Авто",
+    formats: "px · % · Пресеты",
     description: "Задайте точную ширину, высоту или масштаб в процентах с сохранением пропорций.",
     icon: "resize",
     featured: true,
     input: "batch",
-    fields: [["Ширина, px", "number", ""], ["Высота, px", "number", ""], ["Сохранять пропорции", "checkbox", ""]],
+    panel: "resize",
   },
   {
     id: "convert",
@@ -75,7 +75,7 @@ export const tools = [
     id: "compress-target",
     title: "Сжатие до заданного веса",
     category: "optimize",
-    formats: "До 100 КБ · 500 КБ · 2 МБ",
+    formats: "До 100 КиБ · 500 КиБ · 2 МиБ",
     description: "Автоматический подбор качества под строгий лимит размера файла для анкет, порталов и объявлений.",
     icon: "target",
     featured: false,

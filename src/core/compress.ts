@@ -1,6 +1,6 @@
 import { maxFileBytes, sniff } from './files.ts';
-import { ImageError, orientedSize, pixelLimit, readHeader } from './headers.ts';
-import type { Artifact, CompressOptions, DecodedPhoto, LocalPhoto, WorkEvent } from './types.ts';
+import { ImageError, orientedSize, pixelLimit, readHeader, sideLimit } from './headers.ts';
+import type { Artifact, CompressOptions, DecodedPhoto, ImageHeader, LocalPhoto, RasterMime, ResizeOptions, TargetOptions, WorkEvent } from './types.ts';
 
 type Canvas = OffscreenCanvas | HTMLCanvasElement;
 export const fallbackPixels = 4_000_000;
@@ -13,38 +13,56 @@ function encode(canvas: Canvas, type: string, quality?: number) {
       blob => blob ? resolve(blob) : reject(new ImageError('encode-failed')), type, quality));
 }
 
+async function encodeChecked(canvas: Canvas, mime: RasterMime, quality?: number) {
+  const blob = await encode(canvas, mime, quality);
+  if (blob.type !== mime) throw new ImageError('browser-unsupported');
+  if (sniff(new Uint8Array(await blob.slice(0, 16).arrayBuffer())) !== mime) throw new ImageError('encode-failed');
+  return blob;
+}
+
 function extent(width: number, height: number, maxWidth: number) {
   const scale = maxWidth ? Math.min(1, maxWidth / width) : 1;
   return {width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale))};
 }
 
-type Progress = (stage: Extract<WorkEvent, {type: 'running'}>['stage']) => void;
-
-export async function decodePhoto(photo: LocalPhoto, options: CompressOptions, progress: Progress,
-  mode: 'worker' | 'transfer' | 'dom', signal?: AbortSignal): Promise<DecodedPhoto> {
-  const original = photo.original;
-  if (!original.size || original.size > maxFileBytes) throw new ImageError(original.size ? 'file-too-large' : 'empty-file');
-  progress('read');
-  const mime = sniff(new Uint8Array(await original.slice(0, 16).arrayBuffer()));
-  if (mime !== 'image/png' && mime !== 'image/jpeg' && mime !== 'image/webp') throw new ImageError('unsupported-format');
-  const header = await readHeader(original, mime);
-  const source = orientedSize(header);
-  const pixels = source.width * source.height;
-  if (!Number.isInteger(options.quality) || options.quality < 15 || options.quality > 100 ||
-      ![0, 2560, 1920, 1200].includes(options.maxWidth)) throw new ImageError('encode-failed');
-  const out = extent(source.width, source.height, options.maxWidth);
-  if (out.width * out.height > pixelLimit) throw new ImageError('width-required');
-  if (mode === 'dom' && pixels > fallbackPixels) throw new ImageError('browser-unsupported');
-  if (mode === 'transfer' && out.width * out.height > fallbackPixels) throw new ImageError('worker-resize-required');
-  const outputBytes = 4 * out.width * out.height;
-  const reduced = pixels > pixelLimit || mode === 'transfer' && (out.width !== source.width || out.height !== source.height);
-  // Decode can hold a full raster plus the reduced bitmap. Drawing and encoding happen later.
+function fitBudget(pixels: number, outPixels: number, reduced: boolean) {
+  const outputBytes = 4 * outPixels;
   const decodePeak = 4 * pixels + (reduced ? outputBytes : 0);
   const drawPeak = (reduced ? outputBytes : 4 * pixels) + outputBytes;
-  if (Math.max(decodePeak, drawPeak, 2 * outputBytes) > workingBytes) throw new ImageError('memory-limit');
+  return Math.max(decodePeak, drawPeak, 2 * outputBytes) <= workingBytes;
+}
+
+function buildArtifact(original: File, mime: RasterMime, out: {width: number; height: number}, blob: Blob,
+  quality?: number, originalPreview?: Blob, passthrough?: boolean, suffix: 'compressed' | 'resized' = 'compressed'): Artifact {
+  const extension = mime === 'image/jpeg' ? 'jpg' : mime.slice(6);
+  const stem = original.name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || 'photo';
+  return {...out, blob, name: stem.slice(0, 180) + '-' + suffix + '.' + extension, quality, passthrough, originalPreview};
+}
+
+function context2d(canvas: Canvas) {
+  const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  if (!context) throw new ImageError('memory-limit');
+  return context;
+}
+
+function drawBitmap(canvas: Canvas, bitmap: ImageBitmap, width: number, height: number) {
+  canvas.width = width;
+  canvas.height = height;
+  const context = context2d(canvas);
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(bitmap, 0, 0, width, height);
+}
+
+async function createThumb(canvas: Canvas, bitmap: ImageBitmap, out: {width: number; height: number}) {
+  const ratio = Math.min(1, 720 / Math.max(out.width, out.height));
+  const thumb = {width: Math.max(1, Math.round(out.width * ratio)), height: Math.max(1, Math.round(out.height * ratio))};
+  drawBitmap(canvas, bitmap, thumb.width, thumb.height);
+  return encode(canvas, 'image/png');
+}
+
+async function openBitmap(original: File, mime: RasterMime, source: {width: number; height: number},
+  out: {width: number; height: number}, reduced: boolean, signal?: AbortSignal) {
   if (typeof createImageBitmap !== 'function') throw new ImageError('browser-unsupported');
-  signal?.throwIfAborted();
-  progress('decode');
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(original.slice(0, original.size, mime), {
@@ -63,47 +81,365 @@ export async function decodePhoto(photo: LocalPhoto, options: CompressOptions, p
     signal?.throwIfAborted();
     throw new ImageError('browser-unsupported');
   }
-  return {bitmap, mime, out, preview: pixels > pixelLimit};
+  return bitmap;
 }
 
-export async function encodePhoto(decoded: DecodedPhoto, original: File, options: CompressOptions, canvas: Canvas,
+async function inspectSource(original: File, progress: Progress) {
+  if (!original.size || original.size > maxFileBytes) throw new ImageError(original.size ? 'file-too-large' : 'empty-file');
+  progress('read');
+  const mime = sniff(new Uint8Array(await original.slice(0, 16).arrayBuffer()));
+  if (mime !== 'image/png' && mime !== 'image/jpeg' && mime !== 'image/webp') throw new ImageError('unsupported-format');
+  const header = await readHeader(original, mime);
+  return {mime, header, source: orientedSize(header)};
+}
+
+type Progress = (stage: Extract<WorkEvent, {type: 'running'}>['stage']) => void;
+
+export async function decodePhoto(photo: LocalPhoto, options: CompressOptions, progress: Progress,
+  mode: 'worker' | 'transfer' | 'dom', signal?: AbortSignal): Promise<DecodedPhoto> {
+  const original = photo.original;
+  const {mime, header, source} = await inspectSource(original, progress);
+  const pixels = source.width * source.height;
+  if (!Number.isInteger(options.quality) || options.quality < 15 || options.quality > 100 ||
+      ![0, 2560, 1920, 1200].includes(options.maxWidth)) throw new ImageError('encode-failed');
+  const out = extent(source.width, source.height, options.maxWidth);
+  if (out.width * out.height > pixelLimit) throw new ImageError('width-required');
+  if (mode === 'dom' && pixels > fallbackPixels) throw new ImageError('browser-unsupported');
+  if (mode === 'transfer' && out.width * out.height > fallbackPixels) throw new ImageError('worker-resize-required');
+  const reduced = pixels > pixelLimit || mode === 'transfer' && (out.width !== source.width || out.height !== source.height);
+  if (!fitBudget(pixels, out.width * out.height, reduced)) throw new ImageError('memory-limit');
+  signal?.throwIfAborted();
+  progress('decode');
+  const bitmap = await openBitmap(original, mime, source, out, reduced, signal);
+  return {bitmap, mime, source, out, preview: pixels > pixelLimit, orientation: header.orientation};
+}
+
+async function finishPassthrough(original: File, mime: RasterMime, header: ImageHeader, source: {width: number; height: number},
+  progress: Progress, signal?: AbortSignal, canvas?: Canvas, suffix: 'compressed' | 'resized' = 'compressed'): Promise<Artifact | DecodedPhoto> {
+  const pixels = source.width * source.height;
+  signal?.throwIfAborted();
+  progress('decode');
+  let out = {...source};
+  let reduced = false;
+  if (pixels > pixelLimit) {
+    const ratio = Math.min(1, 720 / Math.max(source.width, source.height));
+    out = {width: Math.max(1, Math.round(source.width * ratio)), height: Math.max(1, Math.round(source.height * ratio))};
+    reduced = true;
+  }
+  const bitmap = await openBitmap(original, mime, source, out, reduced, signal);
+  const passthroughBlob = original.slice(0, original.size, mime);
+  if (reduced && !canvas?.getContext('2d')) {
+    return {bitmap, mime, source, out, preview: true, orientation: header.orientation, passthrough: passthroughBlob, suffix};
+  }
+  let originalPreview: Blob | undefined;
+  try {
+    if (reduced && canvas?.getContext('2d')) {
+      originalPreview = await createThumb(canvas, bitmap, out);
+      canvas.width = canvas.height = 0;
+    }
+  } finally {
+    bitmap.close();
+  }
+  progress('export');
+  return buildArtifact(original, mime, source, passthroughBlob, undefined, originalPreview, true, suffix);
+}
+
+export async function passthroughTarget(photo: LocalPhoto, options: TargetOptions, progress: Progress,
+  signal?: AbortSignal, canvas?: Canvas): Promise<Artifact | DecodedPhoto | undefined> {
+  const original = photo.original;
+  const {mime, header, source} = await inspectSource(original, progress);
+  if (!Number.isFinite(options.targetBytes) || options.targetBytes < 1024) throw new ImageError('encode-failed');
+  if (original.size > options.targetBytes) return;
+  return finishPassthrough(original, mime, header, source, progress, signal, canvas, 'compressed');
+}
+
+export async function encodePassthroughPreview(decoded: DecodedPhoto, original: File, canvas: Canvas,
   progress: Progress, signal?: AbortSignal): Promise<Artifact> {
-  const {mime, out, preview} = decoded;
+  let bitmap: ImageBitmap | undefined = decoded.bitmap;
+  try {
+    signal?.throwIfAborted();
+    if (!canvas.getContext('2d')) throw new ImageError('browser-unsupported');
+    const originalPreview = await createThumb(canvas, bitmap, decoded.out);
+    progress('export');
+    return buildArtifact(original, decoded.mime, decoded.source, decoded.passthrough!, undefined, originalPreview, true, decoded.suffix);
+  } finally {
+    bitmap?.close();
+    canvas.width = canvas.height = 0;
+  }
+}
+
+export function resolveResizeSize(source: {width: number; height: number}, options: ResizeOptions): {width: number; height: number} {
+  if (!Number.isInteger(options.quality) || options.quality < 15 || options.quality > 100) {
+    throw new ImageError('resize-invalid');
+  }
+  let width = 0;
+  let height = 0;
+  if (options.mode === 'percent') {
+    const pct = options.percent;
+    if (pct === undefined || !Number.isFinite(pct) || pct <= 0 || pct > 1000) throw new ImageError('resize-invalid');
+    width = Math.max(1, Math.round(source.width * pct / 100));
+    height = Math.max(1, Math.round(source.height * pct / 100));
+  } else {
+    const w = options.width;
+    const h = options.height;
+    const hasW = w !== undefined;
+    const hasH = h !== undefined;
+    if (hasW && (!Number.isInteger(w) || w < 1)) throw new ImageError('resize-invalid');
+    if (hasH && (!Number.isInteger(h) || h < 1)) throw new ImageError('resize-invalid');
+    if (options.mode === 'preset') {
+      if (!hasW || !hasH) throw new ImageError('resize-invalid');
+      const scale = Math.min(w / source.width, h / source.height);
+      width = Math.min(w, Math.max(1, Math.round(source.width * scale)));
+      height = Math.min(h, Math.max(1, Math.round(source.height * scale)));
+    } else {
+      if (!hasW && !hasH) throw new ImageError('resize-invalid');
+      if (options.keepAspect) {
+        if (hasW && hasH) {
+          const scale = Math.min(w / source.width, h / source.height);
+          width = Math.min(w, Math.max(1, Math.round(source.width * scale)));
+          height = Math.min(h, Math.max(1, Math.round(source.height * scale)));
+        } else if (hasW) {
+          width = w;
+          height = Math.max(1, Math.round(source.height * (w / source.width)));
+        } else {
+          width = Math.max(1, Math.round(source.width * (h! / source.height)));
+          height = h!;
+        }
+      } else {
+        width = w ?? source.width;
+        height = h ?? source.height;
+      }
+    }
+  }
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) throw new ImageError('resize-invalid');
+  if (width > sideLimit || height > sideLimit || width > pixelLimit / height) throw new ImageError('resize-limit');
+  return {width, height};
+}
+
+function isResizePassthrough(source: {width: number; height: number}, out: {width: number; height: number},
+  mime: RasterMime, options: ResizeOptions) {
+  return out.width === source.width && out.height === source.height && (mime === 'image/png' || !options.customQuality);
+}
+
+export async function passthroughResize(photo: LocalPhoto, options: ResizeOptions, progress: Progress,
+  signal?: AbortSignal, canvas?: Canvas): Promise<Artifact | DecodedPhoto | undefined> {
+  const original = photo.original;
+  const {mime, header, source} = await inspectSource(original, progress);
+  const out = resolveResizeSize(source, options);
+  if (!isResizePassthrough(source, out, mime, options)) return;
+  return finishPassthrough(original, mime, header, source, progress, signal, canvas, 'resized');
+}
+
+export async function decodeResizePhoto(photo: LocalPhoto, options: ResizeOptions, progress: Progress,
+  mode: 'worker' | 'transfer' | 'dom', signal?: AbortSignal): Promise<DecodedPhoto> {
+  const original = photo.original;
+  const {mime, header, source} = await inspectSource(original, progress);
+  const out = resolveResizeSize(source, options);
+  const pixels = source.width * source.height;
+  const outPixels = out.width * out.height;
+  if (mode === 'dom' && pixels > fallbackPixels) throw new ImageError('browser-unsupported');
+  if (mode === 'transfer' && outPixels > fallbackPixels) throw new ImageError('resize-worker-limit');
+  const downOnly = out.width <= source.width && out.height <= source.height && (out.width < source.width || out.height < source.height);
+  const reduced = downOnly || pixels > pixelLimit || mode === 'transfer' && pixels > fallbackPixels;
+  if (!fitBudget(pixels, outPixels, reduced)) throw new ImageError('memory-limit');
+  signal?.throwIfAborted();
+  progress('decode');
+  const bitmap = await openBitmap(original, mime, source, out, reduced, signal);
+  return {bitmap, mime, source, out, preview: pixels > pixelLimit, orientation: header.orientation, suffix: 'resized'};
+}
+
+export async function decodeTargetPhoto(photo: LocalPhoto, options: TargetOptions, progress: Progress,
+  mode: 'worker' | 'transfer' | 'dom', signal?: AbortSignal): Promise<DecodedPhoto> {
+  const original = photo.original;
+  const {mime, header, source} = await inspectSource(original, progress);
+  if (!Number.isFinite(options.targetBytes) || options.targetBytes < 1024) throw new ImageError('encode-failed');
+  const pixels = source.width * source.height;
+  if (mode === 'dom' && pixels > fallbackPixels) throw new ImageError('browser-unsupported');
+  const maxPixels = mode === 'worker' ? pixelLimit : fallbackPixels;
+  let out = {...source};
+  if (pixels > maxPixels) {
+    if (!options.allowResize) {
+      throw new ImageError(mode === 'transfer' && pixels <= pixelLimit ? 'target-worker-resize' : 'target-resize-needed');
+    }
+    const maxBudgetPixels = Math.floor((workingBytes - 4 * pixels) / 4);
+    const allowedPixels = Math.min(maxPixels, maxBudgetPixels);
+    if (allowedPixels < 1) throw new ImageError('memory-limit');
+    const scale = Math.sqrt(allowedPixels / pixels);
+    out = {
+      width: Math.max(1, Math.min(source.width, Math.floor(source.width * scale))),
+      height: Math.max(1, Math.min(source.height, Math.floor(source.height * scale))),
+    };
+  }
+  const reduced = out.width !== source.width || out.height !== source.height;
+  if (!fitBudget(pixels, out.width * out.height, reduced)) throw new ImageError('memory-limit');
+  signal?.throwIfAborted();
+  progress('decode');
+  const bitmap = await openBitmap(original, mime, source, out, reduced, signal);
+  return {bitmap, mime, source, out, preview: pixels > pixelLimit, orientation: header.orientation};
+}
+
+export async function encodePhoto(decoded: DecodedPhoto, original: File, options: {quality: number}, canvas: Canvas,
+  progress: Progress, signal?: AbortSignal): Promise<Artifact> {
+  const {mime, out, preview, suffix} = decoded;
   let bitmap: ImageBitmap | undefined = decoded.bitmap;
   try {
     signal?.throwIfAborted();
     if (!('convertToBlob' in canvas) && Math.max(bitmap.width * bitmap.height, out.width * out.height) > fallbackPixels) {
-      throw new ImageError('worker-resize-required');
+      throw new ImageError(suffix === 'resized' ? 'resize-worker-limit' : 'worker-resize-required');
     }
     progress('transform');
-    let originalPreview: Blob | undefined;
-    if (preview) {
-      const ratio = Math.min(1, 720 / Math.max(out.width, out.height));
-      const thumb = {width: Math.max(1, Math.round(out.width * ratio)), height: Math.max(1, Math.round(out.height * ratio))};
-      canvas.width = thumb.width;
-      canvas.height = thumb.height;
-      (canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D)
-        .drawImage(bitmap, 0, 0, thumb.width, thumb.height);
-      originalPreview = await encode(canvas, 'image/png');
-    }
-    canvas.width = out.width;
-    canvas.height = out.height;
-    const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-    if (!context) throw new ImageError('memory-limit');
-    context.imageSmoothingQuality = 'high';
-    context.drawImage(bitmap, 0, 0, out.width, out.height);
+    const originalPreview = preview ? await createThumb(canvas, bitmap, out) : undefined;
+    drawBitmap(canvas, bitmap, out.width, out.height);
     bitmap.close();
     bitmap = undefined;
     signal?.throwIfAborted();
     progress('encode');
-    const blob = await encode(canvas, mime, mime === 'image/png' ? undefined : options.quality / 100);
+    const blob = await encodeChecked(canvas, mime, mime === 'image/png' ? undefined : options.quality / 100);
     signal?.throwIfAborted();
-    if (blob.type !== mime) throw new ImageError('browser-unsupported');
-    if (sniff(new Uint8Array(await blob.slice(0, 16).arrayBuffer())) !== mime) throw new ImageError('encode-failed');
-    const extension = mime === 'image/jpeg' ? 'jpg' : mime.slice(6);
-    const stem = original.name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || 'photo';
     progress('export');
-    return {...out, blob, name: stem.slice(0, 180) + '-compressed.' + extension, originalPreview};
+    return buildArtifact(original, mime, out, blob, mime === 'image/png' ? undefined : options.quality, originalPreview, false, suffix);
+  } catch (error) {
+    if (error instanceof ImageError || signal?.aborted) throw error;
+    if (error instanceof RangeError || error instanceof DOMException && error.name === 'QuotaExceededError') {
+      throw new ImageError('memory-limit');
+    }
+    throw new ImageError('encode-failed');
+  } finally {
+    bitmap?.close();
+    canvas.width = canvas.height = 0;
+  }
+}
+
+async function yieldFrame(yieldMain: boolean, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  if (!yieldMain) return;
+  await new Promise(resolve => setTimeout(resolve, 0));
+  signal?.throwIfAborted();
+}
+
+async function searchQuality(canvas: Canvas, mime: RasterMime, targetBytes: number, yieldMain: boolean, signal?: AbortSignal):
+  Promise<{blob: Blob; quality: number} | {minSize: number}> {
+  await yieldFrame(yieldMain, signal);
+  const full = await encodeChecked(canvas, mime, 1);
+  if (full.size <= targetBytes) return {blob: full, quality: 100};
+  await yieldFrame(yieldMain, signal);
+  const lowest = await encodeChecked(canvas, mime, 0.15);
+  if (lowest.size > targetBytes) return {minSize: lowest.size};
+  let best = {blob: lowest, quality: 15};
+  let low = 16;
+  let high = 99;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    await yieldFrame(yieldMain, signal);
+    const candidate = await encodeChecked(canvas, mime, mid / 100);
+    if (candidate.size <= targetBytes) {
+      best = {blob: candidate, quality: mid};
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return best;
+}
+
+function nextSize(source: {width: number; height: number}, current: {width: number; height: number},
+  targetBytes: number, observedBytes: number) {
+  const minSide = Math.min(120, Math.min(source.width, source.height));
+  if (Math.min(current.width, current.height) <= minSide) return;
+  const ratio = Math.min(0.78, Math.max(0.4, Math.sqrt(targetBytes / observedBytes) * 0.88));
+  let candidate = extent(source.width, source.height, Math.max(1, Math.min(current.width - 1, Math.round(current.width * ratio))));
+  if (Math.min(candidate.width, candidate.height) < minSide) {
+    const scale = minSide / Math.min(source.width, source.height);
+    candidate = {
+      width: Math.max(1, Math.round(source.width * scale)),
+      height: Math.max(1, Math.round(source.height * scale)),
+    };
+  }
+  if (candidate.width >= current.width) return;
+  return candidate;
+}
+
+function downscaleDomCanvas(canvas: HTMLCanvasElement, width: number, height: number) {
+  const temp = document.createElement('canvas');
+  try {
+    temp.width = width;
+    temp.height = height;
+    const tempContext = context2d(temp);
+    tempContext.imageSmoothingQuality = 'high';
+    tempContext.drawImage(canvas, 0, 0, width, height);
+    canvas.width = width;
+    canvas.height = height;
+    context2d(canvas).drawImage(temp, 0, 0);
+  } finally {
+    temp.width = temp.height = 0;
+  }
+}
+
+export async function encodeTargetPhoto(decoded: DecodedPhoto, original: File, options: TargetOptions, canvas: Canvas,
+  progress: Progress, signal?: AbortSignal): Promise<Artifact> {
+  const {mime, source, preview, orientation} = decoded;
+  const mainThread = !('convertToBlob' in canvas);
+  let bitmap: ImageBitmap | undefined = decoded.bitmap;
+  let current = {...decoded.out};
+  try {
+    signal?.throwIfAborted();
+    if (mainThread && Math.max(bitmap.width * bitmap.height, current.width * current.height) > fallbackPixels) {
+      throw new ImageError('worker-resize-required');
+    }
+    progress('transform');
+    const originalPreview = preview ? await createThumb(canvas, bitmap, current) : undefined;
+    drawBitmap(canvas, bitmap, current.width, current.height);
+    bitmap.close();
+    bitmap = undefined;
+
+    for (let round = 0; round < 8; round++) {
+      signal?.throwIfAborted();
+      let failedBytes = 0;
+      if (mime === 'image/png') {
+        progress('encode');
+        await yieldFrame(mainThread, signal);
+        const blob = await encodeChecked(canvas, 'image/png');
+        const resized = current.width !== source.width || current.height !== source.height;
+        if (blob.size <= options.targetBytes && (blob.size <= original.size || resized || orientation !== 1)) {
+          progress('export');
+          return buildArtifact(original, mime, current, blob, undefined, originalPreview);
+        }
+        if (!resized && orientation === 1 && original.size <= options.targetBytes) {
+          progress('export');
+          return buildArtifact(original, mime, current, original.slice(0, original.size, mime), undefined, originalPreview);
+        }
+        failedBytes = blob.size;
+      } else {
+        progress('search');
+        const found = await searchQuality(canvas, mime, options.targetBytes, mainThread, signal);
+        if ('blob' in found) {
+          progress('export');
+          return buildArtifact(original, mime, current, found.blob, found.quality, originalPreview);
+        }
+        failedBytes = found.minSize;
+      }
+
+      const next = nextSize(source, current, options.targetBytes, failedBytes);
+      if (!options.allowResize) {
+        if (mime === 'image/png') throw new ImageError(next ? 'target-png-resize-needed' : 'target-png-unreachable');
+        throw new ImageError('target-resize-needed');
+      }
+      if (!next) break;
+      progress('resize');
+      if (mainThread) {
+        downscaleDomCanvas(canvas as HTMLCanvasElement, next.width, next.height);
+      } else {
+        canvas.width = canvas.height = 0;
+        const pixels = source.width * source.height;
+        if (!fitBudget(pixels, next.width * next.height, true)) throw new ImageError('memory-limit');
+        bitmap = await openBitmap(original, mime, source, next, true, signal);
+        drawBitmap(canvas, bitmap, next.width, next.height);
+        bitmap.close();
+        bitmap = undefined;
+      }
+      current = next;
+    }
+    throw new ImageError(mime === 'image/png' ? 'target-png-unreachable' : 'target-unreachable');
   } catch (error) {
     if (error instanceof ImageError || signal?.aborted) throw error;
     if (error instanceof RangeError || error instanceof DOMException && error.name === 'QuotaExceededError') {
@@ -120,5 +456,30 @@ export async function compress(photo: LocalPhoto, options: CompressOptions, canv
   progress: Progress, fallback = false, signal?: AbortSignal): Promise<Artifact> {
   if (!canvas.getContext('2d')) throw new ImageError('browser-unsupported');
   const decoded = await decodePhoto(photo, options, progress, fallback ? 'dom' : 'worker', signal);
+  return encodePhoto(decoded, photo.original, options, canvas, progress, signal);
+}
+
+export async function compressTarget(photo: LocalPhoto, options: TargetOptions, canvas: Canvas,
+  progress: Progress, fallback = false, signal?: AbortSignal): Promise<Artifact> {
+  const passthrough = await passthroughTarget(photo, options, progress, signal, canvas);
+  if (passthrough) {
+    return 'blob' in passthrough ? passthrough : encodePassthroughPreview(passthrough, photo.original, canvas, progress, signal);
+  }
+  if (!canvas.getContext('2d')) throw new ImageError('browser-unsupported');
+  const decoded = await decodeTargetPhoto(photo, options, progress, fallback ? 'dom' : 'worker', signal);
+  return encodeTargetPhoto(decoded, photo.original, options, canvas, progress, signal);
+}
+
+export async function resizePhoto(photo: LocalPhoto, options: ResizeOptions, canvas: Canvas,
+  progress: Progress, fallback = false, signal?: AbortSignal): Promise<Artifact> {
+  if (fallback && photo.header && photo.header.width * photo.header.height > fallbackPixels) {
+    throw new ImageError('browser-unsupported');
+  }
+  const passthrough = await passthroughResize(photo, options, progress, signal, canvas);
+  if (passthrough) {
+    return 'blob' in passthrough ? passthrough : encodePassthroughPreview(passthrough, photo.original, canvas, progress, signal);
+  }
+  if (!canvas.getContext('2d')) throw new ImageError('browser-unsupported');
+  const decoded = await decodeResizePhoto(photo, options, progress, fallback ? 'dom' : 'worker', signal);
   return encodePhoto(decoded, photo.original, options, canvas, progress, signal);
 }

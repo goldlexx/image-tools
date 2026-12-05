@@ -1,11 +1,13 @@
 import { runFile } from '../core/engine.ts';
 import { describeIssue } from '../core/errors.ts';
-import { formatSize } from '../core/files.ts';
+import { formatSize, maxFileBytes } from '../core/files.ts';
 import { ImageError, orientedSize } from '../core/headers.ts';
-import type { Artifact, LocalPhoto } from '../core/types.ts';
+import type { Artifact, LocalPhoto, ResizeOptions, WorkRequest } from '../core/types.ts';
 import { required } from './dom.ts';
+import { mountResizeControls } from './resize.ts';
 
 export const compressionNote = 'Перекодирование может удалить метаданные и изменить цветовой профиль. Размер результата зависит от снимка.';
+export const targetNote = 'Подбирает максимальное качество под лимит размера. Разрешение не уменьшается без вашего согласия.';
 
 export function compressionFields() {
   return `
@@ -27,18 +29,64 @@ export function compressionFields() {
     </label>`;
 }
 
-const stages = {read:'Проверка файла', decode:'Декодирование', transform:'Подготовка изображения', encode:'Кодирование', export:'Проверка результата'};
+export function targetFields() {
+  return `
+    <div class="u-field" id="target-presets">
+      <span class="u-label">Быстрые значения</span>
+      <div class="u-target-presets" role="group" aria-label="Целевой размер">
+        ${[500, 300, 200, 100, 50].map(kib =>
+          `<button type="button" class="u-chip u-chip--compact ${kib === 200 ? 'is-active' : ''}" data-target="${kib}" data-unit="KiB">${kib} КиБ</button>`).join('')}
+      </div>
+    </div>
+    <div class="u-field">
+      <label class="u-label" for="target-size">Максимальный размер файла</label>
+      <div class="u-target-row">
+        <input id="target-size" type="number" class="input t-num" value="200" min="1" max="51200" step="1">
+        <select id="target-unit" class="select u-unit-select" aria-label="Единицы измерения">
+          <option value="KiB" selected>КиБ</option>
+          <option value="MiB">МиБ</option>
+        </select>
+      </div>
+    </div>
+    <div class="u-field"><span class="u-label">Формат результата</span><span id="same-format">Как у оригинала</span></div>
+    <label class="u-field u-setting-check">
+      <span class="u-label">Уменьшать разрешение при необходимости</span>
+      <input type="checkbox" id="allow-resize">
+    </label>`;
+}
+
 const bytes = new Intl.NumberFormat('ru');
 const format = (mime: string) => mime === 'image/jpeg' ? 'JPEG' : mime === 'image/png' ? 'PNG' : 'WebP';
 
-export function mountCompression(photos: LocalPhoto[], selected: () => LocalPhoto | undefined, redraw: () => void, checking: () => boolean) {
+export function mountCompression(
+  photos: LocalPhoto[],
+  selected: () => LocalPhoto | undefined,
+  redraw: () => void,
+  checking: () => boolean,
+  mode: 'compress' | 'compress-target' | 'resize' = 'compress',
+) {
+  const targetMode = mode === 'compress-target';
+  const resizeMode = mode === 'resize';
+  const stages = {
+    read: targetMode ? 'Подготовка' : 'Проверка файла',
+    decode: 'Декодирование',
+    transform: resizeMode ? 'Изменение размера' : 'Подготовка изображения',
+    search: 'Подбор качества',
+    resize: 'Уменьшение разрешения',
+    encode: 'Кодирование',
+    export: 'Проверка результата',
+  };
   const panel = required<HTMLFieldSetElement>('compress-settings');
   const start = required<HTMLButtonElement>('compress-start');
   const cancel = required<HTMLButtonElement>('compress-cancel');
   const reset = required<HTMLButtonElement>('compress-reset');
   const download = required<HTMLButtonElement>('compress-download');
-  const quality = required<HTMLInputElement>('quality');
-  const width = required<HTMLSelectElement>('max-width');
+  const quality = document.querySelector<HTMLInputElement>('#quality');
+  const width = document.querySelector<HTMLSelectElement>('#max-width');
+  const targetSize = document.querySelector<HTMLInputElement>('#target-size');
+  const targetUnit = document.querySelector<HTMLSelectElement>('#target-unit');
+  const allowResize = document.querySelector<HTMLInputElement>('#allow-resize');
+  const resizeRetry = document.querySelector<HTMLButtonElement>('#target-resize-retry');
   const status = required('compression-state');
   const taskStatus = required('compression-feedback');
   const errorStatus = required('compression-error');
@@ -47,14 +95,19 @@ export function mountCompression(photos: LocalPhoto[], selected: () => LocalPhot
   const split = required<HTMLInputElement>('comparison-position');
   const preview = required('preview');
   const results = new Map<LocalPhoto, Artifact>();
+  const usedTargets = new Map<LocalPhoto, number>();
   const states = new Map<LocalPhoto, string>();
   const errors = new Map<LocalPhoto, string>();
+  const resizeNeeded = new Set<LocalPhoto>();
   const downloadUrls = new Map<LocalPhoto, string>();
   let running: AbortController | undefined;
   let disposed = false;
   let total = '';
+  let inputError = '';
   let resultUrl: string | undefined;
   let shown: Artifact | undefined;
+  let lastPhoto: LocalPhoto | undefined;
+  const resizeControls = resizeMode ? mountResizeControls(panel, selected, () => { inputError = ''; render(); }) : undefined;
 
   function releaseDownloads() {
     downloadUrls.forEach(url => URL.revokeObjectURL(url));
@@ -70,11 +123,36 @@ export function mountCompression(photos: LocalPhoto[], selected: () => LocalPhot
     shown = undefined;
   }
 
+  function parseTargetBytes() {
+    if (!targetSize || !targetUnit) return 0;
+    const raw = Number(targetSize.value);
+    const minRaw = targetUnit.value === 'MiB' ? 0.01 : 1;
+    if (!Number.isFinite(raw) || raw < minRaw || !targetSize.checkValidity()) return 0;
+    const scale = targetUnit.value === 'MiB' ? 1024 * 1024 : 1024;
+    const totalBytes = Math.round(raw * scale);
+    return totalBytes >= 1024 && totalBytes <= maxFileBytes ? totalBytes : 0;
+  }
+
   function updateOptions() {
-    required('quality-value').textContent = quality.value + '%';
-    panel.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach(button => {
-      button.classList.toggle('is-active', button.dataset.quality === quality.value && button.dataset.width === width.value);
-    });
+    if (!targetMode && quality && width) {
+      required('quality-value').textContent = quality.value + '%';
+      panel.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach(button => {
+        button.classList.toggle('is-active', button.dataset.quality === quality.value && button.dataset.width === width.value);
+      });
+    }
+    if (targetMode && targetSize && targetUnit) {
+      inputError = '';
+      panel.querySelectorAll<HTMLButtonElement>('[data-target]').forEach(button => {
+        button.classList.toggle('is-active',
+          button.dataset.unit === targetUnit.value && Number(button.dataset.target) === Number(targetSize.value));
+      });
+      const goal = document.getElementById('target-goal');
+      const photo = selected();
+      if (goal && (!photo || !results.has(photo))) {
+        const parsed = parseTargetBytes();
+        goal.textContent = parsed ? formatSize(parsed) : '—';
+      }
+    }
   }
 
   function render() {
@@ -84,16 +162,30 @@ export function mountCompression(photos: LocalPhoto[], selected: () => LocalPhot
     cancel.hidden = !running;
     cancel.disabled = Boolean(running?.signal.aborted);
     panel.disabled = reset.disabled = !photo || Boolean(running);
-    const showQuality = Boolean(photo && photo.mime !== 'image/png');
-    required('quality-wrap').hidden = required('quality-presets').hidden = !showQuality;
+    if (!targetMode && !resizeMode) {
+      const showQuality = Boolean(photo && photo.mime !== 'image/png');
+      required('quality-wrap').hidden = required('quality-presets').hidden = !showQuality;
+    }
+    if (resizeControls) {
+      if (photo !== lastPhoto) {
+        lastPhoto = photo;
+        resizeControls.syncPhoto(photo);
+      } else {
+        resizeControls.syncUi(photo);
+      }
+    }
     required('same-format').textContent = photo
-      ? 'Как у оригинала · ' + format(photo.mime) : 'Как у оригинала';
+      ? 'Как у оригинала · ' + format(photo.mime) + ((targetMode || resizeMode) && photo.mime === 'image/png' ? ' (без потерь)' : '')
+      : 'Как у оригинала';
     progress.hidden = !running;
-    const issue = photo && errors.get(photo);
-    const summary = [total, photo ? issue ? '' : states.get(photo) : 'Выберите фото.'].filter(Boolean).join(' · ');
+    const issue = inputError || (photo && errors.get(photo));
+    const summary = [total, photo ? (issue ? '' : states.get(photo)) : 'Выберите фото.'].filter(Boolean).join(' · ');
     if (status.textContent !== summary) status.textContent = summary;
     errorStatus.hidden = !issue;
     if (errorStatus.textContent !== (issue ?? '')) errorStatus.textContent = issue ?? '';
+    if (resizeRetry) {
+      resizeRetry.hidden = Boolean(running || !photo || !resizeNeeded.has(photo) || allowResize?.checked);
+    }
     document.querySelectorAll<HTMLElement>('#queue-tabs [data-file-state]').forEach((item, index) => {
       item.textContent = states.get(photos[index]) ?? 'Файл загружен';
     });
@@ -102,19 +194,71 @@ export function mountCompression(photos: LocalPhoto[], selected: () => LocalPhot
     const warning = required('size-warning');
     const resultSize = required('result-size');
     const savings = required('savings');
+    const targetGoal = document.getElementById('target-goal');
+    const resultRes = document.getElementById('result-resolution');
+    const resultQual = document.getElementById('result-quality');
     warning.hidden = true;
     resultSize.textContent = savings.textContent = '—';
     resultSize.removeAttribute('title');
     savings.removeAttribute('title');
+    if (targetGoal) {
+      const activeTarget = photo ? usedTargets.get(photo) : undefined;
+      const previewTarget = activeTarget ?? parseTargetBytes();
+      targetGoal.textContent = previewTarget ? formatSize(previewTarget) : '—';
+      if (previewTarget) targetGoal.title = bytes.format(previewTarget) + ' Б';
+      else targetGoal.removeAttribute('title');
+    }
+    if (resultRes) resultRes.textContent = '—';
+    if (resultQual) resultQual.textContent = '—';
     if (result) {
       const difference = photo.original.size - result.blob.size;
       const percent = new Intl.NumberFormat('ru', {maximumFractionDigits: 2}).format(100 * difference / photo.original.size);
-      resultSize.textContent = `${formatSize(result.blob.size)} · ${result.width} × ${result.height} px · ${format(result.blob.type)}`;
+      resultSize.textContent = targetMode || resizeMode
+        ? `${formatSize(result.blob.size)} · ${format(result.blob.type)}`
+        : `${formatSize(result.blob.size)} · ${result.width} × ${result.height} px · ${format(result.blob.type)}`;
       resultSize.title = bytes.format(result.blob.size) + ' Б';
-      savings.textContent = `${difference < 0 ? '−' : ''}${formatSize(Math.abs(difference))} (${percent}%)`;
-      savings.title = bytes.format(difference) + ' Б';
-      warning.hidden = difference > 0;
-      warning.textContent = difference < 0 ? 'Результат больше оригинала.' : 'Размер результата равен оригиналу.';
+      if (resizeMode) {
+        const src = photo.header ? orientedSize(photo.header) : { width: result.width, height: result.height };
+        const pctW = Math.round(result.width * 1000 / src.width) / 10;
+        const pctH = Math.round(result.height * 1000 / src.height) / 10;
+        const pctFmt = new Intl.NumberFormat('ru', { maximumFractionDigits: 1 });
+        if (result.width === src.width && result.height === src.height) {
+          savings.textContent = '100% (0%)';
+        } else if (Math.abs(pctW - pctH) <= 0.5) {
+          const delta = Math.round((pctW - 100) * 10) / 10;
+          savings.textContent = `${pctFmt.format(pctW)}% (${delta > 0 ? '+' : '−'}${pctFmt.format(Math.abs(delta))}%)`;
+        } else {
+          savings.textContent = `${pctFmt.format(pctW)}% × ${pctFmt.format(pctH)}%`;
+        }
+        savings.title = `${src.width}×${src.height} → ${result.width}×${result.height} px`;
+      } else {
+        savings.textContent = `${difference < 0 ? '−' : ''}${formatSize(Math.abs(difference))} (${percent}%)`;
+        savings.title = bytes.format(difference) + ' Б';
+      }
+      if (resultRes) resultRes.textContent = `${result.width} × ${result.height} px`;
+      if (resultQual) {
+        const qualLabel = result.passthrough
+          ? 'Без перекодирования'
+          : result.quality !== undefined
+            ? result.quality + '%'
+            : 'Без потерь';
+        resultQual.textContent = `${qualLabel} · ${format(result.blob.type)}`;
+      }
+      if (resizeMode) {
+        warning.hidden = !result.passthrough && difference >= 0;
+        warning.textContent = result.passthrough
+          ? 'Размеры и параметры не изменились — исходный файл возвращён без перекодирования.'
+          : 'Файл сохранён в выбранном разрешении; вес больше оригинала из-за параметров кодирования или увеличения.';
+      } else {
+        warning.hidden = difference > 0;
+        if (targetMode) {
+          warning.textContent = difference < 0
+            ? 'Результат больше оригинала, но укладывается в целевой размер.'
+            : 'Исходный файл уже не превышает целевой размер и возвращён без перекодирования.';
+        } else {
+          warning.textContent = difference < 0 ? 'Результат больше оригинала.' : 'Размер результата равен оригиналу.';
+        }
+      }
     }
 
     const visible = running ? undefined : result;
@@ -141,28 +285,105 @@ export function mountCompression(photos: LocalPhoto[], selected: () => LocalPhot
   split.addEventListener('input', updateSplit);
   updateSplit();
   updateOptions();
-  quality.addEventListener('input', updateOptions);
-  width.addEventListener('change', updateOptions);
+  quality?.addEventListener('input', updateOptions);
+  width?.addEventListener('change', updateOptions);
+  targetSize?.addEventListener('input', () => { updateOptions(); render(); });
+  targetUnit?.addEventListener('change', () => {
+    if (!targetSize || !targetUnit) return;
+    const current = Number(targetSize.value);
+    if (targetUnit.value === 'MiB') {
+      targetSize.min = '0.01';
+      targetSize.max = '50';
+      targetSize.step = '0.01';
+      if (Number.isFinite(current) && current > 0) {
+        targetSize.value = String(Math.min(50, Math.max(0.01, Math.round(current / 1024 * 100) / 100)));
+      }
+    } else {
+      targetSize.min = '1';
+      targetSize.max = '51200';
+      targetSize.step = '1';
+      if (Number.isFinite(current) && current > 0) {
+        targetSize.value = String(Math.min(51200, Math.max(1, Math.round(current * 1024))));
+      }
+    }
+    updateOptions();
+    render();
+  });
   panel.addEventListener('click', event => {
     const preset = (event.target as Element).closest<HTMLButtonElement>('[data-quality]');
-    if (!preset?.dataset.width || !preset.dataset.quality) return;
-    quality.value = preset.dataset.quality;
-    width.value = preset.dataset.width;
-    updateOptions();
+    if (preset?.dataset.width && preset.dataset.quality && quality && width) {
+      quality.value = preset.dataset.quality;
+      width.value = preset.dataset.width;
+      updateOptions();
+      return;
+    }
+    const targetPreset = (event.target as Element).closest<HTMLButtonElement>('[data-target]');
+    if (targetPreset?.dataset.target && targetPreset.dataset.unit && targetSize && targetUnit) {
+      if (targetUnit.value !== targetPreset.dataset.unit) {
+        targetUnit.value = targetPreset.dataset.unit;
+        targetSize.min = '1';
+        targetSize.max = '51200';
+        targetSize.step = '1';
+      }
+      targetSize.value = targetPreset.dataset.target;
+      updateOptions();
+      render();
+    }
   });
   reset.addEventListener('click', () => {
-    quality.value = '80';
-    width.value = '0';
+    if (resizeMode) {
+      resizeControls?.reset();
+    } else if (targetMode && targetSize && targetUnit && allowResize) {
+      targetUnit.value = 'KiB';
+      targetSize.min = '1';
+      targetSize.max = '51200';
+      targetSize.step = '1';
+      targetSize.value = '200';
+      allowResize.checked = false;
+    } else if (quality && width) {
+      quality.value = '80';
+      width.value = '0';
+    }
     updateOptions();
+    render();
+  });
+  resizeRetry?.addEventListener('click', () => {
+    if (!allowResize) return;
+    allowResize.checked = true;
+    start.click();
   });
   start.addEventListener('click', async () => {
     if (running || checking() || !photos.length) return;
+    const targetBytes = targetMode ? parseTargetBytes() : 0;
+    if (targetMode && !targetBytes) {
+      inputError = 'Укажите целевой размер от 1 КиБ до 50 МиБ.';
+      render();
+      targetSize?.focus();
+      taskStatus.scrollIntoView({block:'nearest'});
+      return;
+    }
+    let resizeOptions: ResizeOptions | undefined;
+    if (resizeMode && resizeControls) {
+      const parsed = resizeControls.readOptions();
+      if ('error' in parsed) {
+        inputError = parsed.error;
+        render();
+        resizeControls.focusInvalid();
+        taskStatus.scrollIntoView({block:'nearest'});
+        return;
+      }
+      resizeOptions = parsed;
+    }
+    inputError = '';
     const controller = new AbortController();
     running = controller;
-    const options = {quality: Number(quality.value), maxWidth: Number(width.value)};
+    const compressOptions = {quality: Number(quality?.value ?? 80), maxWidth: Number(width?.value ?? 0)};
+    const targetOptions = {targetBytes, allowResize: Boolean(allowResize?.checked)};
     releaseDownloads();
     results.clear();
+    usedTargets.clear();
     errors.clear();
+    resizeNeeded.clear();
     photos.forEach(photo => states.set(photo, 'В очереди'));
     let done = 0, success = 0;
     total = `0 из ${photos.length} завершено`;
@@ -173,24 +394,34 @@ export function mountCompression(photos: LocalPhoto[], selected: () => LocalPhot
     for (const [index, photo] of photos.entries()) {
       if (controller.signal.aborted) break;
       try {
-        const result = await runFile({id: crypto.randomUUID?.() ?? String(index), tool:'compress', files:[photo], options},
-          controller.signal, event => {
-            if (event.type !== 'running' || disposed) return;
-            states.set(photo, stages[event.stage]);
-            render();
-          });
+        const id = crypto.randomUUID?.() ?? String(index);
+        const job: WorkRequest = targetMode
+          ? {id, tool: 'compress-target', files: [photo], options: targetOptions}
+          : resizeMode
+            ? {id, tool: 'resize', files: [photo], options: resizeOptions!}
+            : {id, tool: 'compress', files: [photo], options: compressOptions};
+        const result = await runFile(job, controller.signal, event => {
+          if (event.type !== 'running' || disposed) return;
+          states.set(photo, stages[event.stage]);
+          render();
+        });
         controller.signal.throwIfAborted();
         const size = result.blob.size + (result.originalPreview?.size ?? 0);
         if (retained + size > 128 * 1024 * 1024) throw new ImageError('result-limit');
         retained += size;
         results.set(photo, result);
+        if (targetMode) usedTargets.set(photo, targetBytes);
         states.set(photo, 'Готово');
         success++;
       } catch (error) {
         if (controller.signal.aborted) break;
-        const message = describeIssue({code: error instanceof ImageError ? error.code : 'encode-failed'});
+        const code = error instanceof ImageError ? error.code : 'encode-failed';
+        const message = describeIssue({code});
         states.set(photo, message);
         errors.set(photo, message);
+        if (code === 'target-resize-needed' || code === 'target-png-resize-needed' || code === 'target-worker-resize') {
+          resizeNeeded.add(photo);
+        }
       }
       done++;
       total = `${done} из ${photos.length} завершено`;
@@ -238,8 +469,10 @@ export function mountCompression(photos: LocalPhoto[], selected: () => LocalPhot
       if (url) URL.revokeObjectURL(url);
       downloadUrls.delete(photo);
       results.delete(photo);
+      usedTargets.delete(photo);
       states.delete(photo);
       errors.delete(photo);
+      resizeNeeded.delete(photo);
       total = '';
     },
     dispose() {
@@ -248,8 +481,10 @@ export function mountCompression(photos: LocalPhoto[], selected: () => LocalPhot
       window.removeEventListener('pagehide', releaseDownloads);
       releaseDownloads();
       results.clear();
+      usedTargets.clear();
       states.clear();
       errors.clear();
+      resizeNeeded.clear();
       releaseResult();
     },
   };

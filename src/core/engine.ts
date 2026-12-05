@@ -1,4 +1,4 @@
-import { compress, encodePhoto, fallbackPixels } from './compress.ts';
+import { compress, compressTarget, encodePassthroughPreview, encodePhoto, encodeTargetPhoto, fallbackPixels, resizePhoto } from './compress.ts';
 import { ImageError } from './headers.ts';
 import type { Artifact, WorkEvent, WorkRequest, WorkerCommand } from './types.ts';
 
@@ -27,8 +27,13 @@ export async function runFile(job: WorkRequest, signal: AbortSignal, onEvent: (e
           const progress = (stage: Extract<WorkEvent, {type: 'running'}>['stage']) =>
             onEvent({id: job.id, type: 'running', stage, completed: 0, total: 1});
           setTimeout(() => {
-            void encodePhoto(data.decoded, job.files[0].original, job.options, document.createElement('canvas'), progress, signal)
-              .then(resolve, reject);
+            const canvas = document.createElement('canvas');
+            const task = data.decoded.passthrough
+              ? encodePassthroughPreview(data.decoded, job.files[0].original, canvas, progress, signal)
+              : job.tool === 'compress-target'
+                ? encodeTargetPhoto(data.decoded, job.files[0].original, job.options, canvas, progress, signal)
+                : encodePhoto(data.decoded, job.files[0].original, job.options, canvas, progress, signal);
+            void task.then(resolve, reject);
           }, 0);
         }
         if (data.type === 'failed') { close(); reject(new ImageError(data.issue.code)); }
@@ -52,8 +57,13 @@ export async function runFile(job: WorkRequest, signal: AbortSignal, onEvent: (e
     // Yield before the lightweight DOM canvas path so status and cancellation can paint.
     await new Promise(resolve => setTimeout(resolve, 0));
     signal.throwIfAborted();
-    return compress(photo, job.options, document.createElement('canvas'), stage => {
+    const progress = (stage: Extract<WorkEvent, {type: 'running'}>['stage']) =>
       onEvent({id: job.id, type: 'running', stage, completed: 0, total: 1});
-    }, true, signal);
+    const canvas = document.createElement('canvas');
+    return job.tool === 'compress'
+      ? compress(photo, job.options, canvas, progress, true, signal)
+      : job.tool === 'compress-target'
+        ? compressTarget(photo, job.options, canvas, progress, true, signal)
+        : resizePhoto(photo, job.options, canvas, progress, true, signal);
   }
 }

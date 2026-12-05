@@ -1,11 +1,14 @@
 import type { Tool } from '../tools.ts';
 import { icon } from './icons.ts';
-import { compressionFields, compressionNote } from './compression.ts';
+import { compressionFields, compressionNote, targetFields, targetNote } from './compression.ts';
+import { resizeFields, resizeNote } from './resize.ts';
 
 export const unavailable = 'Обработка и скачивание пока недоступны.';
 
 function settings(tool: Tool) {
   if (tool.id === 'compress') return compressionFields();
+  if (tool.id === 'compress-target') return targetFields();
+  if (tool.id === 'resize') return resizeFields();
   if (tool.panel === 'web' || tool.panel === 'target') {
     const target = tool.panel === 'target';
     return `
@@ -13,7 +16,7 @@ function settings(tool: Tool) {
         <span class="u-label">Быстрые задачи</span>
         <div class="u-preset-list" role="group" aria-label="Пресеты">
           <button type="button" class="u-chip ${target ? '' : 'is-active'}">Для сайта (WebP 80%)</button>
-          <button type="button" class="u-chip ${target ? 'is-active' : ''}">Маркетплейс (≤ 500 КБ)</button>
+          <button type="button" class="u-chip ${target ? 'is-active' : ''}">Маркетплейс (≤ 500 КиБ)</button>
           <button type="button" class="u-chip">Мессенджер (45%)</button>
         </div>
       </div>
@@ -26,7 +29,7 @@ function settings(tool: Tool) {
         <label class="u-target-row" ${target ? '' : 'hidden'}>
           <span class="sr-only">Максимальный размер файла</span>
           <input type="number" class="input t-num" value="500" min="20" max="10000">
-          <span class="u-unit">КБ</span>
+          <span class="u-unit">КиБ</span>
         </label>
       </div>
       <div class="u-field">
@@ -67,7 +70,11 @@ function settings(tool: Tool) {
 }
 
 export function settingsPanel(tool: Tool) {
-  const active = tool.id === 'compress';
+  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize';
+  const target = tool.id === 'compress-target';
+  const resize = tool.id === 'resize';
+  const startLabel = resize ? 'Изменить размер' : target ? 'Подобрать и сжать' : 'Сжать фото';
+  const note = resize ? resizeNote : target ? targetNote : active ? compressionNote : unavailable;
   return `
     <aside class="u-controls-panel" aria-label="Настройки инструмента">
       <div class="u-controls-card">
@@ -80,16 +87,17 @@ export function settingsPanel(tool: Tool) {
           ${settings(tool)}
         </fieldset>
         ${active ? `<div class="u-actions u-compress-actions">
-          <button type="button" class="btn btn--primary" id="compress-start" disabled>Сжать фото</button>
+          <button type="button" class="btn btn--primary" id="compress-start" disabled>${startLabel}</button>
           <button type="button" class="btn btn--secondary" id="compress-cancel" hidden>Отменить обработку</button>
           <button type="button" class="btn btn--secondary" id="compress-download" hidden>${icon('download')} Скачать результат</button>
           <div id="compression-feedback" class="compression-feedback">
             <p id="compression-state" role="status" aria-live="polite"></p>
             <progress id="compression-progress" aria-label="Обработка пакета" hidden></progress>
             <p id="compression-error" class="u-alert u-alert--err" role="alert" hidden></p>
+            ${target ? '<button type="button" class="btn btn--secondary btn--sm" id="target-resize-retry" hidden>Разрешить уменьшение и повторить</button>' : ''}
           </div>
         </div>` : '<div class="u-actions"><button type="button" class="btn btn--primary btn--full" disabled>Обработать</button></div>'}
-        <p class="u-note" id="tool-unavailable">${active ? compressionNote : unavailable}</p>
+        <p class="u-note" id="tool-unavailable">${note}</p>
       </div>
     </aside>`;
 }

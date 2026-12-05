@@ -8,6 +8,8 @@ import { tools, toolPath } from '../src/tools.ts';
 import './headers.mjs';
 import { verifyCompression } from './compression.mjs';
 import { verifyRegression } from './regression.mjs';
+import { verifyResize } from './resize.mjs';
+import { verifyTargetCompression } from './target.mjs';
 import { base } from '../scripts/base.mjs';
 import { inspectFiles, standardImages, heifImages, maxFileBytes } from '../src/core/files.ts';
 
@@ -230,7 +232,11 @@ try {
   await page.emulateMedia({colorScheme:'light'});
   await page.evaluate(() => localStorage.clear());
   await verifyCompression(page, url, resultDir, axeCheck);
+  await verifyTargetCompression(page, url, 'chromium', resultDir, axeCheck);
+  await verifyResize(page, url, 'chromium', resultDir, axeCheck);
   report.regressions.push(await verifyRegression(page, url, 'chromium', resultDir));
+  report.flows.push('Resize: pixels, aspect lock/fit/stretch, percent 25–200% & 100% passthrough, 5 presets, EXIF 1–8, alpha, limits');
+  report.flows.push('Target-size compression: presets, KB/MB, binary search, resize consent, lossless PNG, batch/cancel/retry');
   report.flows.push('Native JPEG, PNG and WebP, EXIF 1–8, alpha, worker cancellation/retry, individual download, limits and replacement');
   report.flows.push('Keyboard, search, filters, history, file queue, literal file names, decode error, URL cleanup, single-file drag/drop, theme persistence');
   await context.close();
@@ -299,6 +305,8 @@ try {
       await assertLayout(page, path, 390, true);
     }
     await verifyCompression(page, url);
+    await verifyTargetCompression(page, url, engine.name());
+    await verifyResize(page, url, engine.name());
     report.regressions.push(await verifyRegression(page, url, engine.name(), resultDir));
     report.browserSmoke.push(engine.name() + ' ' + browser.version());
   }

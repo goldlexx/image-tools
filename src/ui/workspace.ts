@@ -10,7 +10,9 @@ import { pixelLimit } from '../core/headers.ts';
 import { route } from './routes.ts';
 
 function layout(tool: Tool, formats: string) {
-  const active = tool.id === 'compress';
+  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize';
+  const target = tool.id === 'compress-target';
+  const resize = tool.id === 'resize';
   const cropBar = tool.panel === 'crop' ? `
     <div class="u-crop-bar">
       <div class="u-crop-bar__left">
@@ -60,10 +62,17 @@ function layout(tool: Tool, formats: string) {
             </div>
             ${active ? '<div class="comparison-controls" id="comparison-controls" hidden><label for="comparison-position">Граница сравнения</label><input id="comparison-position" class="range-input" type="range" min="0" max="100" value="50"><span>Результат справа</span></div>' : ''}
             ${cropBar}
-            <div class="u-metrics" id="metrics" hidden>
-              <div class="u-metric"><span>Исходный файл</span><strong class="t-num" id="source-size"></strong></div>
-              <div class="u-metric"><span>Результат</span><strong id="result-size">—</strong></div>
-              <div class="u-metric"><span>Экономия</span><strong id="savings">—</strong></div>
+            <div class="u-metrics ${target || resize ? 'u-metrics--target' : ''}" id="metrics" hidden>
+              ${resize ? `<div class="u-metric"><span>Исходное разрешение</span><strong class="t-num" id="resize-source-dims">—</strong></div>
+              <div class="u-metric"><span>Новое разрешение</span><strong class="t-num" id="result-resolution">—</strong></div>
+              <div class="u-metric"><span>Исходный вес</span><strong class="t-num" id="source-size"></strong></div>
+              <div class="u-metric"><span>Вес результата</span><strong class="t-num" id="result-size">—</strong></div>
+              <div class="u-metric"><span>Изменение размера</span><strong class="t-num" id="savings">—</strong></div>
+              <div class="u-metric"><span>Формат и качество</span><strong class="t-num" id="result-quality">—</strong></div>` : `<div class="u-metric"><span>Исходный файл</span><strong class="t-num" id="source-size"></strong></div>
+              ${target ? '<div class="u-metric"><span>Целевой размер</span><strong class="t-num" id="target-goal">—</strong></div>' : ''}
+              <div class="u-metric"><span>Результат</span><strong class="t-num" id="result-size">—</strong></div>
+              <div class="u-metric"><span>Экономия</span><strong class="t-num" id="savings">—</strong></div>
+              ${target ? '<div class="u-metric"><span>Разрешение</span><strong class="t-num" id="result-resolution">—</strong></div><div class="u-metric"><span>Качество и формат</span><strong class="t-num" id="result-quality">—</strong></div>' : ''}`}
             </div>
             ${active ? '<p class="size-warning" id="size-warning" hidden></p>' : ''}
           </div>
@@ -79,10 +88,10 @@ function layout(tool: Tool, formats: string) {
 }
 
 export function mountWorkspace(container: HTMLElement, tool: Tool) {
-  const compressing = tool.id === 'compress';
+  const compressing = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize';
   const isHeif = tool.id === 'heic-to-jpg';
   const allowed = isHeif ? heifImages : compressing ? standardImages.slice(0, 3) : standardImages;
-  const showEmptyWorkbench = tool.panel !== 'web' && tool.panel !== 'target';
+  const showEmptyWorkbench = tool.panel !== 'web' && tool.panel !== 'target' && tool.panel !== 'resize';
   const label = isHeif ? 'HEIC, HEIF' : compressing ? 'JPG, PNG, WebP' : 'JPG, PNG, WebP, AVIF';
   const accepts = [...allowed, ...(isHeif ? ['.heic', '.heif'] : ['.jpg', '.jpeg', '.png', '.webp', ...(compressing ? [] : ['.avif'])])].join(',');
   const limit = tool.input === 'single' ? 1 : maxFiles;
@@ -118,7 +127,9 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
   let pending: HTMLImageElement | undefined;
   let url: string | undefined;
   let replacement: LocalPhoto | undefined;
-  const compression = compressing ? mountCompression(photos, () => photos[active], render, () => busy) : undefined;
+  const compression = compressing
+    ? mountCompression(photos, () => photos[active], render, () => busy, tool.id === 'compress-target' ? 'compress-target' : tool.id === 'resize' ? 'resize' : 'compress')
+    : undefined;
   hydrateIcons(container);
 
   function releasePreview() {
@@ -178,6 +189,8 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
     if (!photo) return;
 
     required('source-size').textContent = formatSize(photo.original.size);
+    const resizeSource = document.getElementById('resize-source-dims');
+    if (resizeSource) resizeSource.textContent = printOriginal(photo) || '—';
     if (compression?.running) return;
     const reduced = compression?.originalPreview(photo);
     if (!reduced && (!photo.header || photo.header.width * photo.header.height > pixelLimit)) {

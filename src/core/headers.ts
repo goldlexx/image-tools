@@ -2,7 +2,7 @@ import type { ErrorCode, ImageHeader, RasterMime } from './types.ts';
 
 export const pixelLimit = 12_000_000;
 const sourceLimit = 24_000_000;
-const sideLimit = 8192;
+export const sideLimit = 8192;
 
 export class ImageError extends Error {
   readonly code: ErrorCode;
