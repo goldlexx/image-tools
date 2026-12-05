@@ -1,5 +1,6 @@
-import { adjustPhoto, compress, compressTarget, convertPhoto, cropPhoto, encodePassthroughPreview, encodePhoto, encodeTargetPhoto, fallbackPixels, resizePhoto, rotatePhoto } from './compress.ts';
+import { adjustPhoto, compress, compressTarget, convertPhoto, cropPhoto, encodePassthroughPreview, encodePhoto, encodeTargetPhoto, fallbackPixels, resizePhoto, rotatePhoto, watermarkPhoto } from './compress.ts';
 import { ImageError } from './headers.ts';
+import { buildPdfArtifact } from './pdf.ts';
 import type { Artifact, WorkEvent, WorkRequest, WorkerCommand } from './types.ts';
 
 export async function runFile(job: WorkRequest, signal: AbortSignal, onEvent: (event: WorkEvent) => void): Promise<Artifact> {
@@ -32,7 +33,7 @@ export async function runFile(job: WorkRequest, signal: AbortSignal, onEvent: (e
               ? encodePassthroughPreview(data.decoded, job.files[0].original, canvas, progress, signal)
               : job.tool === 'compress-target'
                 ? encodeTargetPhoto(data.decoded, job.files[0].original, job.options, canvas, progress, signal)
-                : encodePhoto(data.decoded, job.files[0].original, job.options, canvas, progress, signal);
+                : encodePhoto(data.decoded, job.files[0].original, job.options as {quality: number}, canvas, progress, signal);
             void task.then(resolve, reject);
           }, 0);
         }
@@ -50,10 +51,23 @@ export async function runFile(job: WorkRequest, signal: AbortSignal, onEvent: (e
     });
   } catch (error) {
     signal.throwIfAborted();
+    if (!(error instanceof ImageError) || error.code !== 'browser-unsupported') throw error;
+    if (job.tool === 'photo-to-pdf') {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      signal.throwIfAborted();
+      const canvas = document.createElement('canvas');
+      return buildPdfArtifact(
+        job.files,
+        job.options,
+        canvas,
+        (stage, completed, total) => onEvent({id: job.id, type: 'running', stage, completed, total}),
+        true,
+        signal,
+      );
+    }
     const [photo] = job.files;
     const header = photo.header;
-    if (!(error instanceof ImageError) || error.code !== 'browser-unsupported' ||
-        !header || header.width * header.height > fallbackPixels) throw error;
+    if (!header || header.width * header.height > fallbackPixels) throw error;
     // Yield before the lightweight DOM canvas path so status and cancellation can paint.
     await new Promise(resolve => setTimeout(resolve, 0));
     signal.throwIfAborted();
@@ -72,6 +86,8 @@ export async function runFile(job: WorkRequest, signal: AbortSignal, onEvent: (e
               ? cropPhoto(photo, job.options, canvas, progress, true, signal)
               : job.tool === 'rotate'
                 ? rotatePhoto(photo, job.options, canvas, progress, true, signal)
-                : adjustPhoto(photo, job.options, canvas, progress, true, signal);
+                : job.tool === 'adjust'
+                  ? adjustPhoto(photo, job.options, canvas, progress, true, signal)
+                  : watermarkPhoto(photo, job.options, canvas, progress, true, signal);
   }
 }

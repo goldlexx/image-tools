@@ -1,6 +1,7 @@
 import { maxFileBytes, sniff } from './files.ts';
 import { ImageError, orientedSize, pixelLimit, readHeader, sideLimit } from './headers.ts';
-import type { AdjustOptions, AdjustTransform, Artifact, CompressOptions, ConvertOptions, CropOptions, CropRect, DecodedPhoto, ImageHeader, LocalPhoto, RasterMime, ResizeOptions, RotateOptions, RotateTransform, TargetOptions, WorkEvent } from './types.ts';
+import type { AdjustOptions, AdjustTransform, Artifact, CompressOptions, ConvertOptions, CropOptions, CropRect, DecodedPhoto, ImageHeader, LocalPhoto, RasterMime, ResizeOptions, RotateOptions, RotateTransform, TargetOptions, WatermarkOptions, WorkEvent } from './types.ts';
+import { renderWatermarkLayer } from './watermark.ts';
 
 type Canvas = OffscreenCanvas | HTMLCanvasElement;
 export const fallbackPixels = 4_000_000;
@@ -34,7 +35,7 @@ function fitBudget(pixels: number, outPixels: number, reduced: boolean) {
 
 function buildArtifact(original: File, mime: RasterMime, out: {width: number; height: number}, blob: Blob,
   quality?: number, originalPreview?: Blob, passthrough?: boolean,
-  suffix: 'compressed' | 'resized' | 'converted' | 'cropped' | 'rotated' | 'adjusted' = 'compressed'): Artifact {
+  suffix: 'compressed' | 'resized' | 'converted' | 'cropped' | 'rotated' | 'adjusted' | 'watermarked' = 'compressed'): Artifact {
   const extension = mime === 'image/jpeg' ? 'jpg' : mime.slice(6);
   const stem = original.name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || 'photo';
   return {...out, blob, name: stem.slice(0, 180) + '-' + suffix + '.' + extension, quality, passthrough, originalPreview};
@@ -484,10 +485,54 @@ export async function decodeAdjustPhoto(photo: LocalPhoto, options: AdjustOption
   };
 }
 
+export async function decodeWatermarkPhoto(photo: LocalPhoto, options: WatermarkOptions, progress: Progress,
+  mode: 'worker' | 'transfer' | 'dom', signal?: AbortSignal): Promise<DecodedPhoto> {
+  const original = photo.original;
+  const {mime, header, source} = await inspectSource(original, progress);
+  if (options.kind === 'text' && !options.text.trim()) throw new ImageError('watermark-invalid');
+  if (options.kind === 'logo' && !options.logo) throw new ImageError('watermark-logo-missing');
+  if (!Number.isInteger(options.size) || options.size < 5 || options.size > 100
+      || !Number.isInteger(options.opacity) || options.opacity < 5 || options.opacity > 100
+      || !Number.isInteger(options.angle) || options.angle < -180 || options.angle > 180
+      || !Number.isInteger(options.quality) || options.quality < 15 || options.quality > 100) {
+    throw new ImageError('encode-failed');
+  }
+  const pixels = source.width * source.height;
+  if (pixels > pixelLimit) throw new ImageError('watermark-limit');
+  if (mode === 'dom' && pixels > fallbackPixels) throw new ImageError('browser-unsupported');
+  if (mode === 'transfer' && pixels > fallbackPixels) throw new ImageError('watermark-worker-limit');
+  if (!fitBudget(pixels, pixels, false)) throw new ImageError('memory-limit');
+  signal?.throwIfAborted();
+  progress('decode');
+  const bitmap = await openBitmap(original, mime, source, source, false, signal);
+  return {
+    bitmap,
+    mime,
+    source,
+    out: {...source},
+    preview: false,
+    orientation: header.orientation,
+    suffix: 'watermarked',
+    watermark: {
+      kind: options.kind,
+      text: options.text,
+      logo: options.logo,
+      logoSize: options.logoSize,
+      size: options.size,
+      opacity: options.opacity,
+      color: options.color,
+      position: options.position,
+      angle: options.angle,
+      tiled: options.tiled,
+    },
+  };
+}
+
 export async function encodePhoto(decoded: DecodedPhoto, original: File, options: {quality: number}, canvas: Canvas,
   progress: Progress, signal?: AbortSignal): Promise<Artifact> {
-  const {mime, out, preview, suffix, crop, rotate, adjust} = decoded;
+  const {mime, out, preview, suffix, crop, rotate, adjust, watermark} = decoded;
   let bitmap: ImageBitmap | undefined = decoded.bitmap;
+  let logoBitmap: ImageBitmap | undefined;
   try {
     signal?.throwIfAborted();
     if (!('convertToBlob' in canvas) && Math.max(bitmap.width * bitmap.height, out.width * out.height) > fallbackPixels) {
@@ -495,7 +540,8 @@ export async function encodePhoto(decoded: DecodedPhoto, original: File, options
         : suffix === 'converted' ? 'convert-worker-limit'
           : suffix === 'cropped' ? 'crop-worker-limit'
             : suffix === 'rotated' ? 'rotate-worker-limit'
-              : suffix === 'adjusted' ? 'adjust-worker-limit' : 'worker-resize-required';
+              : suffix === 'adjusted' ? 'adjust-worker-limit'
+                : suffix === 'watermarked' ? 'watermark-worker-limit' : 'worker-resize-required';
       throw new ImageError(code);
     }
     progress('transform');
@@ -504,6 +550,14 @@ export async function encodePhoto(decoded: DecodedPhoto, original: File, options
     bitmap.close();
     bitmap = undefined;
     if (adjust) applyAdjustments(canvas, out.width, out.height, adjust);
+    if (watermark) {
+      if (watermark.kind === 'logo' && watermark.logo) {
+        logoBitmap = await createImageBitmap(watermark.logo, {imageOrientation: 'from-image'});
+      }
+      renderWatermarkLayer(context2d(canvas), out.width, out.height, watermark, logoBitmap);
+      logoBitmap?.close();
+      logoBitmap = undefined;
+    }
     signal?.throwIfAborted();
     progress('encode');
     const blob = await encodeChecked(canvas, mime, mime === 'image/png' ? undefined : options.quality / 100);
@@ -518,6 +572,7 @@ export async function encodePhoto(decoded: DecodedPhoto, original: File, options
     throw new ImageError('encode-failed');
   } finally {
     bitmap?.close();
+    logoBitmap?.close();
     canvas.width = canvas.height = 0;
   }
 }
@@ -733,5 +788,12 @@ export async function adjustPhoto(photo: LocalPhoto, options: AdjustOptions, can
   }
   if (!canvas.getContext('2d')) throw new ImageError('browser-unsupported');
   const decoded = await decodeAdjustPhoto(photo, options, progress, fallback ? 'dom' : 'worker', signal);
+  return encodePhoto(decoded, photo.original, options, canvas, progress, signal);
+}
+
+export async function watermarkPhoto(photo: LocalPhoto, options: WatermarkOptions, canvas: Canvas,
+  progress: Progress, fallback = false, signal?: AbortSignal): Promise<Artifact> {
+  if (!canvas.getContext('2d')) throw new ImageError('browser-unsupported');
+  const decoded = await decodeWatermarkPhoto(photo, options, progress, fallback ? 'dom' : 'worker', signal);
   return encodePhoto(decoded, photo.original, options, canvas, progress, signal);
 }

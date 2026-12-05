@@ -14,9 +14,12 @@
     "qa": "npm run build && node qa/check.mjs"
   },
   "devDependencies": {
-    "vite": "6.4.6",
-    "typescript": "5.9.3",
+    "axe-core": "4.14.1",
     "playwright": "1.65.2",
-    "axe-core": "4.14.1"
+    "typescript": "5.9.3",
+    "vite": "6.4.6"
+  },
+  "dependencies": {
+    "pdf-lib": "1.17.1"
   }
 }

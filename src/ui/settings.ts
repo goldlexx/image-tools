@@ -4,8 +4,10 @@ import { adjustFields, adjustNote } from './adjust.ts';
 import { compressionFields, compressionNote, targetFields, targetNote } from './compression.ts';
 import { convertFields, convertNote } from './convert.ts';
 import { cropFields, cropNote } from './crop.ts';
+import { pdfFields, pdfNote } from './pdf.ts';
 import { resizeFields, resizeNote } from './resize.ts';
 import { rotateFields, rotateNote } from './rotate.ts';
+import { watermarkFields, watermarkNote } from './watermark.ts';
 
 export const unavailable = 'Обработка и скачивание пока недоступны.';
 
@@ -17,6 +19,8 @@ function settings(tool: Tool) {
   if (tool.id === 'crop') return cropFields();
   if (tool.id === 'rotate') return rotateFields();
   if (tool.id === 'adjust') return adjustFields();
+  if (tool.id === 'photo-to-pdf') return pdfFields();
+  if (tool.id === 'watermark') return watermarkFields();
   if (tool.panel === 'web' || tool.panel === 'target') {
     const target = tool.panel === 'target';
     return `
@@ -78,27 +82,34 @@ function settings(tool: Tool) {
 }
 
 export function settingsPanel(tool: Tool) {
-  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust';
+  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust' || tool.id === 'photo-to-pdf' || tool.id === 'watermark';
   const target = tool.id === 'compress-target';
   const resize = tool.id === 'resize';
   const convert = tool.id === 'convert';
   const crop = tool.id === 'crop';
   const rotate = tool.id === 'rotate';
   const adjust = tool.id === 'adjust';
+  const pdf = tool.id === 'photo-to-pdf';
+  const watermark = tool.id === 'watermark';
   const startLabel = resize ? 'Изменить размер'
     : target ? 'Подобрать и сжать'
       : convert ? 'Конвертировать'
         : crop ? 'Обрезать фото'
           : rotate ? 'Повернуть фото'
             : adjust ? 'Применить коррекцию'
-              : 'Сжать фото';
+              : pdf ? 'Создать PDF'
+                : watermark ? 'Нанести знак'
+                  : 'Сжать фото';
   const note = resize ? resizeNote
     : target ? targetNote
       : convert ? convertNote
         : crop ? cropNote
           : rotate ? rotateNote
             : adjust ? adjustNote
-              : active ? compressionNote : unavailable;
+              : pdf ? pdfNote
+                : watermark ? watermarkNote
+                  : active ? compressionNote : unavailable;
+  const downloadLabel = pdf ? 'Скачать PDF' : 'Скачать результат';
   return `
     <aside class="u-controls-panel" aria-label="Настройки инструмента">
       <div class="u-controls-card">
@@ -113,7 +124,7 @@ export function settingsPanel(tool: Tool) {
         ${active ? `<div class="u-actions u-compress-actions">
           <button type="button" class="btn btn--primary" id="compress-start" disabled>${startLabel}</button>
           <button type="button" class="btn btn--secondary" id="compress-cancel" hidden>Отменить обработку</button>
-          <button type="button" class="btn btn--secondary" id="compress-download" hidden>${icon('download')} Скачать результат</button>
+          <button type="button" class="btn btn--secondary" id="compress-download" hidden>${icon('download')} ${downloadLabel}</button>
           <div id="compression-feedback" class="compression-feedback">
             <p id="compression-state" role="status" aria-live="polite"></p>
             <progress id="compression-progress" aria-label="Обработка пакета" hidden></progress>

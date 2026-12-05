@@ -46,6 +46,29 @@ export interface AdjustTransform {
 export interface AdjustOptions extends AdjustTransform {
   quality: number;
 }
+export type PdfPageFormat = 'a4' | 'fit';
+export type PdfOrientation = 'auto' | 'portrait' | 'landscape';
+export interface PdfOptions {
+  pageFormat: PdfPageFormat;
+  orientation: PdfOrientation;
+  marginMm: number;
+}
+export type WatermarkPosition = 'tl' | 't' | 'tr' | 'l' | 'c' | 'r' | 'bl' | 'b' | 'br';
+export interface WatermarkTransform {
+  kind: 'text' | 'logo';
+  text: string;
+  logo?: Blob;
+  logoSize?: { width: number; height: number };
+  size: number;
+  opacity: number;
+  color: string;
+  position: WatermarkPosition;
+  angle: number;
+  tiled: boolean;
+}
+export interface WatermarkOptions extends WatermarkTransform {
+  quality: number;
+}
 export interface DecodedPhoto {
   bitmap: ImageBitmap;
   mime: RasterMime;
@@ -54,10 +77,11 @@ export interface DecodedPhoto {
   preview: boolean;
   orientation: number;
   passthrough?: Blob;
-  suffix?: 'compressed' | 'resized' | 'converted' | 'cropped' | 'rotated' | 'adjusted';
+  suffix?: 'compressed' | 'resized' | 'converted' | 'cropped' | 'rotated' | 'adjusted' | 'watermarked';
   crop?: CropRect;
   rotate?: RotateTransform;
   adjust?: AdjustTransform;
+  watermark?: WatermarkTransform;
 }
 
 export interface LocalPhoto {
@@ -75,6 +99,8 @@ export type ErrorCode =
   | 'crop-invalid' | 'crop-limit' | 'crop-worker-limit'
   | 'rotate-limit' | 'rotate-worker-limit'
   | 'adjust-limit' | 'adjust-worker-limit'
+  | 'pdf-empty' | 'pdf-invalid' | 'pdf-limit' | 'pdf-failed'
+  | 'watermark-invalid' | 'watermark-logo-missing' | 'watermark-limit' | 'watermark-worker-limit'
   | 'memory-limit' | 'export-failed' | 'invalid-header'
   | 'animated-image' | 'png-depth' | 'browser-unsupported' | 'width-required' | 'result-limit' | 'worker-resize-required';
 
@@ -100,7 +126,9 @@ export type WorkRequest =
   | { id: string; tool: 'convert'; files: readonly LocalPhoto[]; options: ConvertOptions }
   | { id: string; tool: 'crop'; files: readonly LocalPhoto[]; options: CropOptions }
   | { id: string; tool: 'rotate'; files: readonly LocalPhoto[]; options: RotateOptions }
-  | { id: string; tool: 'adjust'; files: readonly LocalPhoto[]; options: AdjustOptions };
+  | { id: string; tool: 'adjust'; files: readonly LocalPhoto[]; options: AdjustOptions }
+  | { id: string; tool: 'photo-to-pdf'; files: readonly LocalPhoto[]; options: PdfOptions }
+  | { id: string; tool: 'watermark'; files: readonly LocalPhoto[]; options: WatermarkOptions };
 
 export type WorkerCommand = { type: 'run'; job: WorkRequest } | { type: 'cancel'; id: string };
 

@@ -7,16 +7,18 @@ import { icon } from './icons.ts';
 import { settingsPanel, unavailable } from './settings.ts';
 import { mountCompression, printOriginal } from './compression.ts';
 import { cropBarMarkup } from './crop.ts';
+import { pdfBarMarkup } from './pdf.ts';
 import { pixelLimit } from '../core/headers.ts';
 import { route } from './routes.ts';
 
 function layout(tool: Tool, formats: string) {
-  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust';
+  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust' || tool.id === 'photo-to-pdf' || tool.id === 'watermark';
   const target = tool.id === 'compress-target';
   const resize = tool.id === 'resize';
   const crop = tool.id === 'crop';
-  const compare = active && !crop;
-  const cropBar = crop ? cropBarMarkup() : '';
+  const pdf = tool.id === 'photo-to-pdf';
+  const compare = active && !crop && !pdf;
+  const cropBar = crop ? cropBarMarkup() : pdf ? pdfBarMarkup() : '';
   return `
     <div class="subbar">
       <div class="container subbar__inner">
@@ -54,7 +56,7 @@ function layout(tool: Tool, formats: string) {
               <div class="u-split" id="preview" hidden>
                 <div id="preview-image"></div>
                 ${compare ? `<div id="comparison-image"></div><div id="comparison-divider" class="u-split__divider" role="slider" tabindex="0" aria-label="Граница сравнения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-valuetext="50%" hidden><span class="u-split__handle" aria-hidden="true">${icon('compareArrows', 16)}</span></div>` : ''}
-                <span class="u-tag">Оригинал</span>
+                <span class="u-tag">${pdf ? 'Страница' : 'Оригинал'}</span>
                 <p id="preview-message" role="status"></p>
               </div>
             </div>
@@ -68,7 +70,9 @@ function layout(tool: Tool, formats: string) {
               <div class="u-metric"><span>Изменение размера</span><strong class="t-num" id="savings">—</strong></div>
               <div class="u-metric"><span>Формат и качество</span><strong class="t-num" id="result-quality">—</strong></div>` : crop ? `<div class="u-metric"><span>Исходный файл</span><strong class="t-num" id="source-size"></strong></div>
               <div class="u-metric"><span>Итоговое разрешение</span><strong class="t-num" id="result-resolution">—</strong></div>
-              <div class="u-metric"><span>Вес результата</span><strong class="t-num" id="result-size">—</strong></div>` : `<div class="u-metric"><span>Исходный файл</span><strong class="t-num" id="source-size"></strong></div>
+              <div class="u-metric"><span>Вес результата</span><strong class="t-num" id="result-size">—</strong></div>` : pdf ? `<div class="u-metric"><span>Страниц в документе</span><strong class="t-num" id="pdf-pages">—</strong></div>
+              <div class="u-metric"><span>Размер PDF</span><strong class="t-num" id="result-size">—</strong></div>
+              <div class="u-metric"><span>Формат страниц</span><strong class="t-num" id="result-resolution">—</strong></div><span id="source-size" hidden></span>` : `<div class="u-metric"><span>Исходный файл</span><strong class="t-num" id="source-size"></strong></div>
               ${target ? '<div class="u-metric"><span>Целевой размер</span><strong class="t-num" id="target-goal">—</strong></div>' : ''}
               <div class="u-metric"><span>Результат</span><strong class="t-num" id="result-size">—</strong></div>
               <div class="u-metric"><span>Экономия</span><strong class="t-num" id="savings">—</strong></div>
@@ -88,7 +92,8 @@ function layout(tool: Tool, formats: string) {
 }
 
 export function mountWorkspace(container: HTMLElement, tool: Tool) {
-  const compressing = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust';
+  const compressing = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust' || tool.id === 'photo-to-pdf' || tool.id === 'watermark';
+  const reorderable = tool.id === 'photo-to-pdf';
   const isHeif = tool.id === 'heic-to-jpg';
   const allowed = isHeif ? heifImages : compressing ? standardImages.slice(0, 3) : standardImages;
   const showEmptyWorkbench = tool.panel === 'crop' || !compressing;
@@ -128,8 +133,17 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
   let pending: HTMLImageElement | undefined;
   let url: string | undefined;
   let replacement: LocalPhoto | undefined;
+  let draggedIndex: number | undefined;
+  let touchDrag: { pointerId: number; from: number; over: number } | undefined;
   const compression = compressing
-    ? mountCompression(photos, () => photos[active], render, () => busy, tool.id as 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' | 'rotate' | 'adjust')
+    ? mountCompression(
+      photos,
+      () => photos[active],
+      render,
+      () => busy,
+      tool.id as 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' | 'rotate' | 'adjust' | 'photo-to-pdf' | 'watermark',
+      { getIndex: () => active, moveBy: delta => movePhoto(active, active + delta) },
+    )
     : undefined;
   hydrateIcons(container);
 
@@ -172,11 +186,55 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
     queueTabs.replaceChildren(...photos.map((item, index) => {
       const group = document.createElement('div');
       group.className = 'q-item' + (index === active ? ' is-active' : '');
+      if (reorderable && !locked && photos.length > 1) {
+        group.draggable = true;
+        group.addEventListener('dragstart', event => {
+          draggedIndex = index;
+          group.classList.add('is-dragging');
+          if (event.dataTransfer) {
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', String(index));
+          }
+        });
+        group.addEventListener('dragend', () => {
+          draggedIndex = undefined;
+          group.classList.remove('is-dragging');
+          queueTabs.querySelectorAll('.is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
+        });
+        group.addEventListener('dragover', event => {
+          if (draggedIndex === undefined || draggedIndex === index) return;
+          event.preventDefault();
+          queueTabs.querySelectorAll('.is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
+          group.classList.add('is-drop-target');
+        });
+        group.addEventListener('drop', event => {
+          event.preventDefault();
+          group.classList.remove('is-drop-target');
+          if (draggedIndex !== undefined && draggedIndex !== index) movePhoto(draggedIndex, index);
+          draggedIndex = undefined;
+        });
+        const grip = document.createElement('span');
+        grip.className = 'q-grip';
+        grip.setAttribute('aria-hidden', 'true');
+        grip.title = 'Перетащить для изменения порядка';
+        grip.textContent = '⋮⋮';
+        grip.addEventListener('pointerdown', event => {
+          if (event.pointerType === 'mouse' && event.button !== 0) return;
+          event.preventDefault();
+          touchDrag = { pointerId: event.pointerId, from: index, over: index };
+          group.classList.add('is-dragging');
+          window.addEventListener('pointermove', onTouchReorderMove);
+          window.addEventListener('pointerup', onTouchReorderEnd);
+          window.addEventListener('pointercancel', onTouchReorderCancel);
+          try { grip.setPointerCapture(event.pointerId); } catch { /* Ignore synthetic capture error. */ }
+        });
+        group.append(grip);
+      }
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'q-tab' + (index === active ? ' is-active' : '');
       button.setAttribute('aria-pressed', String(index === active));
-      button.textContent = item.original.name;
+      button.textContent = reorderable ? `${index + 1}. ${item.original.name}` : item.original.name;
       if (compressing) {
         const state = document.createElement('span');
         state.dataset.fileState = '';
@@ -234,6 +292,58 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
       releasePreview();
       message.textContent = describeIssue({ code: isHeif || photo.mime === 'image/avif' ? 'preview-unavailable' : 'decode-failed' });
     });
+  }
+
+  function endTouchReorder() {
+    if (!touchDrag) return;
+    window.removeEventListener('pointermove', onTouchReorderMove);
+    window.removeEventListener('pointerup', onTouchReorderEnd);
+    window.removeEventListener('pointercancel', onTouchReorderCancel);
+    queueTabs.querySelectorAll('.is-dragging, .is-drop-target').forEach(el => {
+      el.classList.remove('is-dragging', 'is-drop-target');
+    });
+    touchDrag = undefined;
+  }
+
+  function onTouchReorderMove(event: PointerEvent) {
+    if (!touchDrag || event.pointerId !== touchDrag.pointerId) return;
+    const items = Array.from(queueTabs.children) as HTMLElement[];
+    let target = touchDrag.over;
+    for (let i = 0; i < items.length; i++) {
+      const r = items[i].getBoundingClientRect();
+      if (event.clientX >= r.left && event.clientX <= r.right) {
+        target = i;
+        break;
+      }
+    }
+    if (target !== touchDrag.over) {
+      items.forEach(el => el.classList.remove('is-drop-target'));
+      if (target !== touchDrag.from) items[target]?.classList.add('is-drop-target');
+      touchDrag.over = target;
+    }
+  }
+
+  function onTouchReorderEnd(event: PointerEvent) {
+    if (!touchDrag || event.pointerId !== touchDrag.pointerId) return;
+    const { from, over } = touchDrag;
+    endTouchReorder();
+    if (from !== over) movePhoto(from, over);
+  }
+
+  function onTouchReorderCancel(event: PointerEvent) {
+    if (!touchDrag || event.pointerId !== touchDrag.pointerId) return;
+    endTouchReorder();
+  }
+
+  function movePhoto(from: number, to: number) {
+    if (!reorderable || busy || compression?.running) return;
+    if (from < 0 || from >= photos.length || to < 0 || to >= photos.length || from === to) return;
+    const [moved] = photos.splice(from, 1);
+    photos.splice(to, 0, moved);
+    active = to;
+    compression?.invalidateAggregate();
+    render();
+    queueTabs.querySelectorAll<HTMLElement>('.q-tab')[active]?.focus();
   }
 
   function syncLockState() {
@@ -301,6 +411,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
         active = photos.length;
         photos.push(...accepted);
       }
+      compression?.invalidateAggregate();
       render();
       if (!hadPhoto && focusDrop) {
         (pickInPanel.disabled ? remove : pickInPanel).focus();
@@ -345,6 +456,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
     add,
     dispose() {
       alive = false;
+      endTouchReorder();
       compression?.dispose();
       photos.length = 0;
       releasePreview();

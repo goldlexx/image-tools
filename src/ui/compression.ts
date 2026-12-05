@@ -2,13 +2,15 @@ import { runFile } from '../core/engine.ts';
 import { describeIssue } from '../core/errors.ts';
 import { formatSize, maxFileBytes } from '../core/files.ts';
 import { ImageError, orientedSize } from '../core/headers.ts';
-import type { AdjustOptions, Artifact, ConvertOptions, CropOptions, LocalPhoto, ResizeOptions, RotateOptions, WorkRequest } from '../core/types.ts';
+import type { AdjustOptions, Artifact, ConvertOptions, CropOptions, LocalPhoto, PdfOptions, ResizeOptions, RotateOptions, WatermarkOptions, WorkRequest } from '../core/types.ts';
 import { mountAdjustControls } from './adjust.ts';
 import { required } from './dom.ts';
 import { mountConvertControls } from './convert.ts';
 import { mountCropControls } from './crop.ts';
+import { mountPdfControls } from './pdf.ts';
 import { mountResizeControls } from './resize.ts';
 import { mountRotateControls } from './rotate.ts';
+import { mountWatermarkControls } from './watermark.ts';
 
 export const compressionNote = 'Перекодирование может удалить метаданные и изменить цветовой профиль. Размер результата зависит от снимка.';
 export const targetNote = 'Подбирает максимальное качество под лимит размера. Разрешение не уменьшается без вашего согласия.';
@@ -67,7 +69,8 @@ export function mountCompression(
   selected: () => LocalPhoto | undefined,
   redraw: () => void,
   checking: () => boolean,
-  mode: 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' | 'rotate' | 'adjust' = 'compress',
+  mode: 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' | 'rotate' | 'adjust' | 'photo-to-pdf' | 'watermark' = 'compress',
+  pdfNav?: { getIndex: () => number; moveBy: (delta: -1 | 1) => void },
 ) {
   const targetMode = mode === 'compress-target';
   const resizeMode = mode === 'resize';
@@ -75,17 +78,21 @@ export function mountCompression(
   const cropMode = mode === 'crop';
   const rotateMode = mode === 'rotate';
   const adjustMode = mode === 'adjust';
+  const pdfMode = mode === 'photo-to-pdf';
+  const watermarkMode = mode === 'watermark';
   const stages = {
-    read: targetMode ? 'Подготовка' : 'Проверка файла',
+    read: targetMode || pdfMode ? 'Подготовка' : 'Проверка файла',
     decode: 'Декодирование',
     transform: resizeMode ? 'Изменение размера'
       : cropMode ? 'Обрезка изображения'
         : rotateMode ? 'Поворот и отражение'
           : adjustMode ? 'Коррекция цвета'
-            : 'Подготовка изображения',
+            : watermarkMode ? 'Нанесение знака'
+              : pdfMode ? 'Подготовка страницы'
+                : 'Подготовка изображения',
     search: 'Подбор качества',
     resize: 'Уменьшение разрешения',
-    encode: 'Кодирование',
+    encode: pdfMode ? 'Сборка PDF' : 'Кодирование',
     export: 'Проверка результата',
   };
   const panel = required<HTMLFieldSetElement>('compress-settings');
@@ -122,11 +129,28 @@ export function mountCompression(
   let lastPhoto: LocalPhoto | undefined;
   let activePointerId: number | undefined;
   let dirty = false;
+  let pdfResult: Artifact | undefined;
+  let pdfDownloadUrl: string | undefined;
+  function releasePdf() {
+    if (pdfDownloadUrl) URL.revokeObjectURL(pdfDownloadUrl);
+    pdfDownloadUrl = undefined;
+    pdfResult = undefined;
+  }
   const resizeControls = resizeMode ? mountResizeControls(panel, selected, () => { inputError = ''; render(); }) : undefined;
   const convertControls = convertMode ? mountConvertControls(panel, () => { inputError = ''; render(); }) : undefined;
   const cropControls = cropMode ? mountCropControls(panel, preview, selected, () => { inputError = ''; render(); }) : undefined;
   const rotateControls = rotateMode ? mountRotateControls(panel, preview, selected, () => { inputError = ''; if (results.size) dirty = true; render(); }) : undefined;
   const adjustControls = adjustMode ? mountAdjustControls(panel, preview, selected, () => { inputError = ''; if (results.size) dirty = true; render(); }) : undefined;
+  const pdfControls = pdfMode ? mountPdfControls(
+    panel,
+    preview,
+    selected,
+    () => photos.length,
+    () => pdfNav?.getIndex() ?? 0,
+    delta => pdfNav?.moveBy(delta),
+    () => { inputError = ''; releasePdf(); render(); },
+  ) : undefined;
+  const watermarkControls = watermarkMode ? mountWatermarkControls(panel, preview, selected, () => { inputError = ''; if (results.size) dirty = true; render(); }) : undefined;
 
   function endDrag(pointerId?: number) {
     if (activePointerId === undefined) return;
@@ -219,10 +243,12 @@ export function mountCompression(
     }
     rotateControls?.syncUi(photo);
     adjustControls?.syncUi(photo);
+    pdfControls?.syncUi(photo, Boolean(running) || checking());
+    watermarkControls?.syncUi(photo);
     const sameFormat = document.getElementById('same-format');
     if (sameFormat) {
       sameFormat.textContent = photo
-        ? 'Как у оригинала · ' + format(photo.mime) + ((targetMode || resizeMode || rotateMode || adjustMode) && photo.mime === 'image/png' ? ' (без потерь)' : '')
+        ? 'Как у оригинала · ' + format(photo.mime) + ((targetMode || resizeMode || rotateMode || adjustMode || watermarkMode) && photo.mime === 'image/png' ? ' (без потерь)' : '')
         : 'Как у оригинала';
     }
     progress.hidden = !running;
@@ -238,7 +264,7 @@ export function mountCompression(
       item.textContent = states.get(photos[index]) ?? 'Файл загружен';
     });
 
-    const activeResult = dirty ? undefined : result;
+    const activeResult = pdfMode ? pdfResult : (dirty ? undefined : result);
     download.hidden = !activeResult;
     if (comparison) comparison.hidden = !activeResult;
     const warning = required('size-warning');
@@ -247,6 +273,7 @@ export function mountCompression(
     const targetGoal = document.getElementById('target-goal');
     const resultRes = document.getElementById('result-resolution');
     const resultQual = document.getElementById('result-quality');
+    const pdfPages = document.getElementById('pdf-pages');
     warning.hidden = true;
     resultSize.textContent = '—';
     if (savings) {
@@ -263,7 +290,14 @@ export function mountCompression(
     }
     if (resultRes) resultRes.textContent = '—';
     if (resultQual) resultQual.textContent = '—';
-    if (result) {
+    if (pdfMode && pdfControls) {
+      if (pdfPages) pdfPages.textContent = photos.length ? String(photos.length) : '—';
+      if (resultRes) resultRes.textContent = pdfControls.describeFormat();
+      if (pdfResult) {
+        resultSize.textContent = formatSize(pdfResult.blob.size);
+        resultSize.title = bytes.format(pdfResult.blob.size) + ' Б';
+      }
+    } else if (result) {
       const difference = photo.original.size - result.blob.size;
       const percent = new Intl.NumberFormat('ru', {maximumFractionDigits: 2}).format(100 * difference / photo.original.size);
       resultSize.textContent = targetMode || resizeMode || cropMode
@@ -312,6 +346,8 @@ export function mountCompression(
       } else if (rotateMode || adjustMode) {
         warning.hidden = !result.passthrough;
         warning.textContent = 'Параметры не изменились — исходный файл возвращён без перекодирования.';
+      } else if (watermarkMode) {
+        warning.hidden = true;
       } else {
         warning.hidden = difference > 0;
         if (targetMode) {
@@ -324,11 +360,13 @@ export function mountCompression(
       }
     }
 
-    const visible = running || dirty ? undefined : result;
+    const visible = pdfMode || running || dirty ? undefined : result;
     if (comparison) comparison.hidden = !visible;
     if (divider) divider.hidden = !visible;
     rotateControls?.applyPreview(!visible);
     adjustControls?.applyPreview(!visible);
+    watermarkControls?.applyPreview(!visible);
+    pdfControls?.syncPreview();
     if (visible === shown) return;
     releaseResult();
     if (!visible) return;
@@ -478,6 +516,12 @@ export function mountCompression(
     } else if (adjustMode) {
       adjustControls?.reset();
       if (results.size) dirty = true;
+    } else if (pdfMode) {
+      pdfControls?.reset();
+      releasePdf();
+    } else if (watermarkMode) {
+      watermarkControls?.reset();
+      if (results.size) dirty = true;
     } else if (targetMode && targetSize && targetUnit && allowResize) {
       targetUnit.value = 'KiB';
       targetSize.min = '1';
@@ -531,6 +575,30 @@ export function mountCompression(
       }
       cropOptions = parsed;
     }
+    let pdfOptions: PdfOptions | undefined;
+    if (pdfMode && pdfControls) {
+      const parsed = pdfControls.readOptions();
+      if ('error' in parsed) {
+        inputError = parsed.error;
+        render();
+        pdfControls.focusInvalid();
+        taskStatus.scrollIntoView({block:'nearest'});
+        return;
+      }
+      pdfOptions = parsed;
+    }
+    let watermarkOptions: WatermarkOptions | undefined;
+    if (watermarkMode && watermarkControls) {
+      const parsed = watermarkControls.readOptions();
+      if ('error' in parsed) {
+        inputError = parsed.error;
+        render();
+        watermarkControls.focusInvalid();
+        taskStatus.scrollIntoView({block:'nearest'});
+        return;
+      }
+      watermarkOptions = parsed;
+    }
     inputError = '';
     dirty = false;
     const controller = new AbortController();
@@ -541,17 +609,63 @@ export function mountCompression(
     const rotateOptions: RotateOptions | undefined = rotateControls?.readOptions();
     const adjustOptions: AdjustOptions | undefined = adjustControls?.readOptions();
     releaseDownloads();
+    releasePdf();
     results.clear();
     usedTargets.clear();
     errors.clear();
     resizeNeeded.clear();
     photos.forEach(photo => states.set(photo, 'В очереди'));
     let done = 0, success = 0;
-    total = `0 из ${photos.length} завершено`;
+    total = pdfMode ? `Страниц: ${photos.length}` : `0 из ${photos.length} завершено`;
     redraw();
     cancel.focus({preventScroll:true});
     taskStatus.scrollIntoView({block:'nearest'});
     let retained = 0;
+    if (pdfMode && pdfOptions) {
+      try {
+        const id = crypto.randomUUID?.() ?? 'pdf';
+        const job: WorkRequest = {id, tool: 'photo-to-pdf', files: [...photos], options: pdfOptions};
+        const result = await runFile(job, controller.signal, event => {
+          if (event.type !== 'running' || disposed) return;
+          const idx = Math.min(photos.length - 1, Math.max(0, event.completed));
+          if (event.stage === 'read' || event.stage === 'transform') {
+            photos.forEach((p, i) => {
+              if (i < idx) states.set(p, 'Встроено');
+              else if (i === idx) states.set(p, stages[event.stage]);
+            });
+            total = `Страница ${idx + 1} из ${photos.length}`;
+          } else {
+            photos.forEach(p => states.set(p, 'Встроено'));
+            total = stages[event.stage];
+          }
+          render();
+        });
+        controller.signal.throwIfAborted();
+        pdfResult = result;
+        photos.forEach(p => states.set(p, 'В PDF'));
+        total = `PDF готов · ${photos.length} стр.`;
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          const code = error instanceof ImageError ? error.code : 'pdf-failed';
+          inputError = describeIssue({code});
+          photos.forEach(p => states.set(p, 'Ошибка'));
+          total = '';
+        }
+      }
+      if (disposed) return;
+      if (controller.signal.aborted) {
+        photos.forEach(p => states.set(p, 'Отменено'));
+        total = 'Отменено';
+      }
+      running = undefined;
+      const restoreFocus = document.activeElement === cancel || document.activeElement === document.body;
+      redraw();
+      if (restoreFocus) {
+        (download.hidden ? start : download).focus({preventScroll:true});
+        taskStatus.scrollIntoView({block:'nearest'});
+      }
+      return;
+    }
     for (const [index, photo] of photos.entries()) {
       if (controller.signal.aborted) break;
       try {
@@ -568,7 +682,9 @@ export function mountCompression(
                   ? {id, tool: 'rotate', files: [photo], options: rotateOptions!}
                   : adjustMode
                     ? {id, tool: 'adjust', files: [photo], options: adjustOptions!}
-                    : {id, tool: 'compress', files: [photo], options: compressOptions};
+                    : watermarkMode
+                      ? {id, tool: 'watermark', files: [photo], options: watermarkOptions!}
+                      : {id, tool: 'compress', files: [photo], options: compressOptions};
         const result = await runFile(job, controller.signal, event => {
           if (event.type !== 'running' || disposed) return;
           states.set(photo, stages[event.stage]);
@@ -613,6 +729,17 @@ export function mountCompression(
     render();
   });
   download.addEventListener('click', () => {
+    if (pdfMode) {
+      if (!pdfResult) return;
+      if (!pdfDownloadUrl) pdfDownloadUrl = URL.createObjectURL(pdfResult.blob);
+      const anchor = document.createElement('a');
+      anchor.href = pdfDownloadUrl;
+      anchor.download = pdfResult.name;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      return;
+    }
     const photo = selected();
     const result = photo && results.get(photo);
     if (!photo || !result) return;
@@ -634,9 +761,16 @@ export function mountCompression(
     syncPreview() {
       const photo = selected();
       const result = photo && results.get(photo);
-      const visible = running || dirty ? undefined : result;
+      const visible = pdfMode || running || dirty ? undefined : result;
       rotateControls?.applyPreview(!visible);
       adjustControls?.applyPreview(!visible);
+      watermarkControls?.applyPreview(!visible);
+      pdfControls?.syncPreview();
+    },
+    invalidateAggregate() {
+      if (!pdfMode) return;
+      releasePdf();
+      total = '';
     },
     get running() { return Boolean(running); },
     originalPreview: (photo: LocalPhoto) => results.get(photo)?.originalPreview,
@@ -649,11 +783,13 @@ export function mountCompression(
       states.delete(photo);
       errors.delete(photo);
       resizeNeeded.delete(photo);
+      releasePdf();
       total = '';
       if (lastPhoto === photo) lastPhoto = undefined;
     },
     clearAll() {
       releaseDownloads();
+      releasePdf();
       results.clear();
       usedTargets.clear();
       states.clear();
@@ -670,6 +806,7 @@ export function mountCompression(
       running?.abort();
       window.removeEventListener('pagehide', releaseDownloads);
       releaseDownloads();
+      releasePdf();
       results.clear();
       usedTargets.clear();
       states.clear();
@@ -677,6 +814,8 @@ export function mountCompression(
       resizeNeeded.clear();
       releaseResult();
       cropControls?.dispose();
+      pdfControls?.dispose();
+      watermarkControls?.dispose();
     },
   };
 }
