@@ -1,6 +1,8 @@
 import type { Tool } from '../tools.ts';
 import { icon } from './icons.ts';
 import { compressionFields, compressionNote, targetFields, targetNote } from './compression.ts';
+import { convertFields, convertNote } from './convert.ts';
+import { cropFields, cropNote } from './crop.ts';
 import { resizeFields, resizeNote } from './resize.ts';
 
 export const unavailable = 'Обработка и скачивание пока недоступны.';
@@ -9,6 +11,8 @@ function settings(tool: Tool) {
   if (tool.id === 'compress') return compressionFields();
   if (tool.id === 'compress-target') return targetFields();
   if (tool.id === 'resize') return resizeFields();
+  if (tool.id === 'convert') return convertFields();
+  if (tool.id === 'crop') return cropFields();
   if (tool.panel === 'web' || tool.panel === 'target') {
     const target = tool.panel === 'target';
     return `
@@ -70,17 +74,27 @@ function settings(tool: Tool) {
 }
 
 export function settingsPanel(tool: Tool) {
-  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize';
+  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop';
   const target = tool.id === 'compress-target';
   const resize = tool.id === 'resize';
-  const startLabel = resize ? 'Изменить размер' : target ? 'Подобрать и сжать' : 'Сжать фото';
-  const note = resize ? resizeNote : target ? targetNote : active ? compressionNote : unavailable;
+  const convert = tool.id === 'convert';
+  const crop = tool.id === 'crop';
+  const startLabel = resize ? 'Изменить размер'
+    : target ? 'Подобрать и сжать'
+      : convert ? 'Конвертировать'
+        : crop ? 'Обрезать фото'
+          : 'Сжать фото';
+  const note = resize ? resizeNote
+    : target ? targetNote
+      : convert ? convertNote
+        : crop ? cropNote
+          : active ? compressionNote : unavailable;
   return `
     <aside class="u-controls-panel" aria-label="Настройки инструмента">
       <div class="u-controls-card">
         <div class="u-controls-head">
-          <h2>${tool.panel === 'crop' ? 'Пропорции' : 'Настройки'}</h2>
-          ${tool.panel === 'crop' ? '<span class="u-badge t-num">3:4</span>' : '<button type="button" class="btn btn--ghost btn--xs" ' + (active ? 'id="compress-reset"' : 'disabled') + '>Сброс</button>'}
+          <h2>${crop ? 'Обрезка' : 'Настройки'}</h2>
+          <button type="button" class="btn btn--ghost btn--xs" ${active ? 'id="compress-reset"' : 'disabled'}>Сброс</button>
         </div>
         <fieldset class="u-settings" ${active ? 'id="compress-settings"' : ''} disabled aria-describedby="tool-unavailable">
           <legend class="sr-only">Настройки обработки</legend>

@@ -2,8 +2,10 @@ import { runFile } from '../core/engine.ts';
 import { describeIssue } from '../core/errors.ts';
 import { formatSize, maxFileBytes } from '../core/files.ts';
 import { ImageError, orientedSize } from '../core/headers.ts';
-import type { Artifact, LocalPhoto, ResizeOptions, WorkRequest } from '../core/types.ts';
+import type { Artifact, ConvertOptions, CropOptions, LocalPhoto, ResizeOptions, WorkRequest } from '../core/types.ts';
 import { required } from './dom.ts';
+import { mountConvertControls } from './convert.ts';
+import { mountCropControls } from './crop.ts';
 import { mountResizeControls } from './resize.ts';
 
 export const compressionNote = 'Перекодирование может удалить метаданные и изменить цветовой профиль. Размер результата зависит от снимка.';
@@ -63,14 +65,16 @@ export function mountCompression(
   selected: () => LocalPhoto | undefined,
   redraw: () => void,
   checking: () => boolean,
-  mode: 'compress' | 'compress-target' | 'resize' = 'compress',
+  mode: 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' = 'compress',
 ) {
   const targetMode = mode === 'compress-target';
   const resizeMode = mode === 'resize';
+  const convertMode = mode === 'convert';
+  const cropMode = mode === 'crop';
   const stages = {
     read: targetMode ? 'Подготовка' : 'Проверка файла',
     decode: 'Декодирование',
-    transform: resizeMode ? 'Изменение размера' : 'Подготовка изображения',
+    transform: resizeMode ? 'Изменение размера' : cropMode ? 'Обрезка изображения' : 'Подготовка изображения',
     search: 'Подбор качества',
     resize: 'Уменьшение разрешения',
     encode: 'Кодирование',
@@ -91,9 +95,9 @@ export function mountCompression(
   const taskStatus = required('compression-feedback');
   const errorStatus = required('compression-error');
   const progress = required('compression-progress');
-  const comparison = required('comparison-controls');
-  const divider = required('comparison-divider');
-  const split = required<HTMLInputElement>('comparison-position');
+  const comparison = document.getElementById('comparison-controls');
+  const divider = document.getElementById('comparison-divider');
+  const split = document.getElementById('comparison-position') as HTMLInputElement | null;
   const preview = required('preview');
   const results = new Map<LocalPhoto, Artifact>();
   const usedTargets = new Map<LocalPhoto, number>();
@@ -110,17 +114,19 @@ export function mountCompression(
   let lastPhoto: LocalPhoto | undefined;
   let activePointerId: number | undefined;
   const resizeControls = resizeMode ? mountResizeControls(panel, selected, () => { inputError = ''; render(); }) : undefined;
+  const convertControls = convertMode ? mountConvertControls(panel, () => { inputError = ''; render(); }) : undefined;
+  const cropControls = cropMode ? mountCropControls(panel, preview, selected, () => { inputError = ''; render(); }) : undefined;
 
   function endDrag(pointerId?: number) {
     if (activePointerId === undefined) return;
     const id = pointerId ?? activePointerId;
     activePointerId = undefined;
-    divider.classList.remove('is-dragging');
+    divider?.classList.remove('is-dragging');
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerup', onPointerUp);
     window.removeEventListener('pointercancel', onPointerCancel);
     try {
-      if (divider.hasPointerCapture(id)) divider.releasePointerCapture(id);
+      if (divider?.hasPointerCapture(id)) divider.releasePointerCapture(id);
     } catch { /* Pointer capture may already be released. */ }
   }
 
@@ -132,9 +138,10 @@ export function mountCompression(
 
   function releaseResult() {
     endDrag();
-    divider.hidden = true;
+    if (divider) divider.hidden = true;
     preview.classList.remove('has-comparison');
-    required('comparison-image').replaceChildren();
+    document.getElementById('comparison-image')?.replaceChildren();
+    cropControls?.setResultImage(undefined);
     if (resultUrl) URL.revokeObjectURL(resultUrl);
     resultUrl = undefined;
     shown = undefined;
@@ -179,7 +186,7 @@ export function mountCompression(
     cancel.hidden = !running;
     cancel.disabled = Boolean(running?.signal.aborted);
     panel.disabled = reset.disabled = !photo || Boolean(running);
-    if (!targetMode && !resizeMode) {
+    if (!targetMode && !resizeMode && !convertMode && !cropMode) {
       const showQuality = Boolean(photo && photo.mime !== 'image/png');
       required('quality-wrap').hidden = required('quality-presets').hidden = !showQuality;
     }
@@ -191,9 +198,20 @@ export function mountCompression(
         resizeControls.syncUi(photo);
       }
     }
-    required('same-format').textContent = photo
-      ? 'Как у оригинала · ' + format(photo.mime) + ((targetMode || resizeMode) && photo.mime === 'image/png' ? ' (без потерь)' : '')
-      : 'Как у оригинала';
+    if (cropControls) {
+      if (photo !== lastPhoto) {
+        lastPhoto = photo;
+        cropControls.syncPhoto(photo);
+      } else {
+        cropControls.syncUi(photo);
+      }
+    }
+    const sameFormat = document.getElementById('same-format');
+    if (sameFormat) {
+      sameFormat.textContent = photo
+        ? 'Как у оригинала · ' + format(photo.mime) + ((targetMode || resizeMode) && photo.mime === 'image/png' ? ' (без потерь)' : '')
+        : 'Как у оригинала';
+    }
     progress.hidden = !running;
     const issue = inputError || (photo && errors.get(photo));
     const summary = [total, photo ? (issue ? '' : states.get(photo)) : 'Выберите фото.'].filter(Boolean).join(' · ');
@@ -207,17 +225,21 @@ export function mountCompression(
       item.textContent = states.get(photos[index]) ?? 'Файл загружен';
     });
 
-    download.hidden = comparison.hidden = !result;
+    download.hidden = !result;
+    if (comparison) comparison.hidden = !result;
     const warning = required('size-warning');
     const resultSize = required('result-size');
-    const savings = required('savings');
+    const savings = document.getElementById('savings');
     const targetGoal = document.getElementById('target-goal');
     const resultRes = document.getElementById('result-resolution');
     const resultQual = document.getElementById('result-quality');
     warning.hidden = true;
-    resultSize.textContent = savings.textContent = '—';
+    resultSize.textContent = '—';
+    if (savings) {
+      savings.textContent = '—';
+      savings.removeAttribute('title');
+    }
     resultSize.removeAttribute('title');
-    savings.removeAttribute('title');
     if (targetGoal) {
       const activeTarget = photo ? usedTargets.get(photo) : undefined;
       const previewTarget = activeTarget ?? parseTargetBytes();
@@ -230,11 +252,11 @@ export function mountCompression(
     if (result) {
       const difference = photo.original.size - result.blob.size;
       const percent = new Intl.NumberFormat('ru', {maximumFractionDigits: 2}).format(100 * difference / photo.original.size);
-      resultSize.textContent = targetMode || resizeMode
+      resultSize.textContent = targetMode || resizeMode || cropMode
         ? `${formatSize(result.blob.size)} · ${format(result.blob.type)}`
         : `${formatSize(result.blob.size)} · ${result.width} × ${result.height} px · ${format(result.blob.type)}`;
       resultSize.title = bytes.format(result.blob.size) + ' Б';
-      if (resizeMode) {
+      if (savings && resizeMode) {
         const src = photo.header ? orientedSize(photo.header) : { width: result.width, height: result.height };
         const pctW = Math.round(result.width * 1000 / src.width) / 10;
         const pctH = Math.round(result.height * 1000 / src.height) / 10;
@@ -248,7 +270,7 @@ export function mountCompression(
           savings.textContent = `${pctFmt.format(pctW)}% × ${pctFmt.format(pctH)}%`;
         }
         savings.title = `${src.width}×${src.height} → ${result.width}×${result.height} px`;
-      } else {
+      } else if (savings) {
         savings.textContent = `${difference < 0 ? '−' : ''}${formatSize(Math.abs(difference))} (${percent}%)`;
         savings.title = bytes.format(difference) + ' Б';
       }
@@ -261,11 +283,18 @@ export function mountCompression(
             : 'Без потерь';
         resultQual.textContent = `${qualLabel} · ${format(result.blob.type)}`;
       }
-      if (resizeMode) {
+      if (cropMode) {
+        warning.hidden = true;
+      } else if (resizeMode) {
         warning.hidden = !result.passthrough && difference >= 0;
         warning.textContent = result.passthrough
           ? 'Размеры и параметры не изменились — исходный файл возвращён без перекодирования.'
           : 'Файл сохранён в выбранном разрешении; вес больше оригинала из-за параметров кодирования или увеличения.';
+      } else if (convertMode) {
+        warning.hidden = !result.passthrough && difference >= 0;
+        warning.textContent = result.passthrough
+          ? 'Файл уже в формате PNG — исходный файл возвращён без перекодирования.'
+          : 'Размер после конвертации больше исходного из-за особенностей выбранного формата.';
       } else {
         warning.hidden = difference > 0;
         if (targetMode) {
@@ -279,27 +308,34 @@ export function mountCompression(
     }
 
     const visible = running ? undefined : result;
-    comparison.hidden = divider.hidden = !visible;
+    if (comparison) comparison.hidden = !visible;
+    if (divider) divider.hidden = !visible;
     if (visible === shown) return;
     releaseResult();
     if (!visible) return;
     shown = visible;
-    divider.hidden = false;
-    preview.classList.add('has-comparison');
+    resultUrl = URL.createObjectURL(visible.blob);
     const image = new Image();
-    image.className = 'u-split__img u-result';
     image.alt = 'Обработанное фото';
     image.draggable = false;
-    resultUrl = URL.createObjectURL(visible.blob);
     image.src = resultUrl;
+    if (cropControls) {
+      image.className = 'u-split__img';
+      cropControls.setResultImage(image);
+      return;
+    }
+    if (divider) divider.hidden = false;
+    preview.classList.add('has-comparison');
+    image.className = 'u-split__img u-result';
     const label = document.createElement('span');
     label.className = 'u-tag u-tag-result';
     label.textContent = 'Результат';
     required('comparison-image').append(image, label);
-    setComparison(Number(split.value));
+    setComparison(Number(split?.value ?? 50));
   }
 
   function setComparison(value: number) {
+    if (!split || !divider) return;
     const clamped = Math.round(Math.min(100, Math.max(0, Number.isFinite(value) ? value : 50)));
     const text = String(clamped);
     if (split.value !== text) split.value = text;
@@ -330,7 +366,7 @@ export function mountCompression(
     endDrag(event.pointerId);
   }
 
-  divider.addEventListener('pointerdown', event => {
+  divider?.addEventListener('pointerdown', event => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if (divider.hidden || !preview.classList.contains('has-comparison')) return;
     event.preventDefault();
@@ -346,8 +382,8 @@ export function mountCompression(
     setComparisonFromClientX(event.clientX);
   });
 
-  divider.addEventListener('keydown', event => {
-    if (divider.hidden || !preview.classList.contains('has-comparison')) return;
+  divider?.addEventListener('keydown', event => {
+    if (divider.hidden || !preview.classList.contains('has-comparison') || !split) return;
     const step = event.shiftKey ? 10 : 1;
     const current = Number(split.value) || 0;
     let next: number | undefined;
@@ -362,8 +398,8 @@ export function mountCompression(
     setComparison(next);
   });
 
-  split.addEventListener('input', () => setComparison(Number(split.value)));
-  setComparison(Number(split.value));
+  split?.addEventListener('input', () => setComparison(Number(split.value)));
+  if (split) setComparison(Number(split.value));
   updateOptions();
   quality?.addEventListener('input', updateOptions);
   width?.addEventListener('change', updateOptions);
@@ -413,6 +449,10 @@ export function mountCompression(
   reset.addEventListener('click', () => {
     if (resizeMode) {
       resizeControls?.reset();
+    } else if (convertMode) {
+      convertControls?.reset();
+    } else if (cropMode) {
+      cropControls?.reset();
     } else if (targetMode && targetSize && targetUnit && allowResize) {
       targetUnit.value = 'KiB';
       targetSize.min = '1';
@@ -454,11 +494,24 @@ export function mountCompression(
       }
       resizeOptions = parsed;
     }
+    let cropOptions: CropOptions | undefined;
+    if (cropMode && cropControls) {
+      const parsed = cropControls.readOptions();
+      if ('error' in parsed) {
+        inputError = parsed.error;
+        render();
+        cropControls.focusInvalid();
+        taskStatus.scrollIntoView({block:'nearest'});
+        return;
+      }
+      cropOptions = parsed;
+    }
     inputError = '';
     const controller = new AbortController();
     running = controller;
     const compressOptions = {quality: Number(quality?.value ?? 80), maxWidth: Number(width?.value ?? 0)};
     const targetOptions = {targetBytes, allowResize: Boolean(allowResize?.checked)};
+    const convertOptions: ConvertOptions | undefined = convertControls?.readOptions();
     releaseDownloads();
     results.clear();
     usedTargets.clear();
@@ -479,7 +532,11 @@ export function mountCompression(
           ? {id, tool: 'compress-target', files: [photo], options: targetOptions}
           : resizeMode
             ? {id, tool: 'resize', files: [photo], options: resizeOptions!}
-            : {id, tool: 'compress', files: [photo], options: compressOptions};
+            : convertMode
+              ? {id, tool: 'convert', files: [photo], options: convertOptions!}
+              : cropMode
+                ? {id, tool: 'crop', files: [photo], options: cropOptions!}
+                : {id, tool: 'compress', files: [photo], options: compressOptions};
         const result = await runFile(job, controller.signal, event => {
           if (event.type !== 'running' || disposed) return;
           states.set(photo, stages[event.stage]);
@@ -566,6 +623,7 @@ export function mountCompression(
       errors.clear();
       resizeNeeded.clear();
       releaseResult();
+      cropControls?.dispose();
     },
   };
 }

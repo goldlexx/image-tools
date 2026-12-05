@@ -6,22 +6,17 @@ import { bindDrop, hydrateIcons, required } from './dom.ts';
 import { icon } from './icons.ts';
 import { settingsPanel, unavailable } from './settings.ts';
 import { mountCompression, printOriginal } from './compression.ts';
+import { cropBarMarkup } from './crop.ts';
 import { pixelLimit } from '../core/headers.ts';
 import { route } from './routes.ts';
 
 function layout(tool: Tool, formats: string) {
-  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize';
+  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop';
   const target = tool.id === 'compress-target';
   const resize = tool.id === 'resize';
-  const cropBar = tool.panel === 'crop' ? `
-    <div class="u-crop-bar">
-      <div class="u-crop-bar__left">
-        <button type="button" class="btn btn--ghost btn--sm" disabled aria-label="Отменить действие">↶</button>
-        <button type="button" class="btn btn--ghost btn--sm" disabled aria-label="Повторить действие">↷</button>
-        <button type="button" class="btn btn--ghost btn--sm" disabled>${icon('rotate')} Поворот 90°</button>
-        <button type="button" class="btn btn--ghost btn--sm" disabled>${icon('flipH')} Отразить</button>
-      </div>
-    </div>` : '';
+  const crop = tool.id === 'crop';
+  const compare = active && !crop;
+  const cropBar = crop ? cropBarMarkup() : '';
   return `
     <div class="subbar">
       <div class="container subbar__inner">
@@ -52,15 +47,15 @@ function layout(tool: Tool, formats: string) {
                 <button type="button" class="btn btn--secondary btn--sm" id="pick-in-panel" hidden>Выбрать фото</button>
               </div>
             </div>
-            <div class="u-stage ${tool.panel === 'crop' ? 'u-stage--crop' : ''}" id="stage">
+            <div class="u-stage ${crop ? 'u-stage--crop' : ''}" id="stage">
               <div class="u-split" id="preview" hidden>
                 <div id="preview-image"></div>
-                ${active ? `<div id="comparison-image"></div><div id="comparison-divider" class="u-split__divider" role="slider" tabindex="0" aria-label="Граница сравнения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-valuetext="50%" hidden><span class="u-split__handle" aria-hidden="true">${icon('compareArrows', 16)}</span></div>` : ''}
+                ${compare ? `<div id="comparison-image"></div><div id="comparison-divider" class="u-split__divider" role="slider" tabindex="0" aria-label="Граница сравнения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-valuetext="50%" hidden><span class="u-split__handle" aria-hidden="true">${icon('compareArrows', 16)}</span></div>` : ''}
                 <span class="u-tag">Оригинал</span>
                 <p id="preview-message" role="status"></p>
               </div>
             </div>
-            ${active ? '<div class="comparison-controls" id="comparison-controls" hidden><label for="comparison-position">Граница сравнения</label><input id="comparison-position" class="range-input" type="range" min="0" max="100" value="50"><span>Результат справа</span></div>' : ''}
+            ${compare ? '<div class="comparison-controls" id="comparison-controls" hidden><label for="comparison-position">Граница сравнения</label><input id="comparison-position" class="range-input" type="range" min="0" max="100" value="50"><span>Результат справа</span></div>' : ''}
             ${cropBar}
             <div class="u-metrics ${target || resize ? 'u-metrics--target' : ''}" id="metrics" hidden>
               ${resize ? `<div class="u-metric"><span>Исходное разрешение</span><strong class="t-num" id="resize-source-dims">—</strong></div>
@@ -68,7 +63,9 @@ function layout(tool: Tool, formats: string) {
               <div class="u-metric"><span>Исходный вес</span><strong class="t-num" id="source-size"></strong></div>
               <div class="u-metric"><span>Вес результата</span><strong class="t-num" id="result-size">—</strong></div>
               <div class="u-metric"><span>Изменение размера</span><strong class="t-num" id="savings">—</strong></div>
-              <div class="u-metric"><span>Формат и качество</span><strong class="t-num" id="result-quality">—</strong></div>` : `<div class="u-metric"><span>Исходный файл</span><strong class="t-num" id="source-size"></strong></div>
+              <div class="u-metric"><span>Формат и качество</span><strong class="t-num" id="result-quality">—</strong></div>` : crop ? `<div class="u-metric"><span>Исходный файл</span><strong class="t-num" id="source-size"></strong></div>
+              <div class="u-metric"><span>Итоговое разрешение</span><strong class="t-num" id="result-resolution">—</strong></div>
+              <div class="u-metric"><span>Вес результата</span><strong class="t-num" id="result-size">—</strong></div>` : `<div class="u-metric"><span>Исходный файл</span><strong class="t-num" id="source-size"></strong></div>
               ${target ? '<div class="u-metric"><span>Целевой размер</span><strong class="t-num" id="target-goal">—</strong></div>' : ''}
               <div class="u-metric"><span>Результат</span><strong class="t-num" id="result-size">—</strong></div>
               <div class="u-metric"><span>Экономия</span><strong class="t-num" id="savings">—</strong></div>
@@ -88,10 +85,10 @@ function layout(tool: Tool, formats: string) {
 }
 
 export function mountWorkspace(container: HTMLElement, tool: Tool) {
-  const compressing = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize';
+  const compressing = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop';
   const isHeif = tool.id === 'heic-to-jpg';
   const allowed = isHeif ? heifImages : compressing ? standardImages.slice(0, 3) : standardImages;
-  const showEmptyWorkbench = tool.panel !== 'web' && tool.panel !== 'target' && tool.panel !== 'resize';
+  const showEmptyWorkbench = tool.panel === 'crop' || !compressing;
   const label = isHeif ? 'HEIC, HEIF' : compressing ? 'JPG, PNG, WebP' : 'JPG, PNG, WebP, AVIF';
   const accepts = [...allowed, ...(isHeif ? ['.heic', '.heif'] : ['.jpg', '.jpeg', '.png', '.webp', ...(compressing ? [] : ['.avif'])])].join(',');
   const limit = tool.input === 'single' ? 1 : maxFiles;
@@ -128,7 +125,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
   let url: string | undefined;
   let replacement: LocalPhoto | undefined;
   const compression = compressing
-    ? mountCompression(photos, () => photos[active], render, () => busy, tool.id === 'compress-target' ? 'compress-target' : tool.id === 'resize' ? 'resize' : 'compress')
+    ? mountCompression(photos, () => photos[active], render, () => busy, tool.id as 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop')
     : undefined;
   hydrateIcons(container);
 
@@ -156,7 +153,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
       replace.hidden = !photo;
       replace.disabled = remove.disabled;
     }
-    required('metrics').hidden = !photo || tool.panel === 'crop';
+    required('metrics').hidden = !photo;
     required('mobile-dock').hidden = !photo || compressing;
     photoName.textContent = photo?.original.name ?? 'Оригинал';
     photoName.title = photo?.original.name ?? '';

@@ -14,6 +14,21 @@ export interface ResizeOptions {
   quality: number;
   customQuality?: boolean;
 }
+export interface ConvertOptions {
+  targetFormat: RasterMime;
+  quality: number;
+}
+export interface CropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export interface CropOptions {
+  rect: CropRect;
+  targetFormat: RasterMime;
+  quality: number;
+}
 export interface DecodedPhoto {
   bitmap: ImageBitmap;
   mime: RasterMime;
@@ -22,7 +37,8 @@ export interface DecodedPhoto {
   preview: boolean;
   orientation: number;
   passthrough?: Blob;
-  suffix?: 'compressed' | 'resized';
+  suffix?: 'compressed' | 'resized' | 'converted' | 'cropped';
+  crop?: CropRect;
 }
 
 export interface LocalPhoto {
@@ -36,6 +52,8 @@ export type ErrorCode =
   | 'preview-unavailable' | 'image-too-large' | 'decode-failed' | 'encode-failed'
   | 'target-unreachable' | 'target-resize-needed' | 'target-png-unreachable' | 'target-png-resize-needed' | 'target-worker-resize'
   | 'resize-invalid' | 'resize-limit' | 'resize-worker-limit'
+  | 'convert-limit' | 'convert-worker-limit'
+  | 'crop-invalid' | 'crop-limit' | 'crop-worker-limit'
   | 'memory-limit' | 'export-failed' | 'invalid-header'
   | 'animated-image' | 'png-depth' | 'browser-unsupported' | 'width-required' | 'result-limit' | 'worker-resize-required';
 
@@ -57,7 +75,9 @@ export interface Artifact {
 export type WorkRequest =
   | { id: string; tool: 'compress'; files: readonly LocalPhoto[]; options: CompressOptions }
   | { id: string; tool: 'compress-target'; files: readonly LocalPhoto[]; options: TargetOptions }
-  | { id: string; tool: 'resize'; files: readonly LocalPhoto[]; options: ResizeOptions };
+  | { id: string; tool: 'resize'; files: readonly LocalPhoto[]; options: ResizeOptions }
+  | { id: string; tool: 'convert'; files: readonly LocalPhoto[]; options: ConvertOptions }
+  | { id: string; tool: 'crop'; files: readonly LocalPhoto[]; options: CropOptions };
 
 export type WorkerCommand = { type: 'run'; job: WorkRequest } | { type: 'cancel'; id: string };
 

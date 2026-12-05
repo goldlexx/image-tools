@@ -1,4 +1,4 @@
-import { compress, compressTarget, encodePassthroughPreview, encodePhoto, encodeTargetPhoto, fallbackPixels, resizePhoto } from './compress.ts';
+import { compress, compressTarget, convertPhoto, cropPhoto, encodePassthroughPreview, encodePhoto, encodeTargetPhoto, fallbackPixels, resizePhoto } from './compress.ts';
 import { ImageError } from './headers.ts';
 import type { Artifact, WorkEvent, WorkRequest, WorkerCommand } from './types.ts';
 
@@ -64,6 +64,10 @@ export async function runFile(job: WorkRequest, signal: AbortSignal, onEvent: (e
       ? compress(photo, job.options, canvas, progress, true, signal)
       : job.tool === 'compress-target'
         ? compressTarget(photo, job.options, canvas, progress, true, signal)
-        : resizePhoto(photo, job.options, canvas, progress, true, signal);
+        : job.tool === 'resize'
+          ? resizePhoto(photo, job.options, canvas, progress, true, signal)
+          : job.tool === 'convert'
+            ? convertPhoto(photo, job.options, canvas, progress, true, signal)
+            : cropPhoto(photo, job.options, canvas, progress, true, signal);
   }
 }

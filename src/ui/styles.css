@@ -578,3 +578,52 @@ html[data-theme="dark"] .u-alert--warn { background: #2b1e08; color: #fde68a; bo
 .u-details summary::after { content: '▾'; font-size: 0.75rem; color: var(--ink-muted); }
 .u-details[open] summary::after { content: '▴'; }
 .u-details[open] > .u-field { margin-top: 8px; }
+
+.u-ratio-grid--crop { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.u-ratio-grid--crop > :first-child { grid-column: 1 / -1; }
+.u-crop-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 8px 14px; border-top: 1px solid var(--border); background: var(--bg-surface);
+}
+.u-crop-bar[hidden], .u-crop-view-tabs[hidden], .u-crop-overlay[hidden], #crop-result-image[hidden] { display: none; }
+.u-crop-bar__left, .u-crop-view-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.u-crop-overlay {
+  position: absolute; z-index: 2; overflow: hidden;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.u-crop-box {
+  position: absolute; border: 2px solid var(--accent);
+  box-shadow: 0 0 0 9999px rgba(7, 11, 16, 0.52);
+  cursor: move; touch-action: none;
+}
+.u-crop-grid, .u-crop-grid::before, .u-crop-grid::after {
+  position: absolute; inset: 0; pointer-events: none;
+}
+.u-crop-grid::before {
+  content: ''; inset-block: 0; left: 33.333%; right: 33.333%;
+  border-inline: 1px solid rgba(255, 255, 255, 0.38);
+}
+.u-crop-grid::after {
+  content: ''; inset-inline: 0; top: 33.333%; bottom: 33.333%;
+  border-block: 1px solid rgba(255, 255, 255, 0.38);
+}
+.u-crop-handle {
+  position: absolute; width: 28px; height: 28px;
+  transform: translate(-50%, -50%); touch-action: none;
+}
+.u-crop-handle::after {
+  content: ''; position: absolute; top: 50%; left: 50%; width: 10px; height: 10px;
+  transform: translate(-50%, -50%); background: var(--bg-surface);
+  border: 2px solid var(--accent); border-radius: 2px;
+}
+.u-crop-handle--nw { top: 0; left: 0; cursor: nwse-resize; }
+.u-crop-handle--n { top: 0; left: 50%; cursor: ns-resize; }
+.u-crop-handle--ne { top: 0; left: 100%; cursor: nesw-resize; }
+.u-crop-handle--e { top: 50%; left: 100%; cursor: ew-resize; }
+.u-crop-handle--se { top: 100%; left: 100%; cursor: nwse-resize; }
+.u-crop-handle--s { top: 100%; left: 50%; cursor: ns-resize; }
+.u-crop-handle--sw { top: 100%; left: 0; cursor: nesw-resize; }
+.u-crop-handle--w { top: 50%; left: 0; cursor: ew-resize; }
+@media (max-width: 767px) {
+  .u-crop-handle { width: 36px; height: 36px; }
+}

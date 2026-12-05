@@ -1,4 +1,4 @@
-import { compress, compressTarget, decodePhoto, decodeResizePhoto, decodeTargetPhoto, passthroughResize, passthroughTarget, resizePhoto } from './compress.ts';
+import { compress, compressTarget, convertPhoto, cropPhoto, decodeConvertPhoto, decodeCropPhoto, decodePhoto, decodeResizePhoto, decodeTargetPhoto, passthroughConvert, passthroughResize, passthroughTarget, resizePhoto } from './compress.ts';
 import { ImageError } from './headers.ts';
 import type { WorkerCommand, WorkEvent } from './types.ts';
 
@@ -9,17 +9,19 @@ self.addEventListener('message', async (event: MessageEvent<WorkerCommand>) => {
   const emit = (message: WorkEvent) => self.postMessage(message);
   const [photo] = files;
   try {
-    if (files.length !== 1 || tool !== 'compress' && tool !== 'compress-target' && tool !== 'resize') {
+    if (files.length !== 1 || (tool !== 'compress' && tool !== 'compress-target' && tool !== 'resize' && tool !== 'convert' && tool !== 'crop')) {
       throw new ImageError('browser-unsupported');
     }
     const progress = (stage: Extract<WorkEvent, {type: 'running'}>['stage']) =>
       emit({id, type: 'running', stage, completed: 0, total: 1});
     const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(1, 1) : undefined;
     if (!canvas?.getContext('2d') || typeof canvas.convertToBlob !== 'function') {
-      if (job.tool === 'compress-target' || job.tool === 'resize') {
+      if (job.tool === 'compress-target' || job.tool === 'resize' || job.tool === 'convert') {
         const passthrough = job.tool === 'compress-target'
           ? await passthroughTarget(photo, job.options, progress)
-          : await passthroughResize(photo, job.options, progress);
+          : job.tool === 'resize'
+            ? await passthroughResize(photo, job.options, progress)
+            : await passthroughConvert(photo, job.options, progress);
         if (passthrough) {
           if ('blob' in passthrough) {
             emit({id, type: 'complete', artifacts: [passthrough], issues: []});
@@ -39,7 +41,11 @@ self.addEventListener('message', async (event: MessageEvent<WorkerCommand>) => {
         ? await decodePhoto(photo, job.options, progress, 'transfer')
         : job.tool === 'compress-target'
           ? await decodeTargetPhoto(photo, job.options, progress, 'transfer')
-          : await decodeResizePhoto(photo, job.options, progress, 'transfer');
+          : job.tool === 'resize'
+            ? await decodeResizePhoto(photo, job.options, progress, 'transfer')
+            : job.tool === 'convert'
+              ? await decodeConvertPhoto(photo, job.options, progress, 'transfer')
+              : await decodeCropPhoto(photo, job.options, progress, 'transfer');
       try {
         const message: WorkEvent = {id, type: 'bitmap', decoded};
         self.postMessage(message, {transfer: [decoded.bitmap]});
@@ -53,7 +59,11 @@ self.addEventListener('message', async (event: MessageEvent<WorkerCommand>) => {
       ? await compress(photo, job.options, canvas, progress)
       : job.tool === 'compress-target'
         ? await compressTarget(photo, job.options, canvas, progress)
-        : await resizePhoto(photo, job.options, canvas, progress);
+        : job.tool === 'resize'
+          ? await resizePhoto(photo, job.options, canvas, progress)
+          : job.tool === 'convert'
+            ? await convertPhoto(photo, job.options, canvas, progress)
+            : await cropPhoto(photo, job.options, canvas, progress);
     emit({id, type: 'complete', artifacts: [artifact], issues: []});
   } catch (error) {
     emit({id, type: 'failed', issue: {code: error instanceof ImageError ? error.code : 'browser-unsupported', fileName: photo?.original.name}});

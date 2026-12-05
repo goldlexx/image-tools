@@ -1,6 +1,6 @@
 import { maxFileBytes, sniff } from './files.ts';
 import { ImageError, orientedSize, pixelLimit, readHeader, sideLimit } from './headers.ts';
-import type { Artifact, CompressOptions, DecodedPhoto, ImageHeader, LocalPhoto, RasterMime, ResizeOptions, TargetOptions, WorkEvent } from './types.ts';
+import type { Artifact, CompressOptions, ConvertOptions, CropOptions, CropRect, DecodedPhoto, ImageHeader, LocalPhoto, RasterMime, ResizeOptions, TargetOptions, WorkEvent } from './types.ts';
 
 type Canvas = OffscreenCanvas | HTMLCanvasElement;
 export const fallbackPixels = 4_000_000;
@@ -33,7 +33,8 @@ function fitBudget(pixels: number, outPixels: number, reduced: boolean) {
 }
 
 function buildArtifact(original: File, mime: RasterMime, out: {width: number; height: number}, blob: Blob,
-  quality?: number, originalPreview?: Blob, passthrough?: boolean, suffix: 'compressed' | 'resized' = 'compressed'): Artifact {
+  quality?: number, originalPreview?: Blob, passthrough?: boolean,
+  suffix: 'compressed' | 'resized' | 'converted' | 'cropped' = 'compressed'): Artifact {
   const extension = mime === 'image/jpeg' ? 'jpg' : mime.slice(6);
   const stem = original.name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || 'photo';
   return {...out, blob, name: stem.slice(0, 180) + '-' + suffix + '.' + extension, quality, passthrough, originalPreview};
@@ -45,12 +46,18 @@ function context2d(canvas: Canvas) {
   return context;
 }
 
-function drawBitmap(canvas: Canvas, bitmap: ImageBitmap, width: number, height: number) {
+function drawBitmap(canvas: Canvas, bitmap: ImageBitmap, width: number, height: number,
+  targetMime?: RasterMime, crop?: CropRect) {
   canvas.width = width;
   canvas.height = height;
   const context = context2d(canvas);
   context.imageSmoothingQuality = 'high';
-  context.drawImage(bitmap, 0, 0, width, height);
+  if (targetMime === 'image/jpeg') {
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, width, height);
+  }
+  if (crop) context.drawImage(bitmap, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
+  else context.drawImage(bitmap, 0, 0, width, height);
 }
 
 async function createThumb(canvas: Canvas, bitmap: ImageBitmap, out: {width: number; height: number}) {
@@ -115,7 +122,8 @@ export async function decodePhoto(photo: LocalPhoto, options: CompressOptions, p
 }
 
 async function finishPassthrough(original: File, mime: RasterMime, header: ImageHeader, source: {width: number; height: number},
-  progress: Progress, signal?: AbortSignal, canvas?: Canvas, suffix: 'compressed' | 'resized' = 'compressed'): Promise<Artifact | DecodedPhoto> {
+  progress: Progress, signal?: AbortSignal, canvas?: Canvas,
+  suffix: 'compressed' | 'resized' | 'converted' | 'cropped' = 'compressed'): Promise<Artifact | DecodedPhoto> {
   const pixels = source.width * source.height;
   signal?.throwIfAborted();
   progress('decode');
@@ -278,18 +286,84 @@ export async function decodeTargetPhoto(photo: LocalPhoto, options: TargetOption
   return {bitmap, mime, source, out, preview: pixels > pixelLimit, orientation: header.orientation};
 }
 
+function isValidRasterOptions(targetFormat: RasterMime, quality: number) {
+  return (targetFormat === 'image/jpeg' || targetFormat === 'image/png' || targetFormat === 'image/webp')
+    && Number.isInteger(quality) && quality >= 15 && quality <= 100;
+}
+
+export async function passthroughConvert(photo: LocalPhoto, options: ConvertOptions, progress: Progress,
+  signal?: AbortSignal, canvas?: Canvas): Promise<Artifact | DecodedPhoto | undefined> {
+  const original = photo.original;
+  const {mime, header, source} = await inspectSource(original, progress);
+  if (!isValidRasterOptions(options.targetFormat, options.quality)) throw new ImageError('encode-failed');
+  if (source.width * source.height > pixelLimit) throw new ImageError('convert-limit');
+  if (options.targetFormat !== 'image/png' || mime !== 'image/png' || header.orientation !== 1) return;
+  return finishPassthrough(original, mime, header, source, progress, signal, canvas, 'converted');
+}
+
+export async function decodeConvertPhoto(photo: LocalPhoto, options: ConvertOptions, progress: Progress,
+  mode: 'worker' | 'transfer' | 'dom', signal?: AbortSignal): Promise<DecodedPhoto> {
+  const original = photo.original;
+  const {mime, header, source} = await inspectSource(original, progress);
+  if (!isValidRasterOptions(options.targetFormat, options.quality)) throw new ImageError('encode-failed');
+  const pixels = source.width * source.height;
+  if (pixels > pixelLimit) throw new ImageError('convert-limit');
+  if (mode === 'dom' && pixels > fallbackPixels) throw new ImageError('browser-unsupported');
+  if (mode === 'transfer' && pixels > fallbackPixels) throw new ImageError('convert-worker-limit');
+  if (!fitBudget(pixels, pixels, false)) throw new ImageError('memory-limit');
+  signal?.throwIfAborted();
+  progress('decode');
+  const bitmap = await openBitmap(original, mime, source, source, false, signal);
+  return {bitmap, mime: options.targetFormat, source, out: {...source}, preview: false, orientation: header.orientation, suffix: 'converted'};
+}
+
+export async function decodeCropPhoto(photo: LocalPhoto, options: CropOptions, progress: Progress,
+  mode: 'worker' | 'transfer' | 'dom', signal?: AbortSignal): Promise<DecodedPhoto> {
+  const original = photo.original;
+  const {mime, header, source} = await inspectSource(original, progress);
+  if (!isValidRasterOptions(options.targetFormat, options.quality)) throw new ImageError('encode-failed');
+  const {x, y, width, height} = options.rect;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(width) || !Number.isInteger(height)
+      || width < 1 || height < 1 || x < 0 || y < 0 || x + width > source.width || y + height > source.height) {
+    throw new ImageError('crop-invalid');
+  }
+  const out = {width, height};
+  const outPixels = width * height;
+  if (width > sideLimit || height > sideLimit || outPixels > pixelLimit) throw new ImageError('crop-limit');
+  const pixels = source.width * source.height;
+  if (mode === 'dom' && Math.max(pixels, outPixels) > fallbackPixels) throw new ImageError('browser-unsupported');
+  if (mode === 'transfer' && Math.max(pixels, outPixels) > fallbackPixels) throw new ImageError('crop-worker-limit');
+  if (!fitBudget(pixels, outPixels, false)) throw new ImageError('memory-limit');
+  signal?.throwIfAborted();
+  progress('decode');
+  const bitmap = await openBitmap(original, mime, source, source, false, signal);
+  return {
+    bitmap,
+    mime: options.targetFormat,
+    source,
+    out,
+    preview: false,
+    orientation: header.orientation,
+    suffix: 'cropped',
+    crop: {x, y, width, height},
+  };
+}
+
 export async function encodePhoto(decoded: DecodedPhoto, original: File, options: {quality: number}, canvas: Canvas,
   progress: Progress, signal?: AbortSignal): Promise<Artifact> {
-  const {mime, out, preview, suffix} = decoded;
+  const {mime, out, preview, suffix, crop} = decoded;
   let bitmap: ImageBitmap | undefined = decoded.bitmap;
   try {
     signal?.throwIfAborted();
     if (!('convertToBlob' in canvas) && Math.max(bitmap.width * bitmap.height, out.width * out.height) > fallbackPixels) {
-      throw new ImageError(suffix === 'resized' ? 'resize-worker-limit' : 'worker-resize-required');
+      const code = suffix === 'resized' ? 'resize-worker-limit'
+        : suffix === 'converted' ? 'convert-worker-limit'
+          : suffix === 'cropped' ? 'crop-worker-limit' : 'worker-resize-required';
+      throw new ImageError(code);
     }
     progress('transform');
     const originalPreview = preview ? await createThumb(canvas, bitmap, out) : undefined;
-    drawBitmap(canvas, bitmap, out.width, out.height);
+    drawBitmap(canvas, bitmap, out.width, out.height, mime, crop);
     bitmap.close();
     bitmap = undefined;
     signal?.throwIfAborted();
@@ -481,5 +555,23 @@ export async function resizePhoto(photo: LocalPhoto, options: ResizeOptions, can
   }
   if (!canvas.getContext('2d')) throw new ImageError('browser-unsupported');
   const decoded = await decodeResizePhoto(photo, options, progress, fallback ? 'dom' : 'worker', signal);
+  return encodePhoto(decoded, photo.original, options, canvas, progress, signal);
+}
+
+export async function convertPhoto(photo: LocalPhoto, options: ConvertOptions, canvas: Canvas,
+  progress: Progress, fallback = false, signal?: AbortSignal): Promise<Artifact> {
+  const passthrough = await passthroughConvert(photo, options, progress, signal, canvas);
+  if (passthrough) {
+    return 'blob' in passthrough ? passthrough : encodePassthroughPreview(passthrough, photo.original, canvas, progress, signal);
+  }
+  if (!canvas.getContext('2d')) throw new ImageError('browser-unsupported');
+  const decoded = await decodeConvertPhoto(photo, options, progress, fallback ? 'dom' : 'worker', signal);
+  return encodePhoto(decoded, photo.original, options, canvas, progress, signal);
+}
+
+export async function cropPhoto(photo: LocalPhoto, options: CropOptions, canvas: Canvas,
+  progress: Progress, fallback = false, signal?: AbortSignal): Promise<Artifact> {
+  if (!canvas.getContext('2d')) throw new ImageError('browser-unsupported');
+  const decoded = await decodeCropPhoto(photo, options, progress, fallback ? 'dom' : 'worker', signal);
   return encodePhoto(decoded, photo.original, options, canvas, progress, signal);
 }
