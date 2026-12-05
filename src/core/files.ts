@@ -9,7 +9,7 @@ export const heifImages = ['image/heic', 'image/heif'] as const;
 export function formatSize(bytes: number) {
   const scale = bytes >= 1024 * 1024 ? 1024 * 1024 : bytes >= 1024 ? 1024 : 1;
   return new Intl.NumberFormat('ru', { maximumFractionDigits: scale === 1 ? 0 : 1 }).format(bytes / scale)
-    + (scale === 1 ? ' Б' : scale === 1024 ? ' КиБ' : ' МиБ');
+    + (scale === 1 ? ' Б' : scale === 1024 ? ' КБ' : ' МБ');
 }
 
 export function sniff(bytes: Uint8Array): ImageMime | undefined {

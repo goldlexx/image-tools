@@ -28,13 +28,13 @@ export async function verifyResize(page, url, engine, evidence, audit) {
   const start = page.locator('#compress-start');
   const error = page.locator('#compression-error');
   const downloadBtn = page.locator('#compress-download');
-  const tabs = page.locator('#queue-tabs button');
+  const tabs = page.locator('#queue-tabs .q-tab');
   const result = page.locator('#comparison-image img');
 
   // 1. Pixels mode: width auto-recalculates height, height auto-recalculates width, EXIF 1-8
   await page.goto(url + '/resize/');
   await picker.setInputFiles(Array.from({ length: 8 }, (_, i) => fixture(`exif-${i + 1}.jpg`)));
-  await page.waitForFunction(() => document.querySelectorAll('#queue-tabs button').length === 8);
+  await page.waitForFunction(() => document.querySelectorAll('#queue-tabs .q-tab').length === 8);
   await page.locator('#resize-width').fill('480');
   assert.equal(await page.locator('#resize-height').inputValue(), '320');
   await page.locator('#resize-height').fill('400');
@@ -74,7 +74,7 @@ export async function verifyResize(page, url, engine, evidence, audit) {
   // 2. Fit-into-bounds with keepAspect=true vs non-proportional stretch warning with keepAspect=false
   await page.goto(url + '/resize/');
   await picker.setInputFiles([fixture('exif-1.jpg'), fixture('exif-5.jpg')]);
-  await page.waitForFunction(() => document.querySelectorAll('#queue-tabs button').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('#queue-tabs .q-tab').length === 2);
   await page.locator('#resize-fit-bounds').check();
   await page.locator('#resize-width').fill('500');
   await page.locator('#resize-height').fill('500');
@@ -101,7 +101,7 @@ export async function verifyResize(page, url, engine, evidence, audit) {
     { file: 'alpha.webp', mime: 'image/webp', ext: '.webp', dims: [72, 48] },
   ];
   await picker.setInputFiles(passthroughSet.map(s => fixture(s.file)));
-  await page.waitForFunction(() => document.querySelectorAll('#queue-tabs button').length === 3);
+  await page.waitForFunction(() => document.querySelectorAll('#queue-tabs .q-tab').length === 3);
   await page.getByRole('button', { name: 'Проценты', exact: true }).click();
   await page.getByRole('button', { name: '100%', exact: true }).click();
   await start.click();

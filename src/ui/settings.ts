@@ -20,7 +20,7 @@ function settings(tool: Tool) {
         <span class="u-label">Быстрые задачи</span>
         <div class="u-preset-list" role="group" aria-label="Пресеты">
           <button type="button" class="u-chip ${target ? '' : 'is-active'}">Для сайта (WebP 80%)</button>
-          <button type="button" class="u-chip ${target ? 'is-active' : ''}">Маркетплейс (≤ 500 КиБ)</button>
+          <button type="button" class="u-chip ${target ? 'is-active' : ''}">Маркетплейс (≤ 500 КБ)</button>
           <button type="button" class="u-chip">Мессенджер (45%)</button>
         </div>
       </div>
@@ -33,7 +33,7 @@ function settings(tool: Tool) {
         <label class="u-target-row" ${target ? '' : 'hidden'}>
           <span class="sr-only">Максимальный размер файла</span>
           <input type="number" class="input t-num" value="500" min="20" max="10000">
-          <span class="u-unit">КиБ</span>
+          <span class="u-unit">КБ</span>
         </label>
       </div>
       <div class="u-field">

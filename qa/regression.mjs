@@ -7,7 +7,7 @@ export async function verifyRegression(page, url, engine, resultDir) {
   const actual = name => resolve(fixtures || 'qa/fixtures', name);
   const picker = page.locator('#tool-file-input');
   const start = page.locator('#compress-start');
-  const queue = page.locator('#queue-tabs button');
+  const queue = page.locator('#queue-tabs .q-tab');
   const error = page.locator('#compression-error');
   const progress = page.locator('#compression-progress');
 

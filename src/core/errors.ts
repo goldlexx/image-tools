@@ -2,7 +2,7 @@ import type { ErrorCode, FileIssue } from './types.ts';
 
 const messages: Record<ErrorCode, string> = {
   'empty-file': 'Файл пуст.',
-  'file-too-large': 'Файл больше 50 МиБ.',
+  'file-too-large': 'Файл больше 50 МБ.',
   'file-limit': 'Достигнут лимит файлов для этого инструмента.',
   'unsupported-format': 'Формат файла отличается от поддерживаемых.',
   'file-read': 'Не удалось прочитать файл.',
@@ -31,7 +31,7 @@ const messages: Record<ErrorCode, string> = {
   'browser-unsupported': 'Браузер не предоставляет безопасный путь обработки этого файла.',
   'worker-resize-required': 'В этом браузере выберите ширину, при которой результат будет не больше 4 Мп. Начните с 1200 px.',
   'width-required': 'Фото больше 12 Мп. Явно выберите меньшую ширину результата.',
-  'result-limit': 'Суммарный размер результатов превысил 128 МиБ. Скачайте готовые файлы и обработайте остальные меньшими пакетами.',
+  'result-limit': 'Суммарный размер результатов превысил 128 МБ. Скачайте готовые файлы и обработайте остальные меньшими пакетами.',
 };
 
 export function describeIssue(issue: FileIssue) {

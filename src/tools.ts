@@ -75,7 +75,7 @@ export const tools = [
     id: "compress-target",
     title: "Сжатие до заданного веса",
     category: "optimize",
-    formats: "До 100 КиБ · 500 КиБ · 2 МиБ",
+    formats: "До 100 КБ · 500 КБ · 2 МБ",
     description: "Автоматический подбор качества под строгий лимит размера файла для анкет, порталов и объявлений.",
     icon: "target",
     featured: false,

@@ -37,7 +37,7 @@ export function targetFields() {
       <span class="u-label">Быстрые значения</span>
       <div class="u-target-presets" role="group" aria-label="Целевой размер">
         ${[500, 300, 200, 100, 50].map(kib =>
-          `<button type="button" class="u-chip u-chip--compact ${kib === 200 ? 'is-active' : ''}" data-target="${kib}" data-unit="KiB">${kib} КиБ</button>`).join('')}
+          `<button type="button" class="u-chip u-chip--compact ${kib === 200 ? 'is-active' : ''}" data-target="${kib}" data-unit="KiB">${kib} КБ</button>`).join('')}
       </div>
     </div>
     <div class="u-field">
@@ -45,8 +45,8 @@ export function targetFields() {
       <div class="u-target-row">
         <input id="target-size" type="number" class="input t-num" value="200" min="1" max="51200" step="1">
         <select id="target-unit" class="select u-unit-select" aria-label="Единицы измерения">
-          <option value="KiB" selected>КиБ</option>
-          <option value="MiB">МиБ</option>
+          <option value="KiB" selected>КБ</option>
+          <option value="MiB">МБ</option>
         </select>
       </div>
     </div>
@@ -476,7 +476,7 @@ export function mountCompression(
     if (running || checking() || !photos.length) return;
     const targetBytes = targetMode ? parseTargetBytes() : 0;
     if (targetMode && !targetBytes) {
-      inputError = 'Укажите целевой размер от 1 КиБ до 50 МиБ.';
+      inputError = 'Укажите целевой размер от 1 КБ до 50 МБ.';
       render();
       targetSize?.focus();
       taskStatus.scrollIntoView({block:'nearest'});
@@ -611,6 +611,19 @@ export function mountCompression(
       errors.delete(photo);
       resizeNeeded.delete(photo);
       total = '';
+      if (lastPhoto === photo) lastPhoto = undefined;
+    },
+    clearAll() {
+      releaseDownloads();
+      results.clear();
+      usedTargets.clear();
+      states.clear();
+      errors.clear();
+      resizeNeeded.clear();
+      total = '';
+      inputError = '';
+      lastPhoto = undefined;
+      releaseResult();
     },
     dispose() {
       disposed = true;

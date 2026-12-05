@@ -182,14 +182,14 @@ try {
   assert.equal(await page.locator('#photo-dimensions').innerText(), '1 × 1 px');
   assert.equal(await page.locator('.u-tag').evaluate(node => getComputedStyle(node).position), 'absolute');
   assert.equal(await page.locator('#photo-name').innerText(), 'Фото.png');
-  assert.equal(await page.locator('#queue-tabs button').count(), 2);
+  assert.equal(await page.locator('#queue-tabs .q-tab').count(), 2);
   assert.equal(await page.locator('#compress-start').isEnabled(), true);
   assert.match(await page.locator('#metrics').innerText(), /Результат\s*—/);
-  await page.locator('#queue-tabs button').nth(1).click();
+  await page.locator('#queue-tabs .q-tab').nth(1).click();
   await page.getByRole('img', { name: 'Оригинал выбранного фото' }).waitFor();
   assert.equal(await page.locator('#photo-name').innerText(), '<img src=x>.png');
   assert.equal(await page.locator('#photo-name img').count(), 0);
-  assert.match(await page.locator('#queue-tabs :focus').innerText(), /^<img src=x>\.png/);
+  assert.match(await page.locator('#queue-tabs .q-tab:focus').innerText(), /^<img src=x>\.png/);
   await axeCheck(page, 'Preview and file queue');
   await page.screenshot({ path: resolve(resultDir, 'compress-loaded-1440-light.png') });
   await page.locator('#remove-photo').click();
@@ -284,7 +284,7 @@ try {
   await fallbackPage.locator('#tool-file-input').setInputFiles(['alpha.png','12mp.jpg'].map(file => resolve('qa/fixtures', file)));
   await fallbackPage.locator('#compress-start').click();
   await fallbackPage.waitForFunction(() => /Готово 1 из 2/.test(document.querySelector('#compression-state').textContent));
-  assert.match(await fallbackPage.locator('#queue-tabs button').nth(1).innerText(), /безопасный путь/);
+  assert.match(await fallbackPage.locator('#queue-tabs .q-tab').nth(1).innerText(), /безопасный путь/);
   await fallbackPage.locator('#compress-download').waitFor();
   report.flows.push('Forced DOM Canvas fallback up to 4 MP; large source refused');
   await fallback.close();

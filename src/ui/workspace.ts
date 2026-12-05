@@ -32,7 +32,10 @@ function layout(tool: Tool, formats: string) {
       <div id="workbench">
         <div id="queue" class="queue-ribbon" aria-label="Список выбранных файлов" hidden>
           <div class="queue-ribbon__tabs" id="queue-tabs" role="group" aria-label="Выбрать файл для просмотра"></div>
-          <div class="queue-ribbon__meta t-num" id="queue-meta"></div>
+          <div class="queue-ribbon__side">
+            <div class="queue-ribbon__meta t-num" id="queue-meta"></div>
+            <button type="button" class="btn btn--ghost btn--xs" id="queue-clear" hidden>Очистить всё</button>
+          </div>
         </div>
         <div class="u-ws-grid">
           <div class="u-canvas-panel">
@@ -102,7 +105,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
   dropzone.className = 'u-dropzone';
   dropzone.innerHTML = `<div class="u-dropzone__icon">${icon('upload', 22)}</div>
     <h2>Выберите или перетащите фото</h2>
-    <p>${label} · До 50 МиБ на файл</p>
+    <p>${label} · До 50 МБ на файл</p>
     <div class="u-dropzone__btns"><button type="button" class="btn btn--primary">Выбрать ${limit === 1 ? 'фото' : 'файлы'}</button></div>
     ${showEmptyWorkbench || compressing ? '' : '<p class="u-note">' + unavailable + '</p>'}`;
   const dropButton = dropzone.querySelector('button')!;
@@ -117,6 +120,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
   const queue = required('queue');
   const queueTabs = required('queue-tabs');
   const queueMeta = required('queue-meta');
+  const queueClear = required<HTMLButtonElement>('queue-clear');
   const photos: LocalPhoto[] = [];
   let active = 0;
   let alive = true;
@@ -147,8 +151,9 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
     preview.hidden = !photo;
     pickInPanel.hidden = !photo;
     pickInPanel.textContent = limit === 1 ? 'Заменить фото' : '+ Добавить';
-    pickInPanel.disabled = Boolean(compression?.running) || busy || (limit > 1 && photos.length >= limit);
-    remove.disabled = !photo || busy || Boolean(compression?.running);
+    const locked = busy || Boolean(compression?.running);
+    pickInPanel.disabled = locked || (limit > 1 && photos.length >= limit);
+    remove.disabled = !photo || locked;
     if (replace) {
       replace.hidden = !photo;
       replace.disabled = remove.disabled;
@@ -160,9 +165,13 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
     dimensions.textContent = photo ? printOriginal(photo) : '';
     message.textContent = '';
     message.hidden = true;
-    queue.hidden = photos.length < 2 && !(compressing && photos.length);
+    queue.hidden = photos.length < 2 && !(compressing && limit > 1 && photos.length);
     queueMeta.textContent = `${photos.length} из ${limit} · ${formatSize(photos.reduce((sum, item) => sum + item.original.size, 0))}`;
+    queueClear.hidden = photos.length < 2;
+    queueClear.disabled = locked;
     queueTabs.replaceChildren(...photos.map((item, index) => {
+      const group = document.createElement('div');
+      group.className = 'q-item' + (index === active ? ' is-active' : '');
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'q-tab' + (index === active ? ' is-active' : '');
@@ -178,9 +187,18 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
         if (index === active) return;
         active = index;
         render();
-        (queueTabs.children[index] as HTMLElement).focus();
+        queueTabs.querySelectorAll<HTMLElement>('.q-tab')[index]?.focus();
       });
-      return button;
+      const removeItem = document.createElement('button');
+      removeItem.type = 'button';
+      removeItem.className = 'q-remove';
+      removeItem.disabled = locked;
+      removeItem.setAttribute('aria-label', 'Удалить ' + item.original.name);
+      removeItem.title = 'Удалить ' + item.original.name;
+      removeItem.innerHTML = '<span aria-hidden="true">×</span>';
+      removeItem.addEventListener('click', () => removeAt(index, 'queue'));
+      group.append(button, removeItem);
+      return group;
     }));
     compression?.render();
     if (!photo) return;
@@ -217,11 +235,42 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
     });
   }
 
+  function syncLockState() {
+    const locked = busy || Boolean(compression?.running);
+    remove.disabled = !photos[active] || locked;
+    pickInPanel.disabled = locked || (limit > 1 && photos.length >= limit);
+    queueClear.disabled = locked;
+    queueTabs.querySelectorAll<HTMLButtonElement>('.q-remove').forEach(btn => { btn.disabled = locked; });
+    if (replace) replace.disabled = remove.disabled;
+  }
+
+  function removeAt(index: number, focusTarget: 'queue' | 'panel' = 'queue') {
+    if (busy || compression?.running || index < 0 || index >= photos.length) return;
+    const wasActive = index === active;
+    compression?.forget(photos[index]);
+    photos.splice(index, 1);
+    if (!photos.length) {
+      active = 0;
+    } else if (wasActive) {
+      active = Math.min(index, photos.length - 1);
+    } else if (index < active) {
+      active--;
+    }
+    alert.hidden = true;
+    render();
+    if (!photos.length) {
+      dropButton.focus();
+    } else if (focusTarget === 'panel') {
+      pickInPanel.focus();
+    } else {
+      (queueTabs.querySelectorAll<HTMLElement>('.q-tab')[active] ?? pickInPanel).focus();
+    }
+  }
+
   async function add(files: File[], replacePhoto?: LocalPhoto) {
     if (!files.length || busy || !alive || compression?.running) return;
     busy = true;
-    remove.disabled = pickInPanel.disabled = true;
-    if (replace) replace.disabled = true;
+    syncLockState();
     compression?.render();
     if (compressing) required('compression-state').textContent = 'Проверка файлов…';
     alert.hidden = true;
@@ -256,9 +305,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
         (pickInPanel.disabled ? remove : pickInPanel).focus();
       }
     } else {
-      remove.disabled = !hadPhoto;
-      pickInPanel.disabled = photos.length >= limit && limit !== 1;
-      if (replace) replace.disabled = !hadPhoto;
+      syncLockState();
       compression?.render();
     }
   }
@@ -272,13 +319,16 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
   pickInPanel.addEventListener('click', pickFiles);
   replace?.addEventListener('click', () => { replacement = photos[active]; input.multiple = false; input.click(); });
   input.addEventListener('cancel', () => { replacement = undefined; input.multiple = limit !== 1; });
-  remove.addEventListener('click', () => {
-    compression?.forget(photos[active]);
-    photos.splice(active, 1);
-    active = Math.max(0, Math.min(active, photos.length - 1));
+  remove.addEventListener('click', () => removeAt(active, 'panel'));
+  queueClear.addEventListener('click', () => {
+    if (busy || compression?.running || !photos.length) return;
+    compression?.clearAll();
+    photos.length = 0;
+    active = 0;
     alert.hidden = true;
+    alert.replaceChildren();
     render();
-    (photos.length ? pickInPanel : dropButton).focus();
+    dropButton.focus();
   });
   input.addEventListener('change', () => {
     void add(Array.from(input.files ?? []), replacement);

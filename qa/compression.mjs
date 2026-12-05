@@ -8,7 +8,7 @@ export async function verifyCompression(page, url, evidence, audit) {
   const picker = page.locator('#tool-file-input');
   const state = page.locator('#compression-state');
   const run = page.locator('#compress-start');
-  const tabs = page.locator('#queue-tabs button');
+  const tabs = page.locator('#queue-tabs .q-tab');
   const result = page.locator('#comparison-image img');
   await picker.setInputFiles(Array.from({length: 8}, (_, i) => fixture(`exif-${i + 1}.jpg`)));
   await run.waitFor();
