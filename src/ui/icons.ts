@@ -32,7 +32,8 @@ const paths: Record<string, string> = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
   eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>',
-  zap: '<path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>'
+  zap: '<path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>',
+  compareArrows: '<path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/>'
 };
 
 export function icon(name: string, size = 18) {

@@ -92,6 +92,7 @@ export function mountCompression(
   const errorStatus = required('compression-error');
   const progress = required('compression-progress');
   const comparison = required('comparison-controls');
+  const divider = required('comparison-divider');
   const split = required<HTMLInputElement>('comparison-position');
   const preview = required('preview');
   const results = new Map<LocalPhoto, Artifact>();
@@ -107,7 +108,21 @@ export function mountCompression(
   let resultUrl: string | undefined;
   let shown: Artifact | undefined;
   let lastPhoto: LocalPhoto | undefined;
+  let activePointerId: number | undefined;
   const resizeControls = resizeMode ? mountResizeControls(panel, selected, () => { inputError = ''; render(); }) : undefined;
+
+  function endDrag(pointerId?: number) {
+    if (activePointerId === undefined) return;
+    const id = pointerId ?? activePointerId;
+    activePointerId = undefined;
+    divider.classList.remove('is-dragging');
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerCancel);
+    try {
+      if (divider.hasPointerCapture(id)) divider.releasePointerCapture(id);
+    } catch { /* Pointer capture may already be released. */ }
+  }
 
   function releaseDownloads() {
     downloadUrls.forEach(url => URL.revokeObjectURL(url));
@@ -116,6 +131,8 @@ export function mountCompression(
   window.addEventListener('pagehide', releaseDownloads);
 
   function releaseResult() {
+    endDrag();
+    divider.hidden = true;
     preview.classList.remove('has-comparison');
     required('comparison-image').replaceChildren();
     if (resultUrl) URL.revokeObjectURL(resultUrl);
@@ -262,28 +279,91 @@ export function mountCompression(
     }
 
     const visible = running ? undefined : result;
-    comparison.hidden = !visible;
+    comparison.hidden = divider.hidden = !visible;
     if (visible === shown) return;
     releaseResult();
     if (!visible) return;
     shown = visible;
+    divider.hidden = false;
     preview.classList.add('has-comparison');
     const image = new Image();
     image.className = 'u-split__img u-result';
     image.alt = 'Обработанное фото';
+    image.draggable = false;
     resultUrl = URL.createObjectURL(visible.blob);
     image.src = resultUrl;
     const label = document.createElement('span');
     label.className = 'u-tag u-tag-result';
     label.textContent = 'Результат';
     required('comparison-image').append(image, label);
+    setComparison(Number(split.value));
   }
 
-  function updateSplit() {
-    preview.style.setProperty('--comparison', split.value + '%');
+  function setComparison(value: number) {
+    const clamped = Math.round(Math.min(100, Math.max(0, Number.isFinite(value) ? value : 50)));
+    const text = String(clamped);
+    if (split.value !== text) split.value = text;
+    preview.style.setProperty('--comparison', text + '%');
+    divider.setAttribute('aria-valuenow', text);
+    divider.setAttribute('aria-valuetext', text + '%');
   }
-  split.addEventListener('input', updateSplit);
-  updateSplit();
+
+  function setComparisonFromClientX(clientX: number) {
+    const rect = preview.getBoundingClientRect();
+    if (!rect.width) return;
+    setComparison(((clientX - rect.left) / rect.width) * 100);
+  }
+
+  function onPointerMove(event: PointerEvent) {
+    if (event.pointerId !== activePointerId) return;
+    setComparisonFromClientX(event.clientX);
+  }
+
+  function onPointerUp(event: PointerEvent) {
+    if (event.pointerId !== activePointerId) return;
+    setComparisonFromClientX(event.clientX);
+    endDrag(event.pointerId);
+  }
+
+  function onPointerCancel(event: PointerEvent) {
+    if (event.pointerId !== activePointerId) return;
+    endDrag(event.pointerId);
+  }
+
+  divider.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (divider.hidden || !preview.classList.contains('has-comparison')) return;
+    event.preventDefault();
+    if (activePointerId !== undefined) endDrag();
+    activePointerId = event.pointerId;
+    divider.classList.add('is-dragging');
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    try {
+      divider.setPointerCapture(event.pointerId);
+    } catch { /* Synthetic pointer events may not support capture. */ }
+    setComparisonFromClientX(event.clientX);
+  });
+
+  divider.addEventListener('keydown', event => {
+    if (divider.hidden || !preview.classList.contains('has-comparison')) return;
+    const step = event.shiftKey ? 10 : 1;
+    const current = Number(split.value) || 0;
+    let next: number | undefined;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = current - step;
+    else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = current + step;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = 100;
+    else if (event.key === 'PageDown') next = current - 10;
+    else if (event.key === 'PageUp') next = current + 10;
+    if (next === undefined) return;
+    event.preventDefault();
+    setComparison(next);
+  });
+
+  split.addEventListener('input', () => setComparison(Number(split.value)));
+  setComparison(Number(split.value));
   updateOptions();
   quality?.addEventListener('input', updateOptions);
   width?.addEventListener('change', updateOptions);

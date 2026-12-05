@@ -55,7 +55,7 @@ function layout(tool: Tool, formats: string) {
             <div class="u-stage ${tool.panel === 'crop' ? 'u-stage--crop' : ''}" id="stage">
               <div class="u-split" id="preview" hidden>
                 <div id="preview-image"></div>
-                ${active ? '<div id="comparison-image"></div>' : ''}
+                ${active ? `<div id="comparison-image"></div><div id="comparison-divider" class="u-split__divider" role="slider" tabindex="0" aria-label="Граница сравнения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-valuetext="50%" hidden><span class="u-split__handle" aria-hidden="true">${icon('compareArrows', 16)}</span></div>` : ''}
                 <span class="u-tag">Оригинал</span>
                 <p id="preview-message" role="status"></p>
               </div>
@@ -203,6 +203,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
     const image = new Image();
     image.alt = 'Оригинал выбранного фото';
     image.className = 'u-split__img';
+    image.draggable = false;
     pending = image;
     url = reduced ? URL.createObjectURL(reduced) : previewUrl(photo);
     image.src = url;
@@ -290,6 +291,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
   });
   bindDrop(dropzone, files => void add(files));
   bindDrop(preview, files => void add(files));
+  preview.addEventListener('dragstart', event => event.preventDefault());
   render();
   return {
     add,
