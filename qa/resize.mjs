@@ -52,14 +52,20 @@ export async function verifyResize(page, url, engine, evidence, audit) {
     const out = await inspectResult(result, 'image/jpeg', expectedDims);
     assert.ok(out.size > 0);
     const rgba = await result.evaluate(async image => {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 2;
-      const ctx = canvas.getContext('2d');
-      ctx.imageSmoothingEnabled = false;
-      for (let x = 0; x < 2; x++) for (let y = 0; y < 2; y++) {
-        ctx.drawImage(image, Math.floor((x ? 0.99 : 0.01) * image.naturalWidth), Math.floor((y ? 0.99 : 0.01) * image.naturalHeight), 1, 1, x, y, 1, 1);
+      await image.decode();
+      const bitmap = await createImageBitmap(await fetch(image.src).then(r => r.blob()));
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 2;
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+        for (let x = 0; x < 2; x++) for (let y = 0; y < 2; y++) {
+          ctx.drawImage(bitmap, Math.floor((x ? 0.99 : 0.01) * bitmap.width), Math.floor((y ? 0.99 : 0.01) * bitmap.height), 1, 1, x, y, 1, 1);
+        }
+        return [...ctx.getImageData(0, 0, 2, 2).data];
+      } finally {
+        bitmap.close();
       }
-      return [...ctx.getImageData(0, 0, 2, 2).data];
     });
     corners[i].forEach((index, pos) => colors[index].forEach((c, ch) =>
       assert.ok(Math.abs(c - rgba[pos * 4 + ch]) < 32, `resize orientation ${i + 1} ${rgba}`)));

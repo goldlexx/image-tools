@@ -34,14 +34,19 @@ export async function verifyCompression(page, url, evidence, audit) {
     await tabs.nth(i).click();
     const actual = await result.evaluate(async image => {
       await image.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 2;
-      const ctx = canvas.getContext('2d');
-      ctx.imageSmoothingEnabled = false;
-      for (let x=0; x<2; x++) for (let y=0; y<2; y++) {
-        ctx.drawImage(image, Math.floor((x ? .99:.01)*image.naturalWidth), Math.floor((y ? .99:.01)*image.naturalHeight), 1,1,x,y,1,1);
+      const bitmap = await createImageBitmap(await fetch(image.src).then(response => response.blob()));
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 2;
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+        for (let x=0; x<2; x++) for (let y=0; y<2; y++) {
+          ctx.drawImage(bitmap, Math.floor((x ? .99:.01)*bitmap.width), Math.floor((y ? .99:.01)*bitmap.height), 1,1,x,y,1,1);
+        }
+        return {dims:[image.naturalWidth,image.naturalHeight], rgba:[...ctx.getImageData(0,0,2,2).data]};
+      } finally {
+        bitmap.close();
       }
-      return {dims:[image.naturalWidth,image.naturalHeight], rgba:[...ctx.getImageData(0,0,2,2).data]};
     });
     assert.deepEqual(actual.dims, i<4 ? [960,640] : [640,960]);
     corners[i].forEach((index, pos) => colors[index].forEach((c, channel) =>
@@ -80,14 +85,19 @@ export async function verifyCompression(page, url, evidence, audit) {
     await tabs.nth(i).click();
     const actual = await result.evaluate(async image => {
       await image.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(image,0,0);
-      const alpha = [.15,.50,.85].map(x => ctx.getImageData(Math.floor(x*canvas.width),10,1,1).data[3]);
       const blob = await fetch(image.src).then(response => response.blob());
-      return [blob.type,...alpha];
+      const bitmap = await createImageBitmap(blob);
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(bitmap,0,0);
+        const alpha = [.15,.50,.85].map(x => ctx.getImageData(Math.floor(x*canvas.width),10,1,1).data[3]);
+        return [blob.type,...alpha];
+      } finally {
+        bitmap.close();
+      }
     });
     assert.deepEqual(actual, i===1 ? ['image/png',255,255,255] : [i===2 ? 'image/webp' : 'image/png',0,128,255]);
   }
