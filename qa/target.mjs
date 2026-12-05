@@ -111,7 +111,11 @@ export async function verifyTargetCompression(page, url, engine, evidence, audit
   await page.waitForFunction(() => /Готово 1 из 1/.test(document.querySelector('#compression-state').textContent), null, { timeout: 30000 });
   const out24 = await inspectOutput(result, 'image/jpeg', '.jpg', 100 * 1024);
   assert.ok(out24.w < 6000 && out24.h < 4000);
-  if (engine === 'webkit') {
+  const hasOffscreen = await page.evaluate(() =>
+    typeof OffscreenCanvas === 'function'
+    && Boolean(new OffscreenCanvas(1, 1).getContext('2d'))
+    && typeof OffscreenCanvas.prototype.convertToBlob === 'function');
+  if (!hasOffscreen) {
     await page.goto(url + '/compress-target/');
     await picker.setInputFiles(fixture('12mp.jpg'));
     await start.waitFor();

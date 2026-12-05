@@ -66,7 +66,11 @@ export async function verifyRegression(page, url, engine, resultDir) {
   await load(actual(fixtures ? '24mp-exif6.jpg' : '24mp.jpg'));
   await apply('1200',1);
   await verifySize(1200, fixtures ? 1800 : 800);
-  if (engine === 'webkit') {
+  const hasOffscreen = await page.evaluate(() =>
+    typeof OffscreenCanvas === 'function'
+    && Boolean(new OffscreenCanvas(1, 1).getContext('2d'))
+    && typeof OffscreenCanvas.prototype.convertToBlob === 'function');
+  if (!hasOffscreen) {
     await page.locator('#max-width').selectOption('2560');
     await start.click();
     await error.waitFor();
