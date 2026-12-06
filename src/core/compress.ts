@@ -1,6 +1,7 @@
 import { maxFileBytes, sniff } from './files.ts';
 import { ImageError, orientedSize, pixelLimit, readHeader, sideLimit } from './headers.ts';
-import type { AdjustOptions, AdjustTransform, Artifact, CompressOptions, ConvertOptions, CropOptions, CropRect, DecodedPhoto, ImageHeader, LocalPhoto, RasterMime, ResizeOptions, RotateOptions, RotateTransform, TargetOptions, WatermarkOptions, WorkEvent } from './types.ts';
+import { stripMetadataLossless } from './metadata.ts';
+import type { AdjustOptions, AdjustTransform, Artifact, CompressOptions, ConvertOptions, CropOptions, CropRect, DecodedPhoto, ImageHeader, LocalPhoto, RasterMime, RemoveExifOptions, ResizeOptions, RotateOptions, RotateTransform, TargetOptions, WatermarkOptions, WorkEvent } from './types.ts';
 import { renderWatermarkLayer } from './watermark.ts';
 
 type Canvas = OffscreenCanvas | HTMLCanvasElement;
@@ -14,7 +15,7 @@ function encode(canvas: Canvas, type: string, quality?: number) {
       blob => blob ? resolve(blob) : reject(new ImageError('encode-failed')), type, quality));
 }
 
-async function encodeChecked(canvas: Canvas, mime: RasterMime, quality?: number) {
+export async function encodeChecked(canvas: Canvas, mime: RasterMime, quality?: number) {
   const blob = await encode(canvas, mime, quality);
   if (blob.type !== mime) throw new ImageError('browser-unsupported');
   if (sniff(new Uint8Array(await blob.slice(0, 16).arrayBuffer())) !== mime) throw new ImageError('encode-failed');
@@ -35,10 +36,11 @@ function fitBudget(pixels: number, outPixels: number, reduced: boolean) {
 
 function buildArtifact(original: File, mime: RasterMime, out: {width: number; height: number}, blob: Blob,
   quality?: number, originalPreview?: Blob, passthrough?: boolean,
-  suffix: 'compressed' | 'resized' | 'converted' | 'cropped' | 'rotated' | 'adjusted' | 'watermarked' = 'compressed'): Artifact {
+  suffix: 'compressed' | 'resized' | 'converted' | 'cropped' | 'rotated' | 'adjusted' | 'watermarked' | 'clean' = 'compressed',
+  metadata?: Artifact['metadata']): Artifact {
   const extension = mime === 'image/jpeg' ? 'jpg' : mime.slice(6);
   const stem = original.name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || 'photo';
-  return {...out, blob, name: stem.slice(0, 180) + '-' + suffix + '.' + extension, quality, passthrough, originalPreview};
+  return {...out, blob, name: stem.slice(0, 180) + '-' + suffix + '.' + extension, quality, passthrough, originalPreview, metadata};
 }
 
 function context2d(canvas: Canvas) {
@@ -173,7 +175,8 @@ export async function decodePhoto(photo: LocalPhoto, options: CompressOptions, p
 
 async function finishPassthrough(original: File, mime: RasterMime, header: ImageHeader, source: {width: number; height: number},
   progress: Progress, signal?: AbortSignal, canvas?: Canvas,
-  suffix: 'compressed' | 'resized' | 'converted' | 'cropped' | 'rotated' | 'adjusted' = 'compressed'): Promise<Artifact | DecodedPhoto> {
+  suffix: 'compressed' | 'resized' | 'converted' | 'cropped' | 'rotated' | 'adjusted' | 'clean' = 'compressed',
+  overrideBlob?: Blob, metadata?: Artifact['metadata']): Promise<Artifact | DecodedPhoto> {
   const pixels = source.width * source.height;
   signal?.throwIfAborted();
   progress('decode');
@@ -184,22 +187,22 @@ async function finishPassthrough(original: File, mime: RasterMime, header: Image
     out = {width: Math.max(1, Math.round(source.width * ratio)), height: Math.max(1, Math.round(source.height * ratio))};
     reduced = true;
   }
-  const bitmap = await openBitmap(original, mime, source, out, reduced, signal);
-  const passthroughBlob = original.slice(0, original.size, mime);
-  if (reduced && !canvas?.getContext('2d')) {
-    return {bitmap, mime, source, out, preview: true, orientation: header.orientation, passthrough: passthroughBlob, suffix};
+  const passthroughBlob = overrideBlob ?? original.slice(0, original.size, mime);
+  const bitmap = reduced || !overrideBlob ? await openBitmap(original, mime, source, out, reduced, signal) : undefined;
+  if (bitmap && reduced && !canvas?.getContext('2d')) {
+    return {bitmap, mime, source, out, preview: true, orientation: header.orientation, passthrough: passthroughBlob, suffix, metadata};
   }
   let originalPreview: Blob | undefined;
   try {
-    if (reduced && canvas?.getContext('2d')) {
+    if (bitmap && reduced && canvas?.getContext('2d')) {
       originalPreview = await createThumb(canvas, bitmap, out);
       canvas.width = canvas.height = 0;
     }
   } finally {
-    bitmap.close();
+    bitmap?.close();
   }
   progress('export');
-  return buildArtifact(original, mime, source, passthroughBlob, undefined, originalPreview, true, suffix);
+  return buildArtifact(original, mime, source, passthroughBlob, undefined, originalPreview, !metadata, suffix, metadata);
 }
 
 export async function passthroughTarget(photo: LocalPhoto, options: TargetOptions, progress: Progress,
@@ -219,7 +222,7 @@ export async function encodePassthroughPreview(decoded: DecodedPhoto, original: 
     if (!canvas.getContext('2d')) throw new ImageError('browser-unsupported');
     const originalPreview = await createThumb(canvas, bitmap, decoded.out);
     progress('export');
-    return buildArtifact(original, decoded.mime, decoded.source, decoded.passthrough!, undefined, originalPreview, true, decoded.suffix);
+    return buildArtifact(original, decoded.mime, decoded.source, decoded.passthrough!, undefined, originalPreview, !decoded.metadata, decoded.suffix, decoded.metadata);
   } finally {
     bitmap?.close();
     canvas.width = canvas.height = 0;
@@ -528,9 +531,62 @@ export async function decodeWatermarkPhoto(photo: LocalPhoto, options: Watermark
   };
 }
 
+function isValidRemoveExifOptions(options: RemoveExifOptions) {
+  return typeof options.keepColorProfile === 'boolean'
+    && Number.isInteger(options.quality) && options.quality >= 15 && options.quality <= 100;
+}
+
+export async function passthroughRemoveExif(photo: LocalPhoto, options: RemoveExifOptions, progress: Progress,
+  signal?: AbortSignal, canvas?: Canvas): Promise<Artifact | DecodedPhoto | undefined> {
+  const original = photo.original;
+  const {mime, header, source} = await inspectSource(original, progress);
+  if (!isValidRemoveExifOptions(options)) throw new ImageError('encode-failed');
+  if (header.orientation !== 1) return;
+  signal?.throwIfAborted();
+  progress('transform');
+  const stripped = await stripMetadataLossless(original, mime, options.keepColorProfile);
+  return finishPassthrough(
+    original,
+    mime,
+    header,
+    source,
+    progress,
+    signal,
+    canvas,
+    'clean',
+    stripped.blob,
+    { mode: 'binary', removedBytes: stripped.removedBytes, keptIcc: stripped.keptIcc },
+  );
+}
+
+export async function decodeRemoveExifPhoto(photo: LocalPhoto, options: RemoveExifOptions, progress: Progress,
+  mode: 'worker' | 'transfer' | 'dom', signal?: AbortSignal): Promise<DecodedPhoto> {
+  const original = photo.original;
+  const {mime, header, source} = await inspectSource(original, progress);
+  if (!isValidRemoveExifOptions(options)) throw new ImageError('encode-failed');
+  const pixels = source.width * source.height;
+  if (pixels > pixelLimit) throw new ImageError('metadata-limit');
+  if (mode === 'dom' && pixels > fallbackPixels) throw new ImageError('browser-unsupported');
+  if (mode === 'transfer' && pixels > fallbackPixels) throw new ImageError('metadata-worker-limit');
+  if (!fitBudget(pixels, pixels, false)) throw new ImageError('memory-limit');
+  signal?.throwIfAborted();
+  progress('decode');
+  const bitmap = await openBitmap(original, mime, source, source, false, signal);
+  return {
+    bitmap,
+    mime,
+    source,
+    out: {...source},
+    preview: false,
+    orientation: header.orientation,
+    suffix: 'clean',
+    metadata: { mode: 'reencoded', removedBytes: 0, keptIcc: false },
+  };
+}
+
 export async function encodePhoto(decoded: DecodedPhoto, original: File, options: {quality: number}, canvas: Canvas,
   progress: Progress, signal?: AbortSignal): Promise<Artifact> {
-  const {mime, out, preview, suffix, crop, rotate, adjust, watermark} = decoded;
+  const {mime, out, preview, suffix, crop, rotate, adjust, watermark, metadata} = decoded;
   let bitmap: ImageBitmap | undefined = decoded.bitmap;
   let logoBitmap: ImageBitmap | undefined;
   try {
@@ -541,7 +597,8 @@ export async function encodePhoto(decoded: DecodedPhoto, original: File, options
           : suffix === 'cropped' ? 'crop-worker-limit'
             : suffix === 'rotated' ? 'rotate-worker-limit'
               : suffix === 'adjusted' ? 'adjust-worker-limit'
-                : suffix === 'watermarked' ? 'watermark-worker-limit' : 'worker-resize-required';
+                : suffix === 'watermarked' ? 'watermark-worker-limit'
+                  : suffix === 'clean' ? 'metadata-worker-limit' : 'worker-resize-required';
       throw new ImageError(code);
     }
     progress('transform');
@@ -563,7 +620,7 @@ export async function encodePhoto(decoded: DecodedPhoto, original: File, options
     const blob = await encodeChecked(canvas, mime, mime === 'image/png' ? undefined : options.quality / 100);
     signal?.throwIfAborted();
     progress('export');
-    return buildArtifact(original, mime, out, blob, mime === 'image/png' ? undefined : options.quality, originalPreview, false, suffix);
+    return buildArtifact(original, mime, out, blob, mime === 'image/png' ? undefined : options.quality, originalPreview, false, suffix, metadata);
   } catch (error) {
     if (error instanceof ImageError || signal?.aborted) throw error;
     if (error instanceof RangeError || error instanceof DOMException && error.name === 'QuotaExceededError') {
@@ -795,5 +852,16 @@ export async function watermarkPhoto(photo: LocalPhoto, options: WatermarkOption
   progress: Progress, fallback = false, signal?: AbortSignal): Promise<Artifact> {
   if (!canvas.getContext('2d')) throw new ImageError('browser-unsupported');
   const decoded = await decodeWatermarkPhoto(photo, options, progress, fallback ? 'dom' : 'worker', signal);
+  return encodePhoto(decoded, photo.original, options, canvas, progress, signal);
+}
+
+export async function removeExifPhoto(photo: LocalPhoto, options: RemoveExifOptions, canvas: Canvas,
+  progress: Progress, fallback = false, signal?: AbortSignal): Promise<Artifact> {
+  const passthrough = await passthroughRemoveExif(photo, options, progress, signal, canvas);
+  if (passthrough) {
+    return 'blob' in passthrough ? passthrough : encodePassthroughPreview(passthrough, photo.original, canvas, progress, signal);
+  }
+  if (!canvas.getContext('2d')) throw new ImageError('browser-unsupported');
+  const decoded = await decodeRemoveExifPhoto(photo, options, progress, fallback ? 'dom' : 'worker', signal);
   return encodePhoto(decoded, photo.original, options, canvas, progress, signal);
 }

@@ -1,5 +1,6 @@
-import { adjustPhoto, compress, compressTarget, convertPhoto, cropPhoto, encodePassthroughPreview, encodePhoto, encodeTargetPhoto, fallbackPixels, resizePhoto, rotatePhoto, watermarkPhoto } from './compress.ts';
-import { ImageError } from './headers.ts';
+import { buildCollageArtifact } from './collage.ts';
+import { adjustPhoto, compress, compressTarget, convertPhoto, cropPhoto, encodePassthroughPreview, encodePhoto, encodeTargetPhoto, fallbackPixels, removeExifPhoto, resizePhoto, rotatePhoto, watermarkPhoto } from './compress.ts';
+import { ImageError, pixelLimit } from './headers.ts';
 import { buildPdfArtifact } from './pdf.ts';
 import type { Artifact, WorkEvent, WorkRequest, WorkerCommand } from './types.ts';
 
@@ -65,9 +66,23 @@ export async function runFile(job: WorkRequest, signal: AbortSignal, onEvent: (e
         signal,
       );
     }
+    if (job.tool === 'collage') {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      signal.throwIfAborted();
+      const canvas = document.createElement('canvas');
+      return buildCollageArtifact(
+        job.files,
+        job.options,
+        canvas,
+        (stage, completed, total) => onEvent({id: job.id, type: 'running', stage, completed, total}),
+        true,
+        signal,
+      );
+    }
     const [photo] = job.files;
     const header = photo.header;
-    if (!header || header.width * header.height > fallbackPixels) throw error;
+    const canLosslessStrip = job.tool === 'remove-exif' && header?.orientation === 1 && header.width * header.height <= pixelLimit;
+    if (!canLosslessStrip && (!header || header.width * header.height > fallbackPixels)) throw error;
     // Yield before the lightweight DOM canvas path so status and cancellation can paint.
     await new Promise(resolve => setTimeout(resolve, 0));
     signal.throwIfAborted();
@@ -88,6 +103,8 @@ export async function runFile(job: WorkRequest, signal: AbortSignal, onEvent: (e
                 ? rotatePhoto(photo, job.options, canvas, progress, true, signal)
                 : job.tool === 'adjust'
                   ? adjustPhoto(photo, job.options, canvas, progress, true, signal)
-                  : watermarkPhoto(photo, job.options, canvas, progress, true, signal);
+                  : job.tool === 'remove-exif'
+                    ? removeExifPhoto(photo, job.options, canvas, progress, true, signal)
+                    : watermarkPhoto(photo, job.options, canvas, progress, true, signal);
   }
 }

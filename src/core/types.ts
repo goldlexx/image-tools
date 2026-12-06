@@ -69,6 +69,20 @@ export interface WatermarkTransform {
 export interface WatermarkOptions extends WatermarkTransform {
   quality: number;
 }
+export interface RemoveExifOptions {
+  keepColorProfile: boolean;
+  quality: number;
+}
+export type CollageLayout = 'horizontal' | 'vertical' | 'grid';
+export type CollageFit = 'contain' | 'cover';
+export interface CollageOptions {
+  layout: CollageLayout;
+  gap: number;
+  background: string;
+  fit: CollageFit;
+  targetFormat: RasterMime;
+  quality: number;
+}
 export interface DecodedPhoto {
   bitmap: ImageBitmap;
   mime: RasterMime;
@@ -77,11 +91,12 @@ export interface DecodedPhoto {
   preview: boolean;
   orientation: number;
   passthrough?: Blob;
-  suffix?: 'compressed' | 'resized' | 'converted' | 'cropped' | 'rotated' | 'adjusted' | 'watermarked';
+  suffix?: 'compressed' | 'resized' | 'converted' | 'cropped' | 'rotated' | 'adjusted' | 'watermarked' | 'clean';
   crop?: CropRect;
   rotate?: RotateTransform;
   adjust?: AdjustTransform;
   watermark?: WatermarkTransform;
+  metadata?: { mode: 'binary' | 'reencoded'; removedBytes: number; keptIcc: boolean };
 }
 
 export interface LocalPhoto {
@@ -101,6 +116,8 @@ export type ErrorCode =
   | 'adjust-limit' | 'adjust-worker-limit'
   | 'pdf-empty' | 'pdf-invalid' | 'pdf-limit' | 'pdf-failed'
   | 'watermark-invalid' | 'watermark-logo-missing' | 'watermark-limit' | 'watermark-worker-limit'
+  | 'metadata-failed' | 'metadata-limit' | 'metadata-worker-limit'
+  | 'collage-min-files' | 'collage-max-files' | 'collage-invalid' | 'collage-limit' | 'collage-failed'
   | 'memory-limit' | 'export-failed' | 'invalid-header'
   | 'animated-image' | 'png-depth' | 'browser-unsupported' | 'width-required' | 'result-limit' | 'worker-resize-required';
 
@@ -117,6 +134,7 @@ export interface Artifact {
   quality?: number;
   passthrough?: boolean;
   originalPreview?: Blob;
+  metadata?: { mode: 'binary' | 'reencoded'; removedBytes: number; keptIcc: boolean };
 }
 
 export type WorkRequest =
@@ -128,7 +146,9 @@ export type WorkRequest =
   | { id: string; tool: 'rotate'; files: readonly LocalPhoto[]; options: RotateOptions }
   | { id: string; tool: 'adjust'; files: readonly LocalPhoto[]; options: AdjustOptions }
   | { id: string; tool: 'photo-to-pdf'; files: readonly LocalPhoto[]; options: PdfOptions }
-  | { id: string; tool: 'watermark'; files: readonly LocalPhoto[]; options: WatermarkOptions };
+  | { id: string; tool: 'watermark'; files: readonly LocalPhoto[]; options: WatermarkOptions }
+  | { id: string; tool: 'remove-exif'; files: readonly LocalPhoto[]; options: RemoveExifOptions }
+  | { id: string; tool: 'collage'; files: readonly LocalPhoto[]; options: CollageOptions };
 
 export type WorkerCommand = { type: 'run'; job: WorkRequest } | { type: 'cancel'; id: string };
 

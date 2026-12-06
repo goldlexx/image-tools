@@ -1,10 +1,12 @@
 import type { Tool } from '../tools.ts';
 import { icon } from './icons.ts';
 import { adjustFields, adjustNote } from './adjust.ts';
+import { collageFields, collageNote } from './collage.ts';
 import { compressionFields, compressionNote, targetFields, targetNote } from './compression.ts';
 import { convertFields, convertNote } from './convert.ts';
 import { cropFields, cropNote } from './crop.ts';
 import { pdfFields, pdfNote } from './pdf.ts';
+import { removeExifFields, removeExifNote } from './removeExif.ts';
 import { resizeFields, resizeNote } from './resize.ts';
 import { rotateFields, rotateNote } from './rotate.ts';
 import { watermarkFields, watermarkNote } from './watermark.ts';
@@ -21,6 +23,8 @@ function settings(tool: Tool) {
   if (tool.id === 'adjust') return adjustFields();
   if (tool.id === 'photo-to-pdf') return pdfFields();
   if (tool.id === 'watermark') return watermarkFields();
+  if (tool.id === 'remove-exif') return removeExifFields();
+  if (tool.id === 'collage') return collageFields();
   if (tool.panel === 'web' || tool.panel === 'target') {
     const target = tool.panel === 'target';
     return `
@@ -82,7 +86,7 @@ function settings(tool: Tool) {
 }
 
 export function settingsPanel(tool: Tool) {
-  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust' || tool.id === 'photo-to-pdf' || tool.id === 'watermark';
+  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust' || tool.id === 'photo-to-pdf' || tool.id === 'watermark' || tool.id === 'remove-exif' || tool.id === 'collage';
   const target = tool.id === 'compress-target';
   const resize = tool.id === 'resize';
   const convert = tool.id === 'convert';
@@ -91,6 +95,8 @@ export function settingsPanel(tool: Tool) {
   const adjust = tool.id === 'adjust';
   const pdf = tool.id === 'photo-to-pdf';
   const watermark = tool.id === 'watermark';
+  const removeExif = tool.id === 'remove-exif';
+  const collage = tool.id === 'collage';
   const startLabel = resize ? 'Изменить размер'
     : target ? 'Подобрать и сжать'
       : convert ? 'Конвертировать'
@@ -99,7 +105,9 @@ export function settingsPanel(tool: Tool) {
             : adjust ? 'Применить коррекцию'
               : pdf ? 'Создать PDF'
                 : watermark ? 'Нанести знак'
-                  : 'Сжать фото';
+                  : removeExif ? 'Очистить метаданные'
+                    : collage ? 'Создать коллаж'
+                      : 'Сжать фото';
   const note = resize ? resizeNote
     : target ? targetNote
       : convert ? convertNote
@@ -108,8 +116,10 @@ export function settingsPanel(tool: Tool) {
             : adjust ? adjustNote
               : pdf ? pdfNote
                 : watermark ? watermarkNote
-                  : active ? compressionNote : unavailable;
-  const downloadLabel = pdf ? 'Скачать PDF' : 'Скачать результат';
+                  : removeExif ? removeExifNote
+                    : collage ? collageNote
+                      : active ? compressionNote : unavailable;
+  const downloadLabel = pdf ? 'Скачать PDF' : collage ? 'Скачать коллаж' : 'Скачать результат';
   return `
     <aside class="u-controls-panel" aria-label="Настройки инструмента">
       <div class="u-controls-card">

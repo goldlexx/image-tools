@@ -691,3 +691,13 @@ html[data-theme="dark"] .u-alert--warn { background: #2b1e08; color: #fde68a; bo
 @media (max-width: 767px) {
   .u-crop-handle { width: 36px; height: 36px; }
 }
+.u-exif-list {
+  margin: 0; padding-inline-start: 1.25em; display: grid; gap: 3px;
+  font-size: 0.75rem; color: var(--ink-secondary);
+}
+.u-collage-canvas {
+  position: absolute; border-radius: 2px; box-shadow: var(--shadow-sm);
+  border: 1px solid var(--border);
+}
+.u-collage-canvas[hidden], .u-collage-result[hidden] { display: none; }
+.u-collage-result { position: absolute; inset: 0; }

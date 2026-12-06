@@ -1,4 +1,5 @@
-import { adjustPhoto, compress, compressTarget, convertPhoto, cropPhoto, decodeAdjustPhoto, decodeConvertPhoto, decodeCropPhoto, decodePhoto, decodeResizePhoto, decodeRotatePhoto, decodeTargetPhoto, decodeWatermarkPhoto, passthroughAdjust, passthroughConvert, passthroughResize, passthroughRotate, passthroughTarget, resizePhoto, rotatePhoto, watermarkPhoto } from './compress.ts';
+import { buildCollageArtifact } from './collage.ts';
+import { adjustPhoto, compress, compressTarget, convertPhoto, cropPhoto, decodeAdjustPhoto, decodeConvertPhoto, decodeCropPhoto, decodePhoto, decodeRemoveExifPhoto, decodeResizePhoto, decodeRotatePhoto, decodeTargetPhoto, decodeWatermarkPhoto, passthroughAdjust, passthroughConvert, passthroughRemoveExif, passthroughResize, passthroughRotate, passthroughTarget, removeExifPhoto, resizePhoto, rotatePhoto, watermarkPhoto } from './compress.ts';
 import { ImageError } from './headers.ts';
 import { buildPdfArtifact } from './pdf.ts';
 import type { WorkerCommand, WorkEvent } from './types.ts';
@@ -23,13 +24,25 @@ self.addEventListener('message', async (event: MessageEvent<WorkerCommand>) => {
       emit({id, type: 'complete', artifacts: [artifact], issues: []});
       return;
     }
-    if (files.length !== 1 || (tool !== 'compress' && tool !== 'compress-target' && tool !== 'resize' && tool !== 'convert' && tool !== 'crop' && tool !== 'rotate' && tool !== 'adjust' && tool !== 'watermark')) {
+    if (job.tool === 'collage') {
+      if (!hasOffscreen || !canvas) throw new ImageError('browser-unsupported');
+      const artifact = await buildCollageArtifact(
+        files,
+        job.options,
+        canvas,
+        (stage, completed, total) => emit({id, type: 'running', stage, completed, total}),
+        false,
+      );
+      emit({id, type: 'complete', artifacts: [artifact], issues: []});
+      return;
+    }
+    if (files.length !== 1 || (tool !== 'compress' && tool !== 'compress-target' && tool !== 'resize' && tool !== 'convert' && tool !== 'crop' && tool !== 'rotate' && tool !== 'adjust' && tool !== 'watermark' && tool !== 'remove-exif')) {
       throw new ImageError('browser-unsupported');
     }
     const progress = (stage: Extract<WorkEvent, {type: 'running'}>['stage']) =>
       emit({id, type: 'running', stage, completed: 0, total: 1});
     if (!hasOffscreen) {
-      if (job.tool === 'compress-target' || job.tool === 'resize' || job.tool === 'convert' || job.tool === 'rotate' || job.tool === 'adjust') {
+      if (job.tool === 'compress-target' || job.tool === 'resize' || job.tool === 'convert' || job.tool === 'rotate' || job.tool === 'adjust' || job.tool === 'remove-exif') {
         const passthrough = job.tool === 'compress-target'
           ? await passthroughTarget(photo, job.options, progress)
           : job.tool === 'resize'
@@ -38,7 +51,9 @@ self.addEventListener('message', async (event: MessageEvent<WorkerCommand>) => {
               ? await passthroughConvert(photo, job.options, progress)
               : job.tool === 'rotate'
                 ? await passthroughRotate(photo, job.options, progress)
-                : await passthroughAdjust(photo, job.options, progress);
+                : job.tool === 'adjust'
+                  ? await passthroughAdjust(photo, job.options, progress)
+                  : await passthroughRemoveExif(photo, job.options, progress);
         if (passthrough) {
           if ('blob' in passthrough) {
             emit({id, type: 'complete', artifacts: [passthrough], issues: []});
@@ -68,7 +83,9 @@ self.addEventListener('message', async (event: MessageEvent<WorkerCommand>) => {
                   ? await decodeRotatePhoto(photo, job.options, progress, 'transfer')
                   : job.tool === 'adjust'
                     ? await decodeAdjustPhoto(photo, job.options, progress, 'transfer')
-                    : await decodeWatermarkPhoto(photo, job.options, progress, 'transfer');
+                    : job.tool === 'remove-exif'
+                      ? await decodeRemoveExifPhoto(photo, job.options, progress, 'transfer')
+                      : await decodeWatermarkPhoto(photo, job.options, progress, 'transfer');
       try {
         const message: WorkEvent = {id, type: 'bitmap', decoded};
         self.postMessage(message, {transfer: [decoded.bitmap]});
@@ -92,7 +109,9 @@ self.addEventListener('message', async (event: MessageEvent<WorkerCommand>) => {
                 ? await rotatePhoto(photo, job.options, canvas!, progress)
                 : job.tool === 'adjust'
                   ? await adjustPhoto(photo, job.options, canvas!, progress)
-                  : await watermarkPhoto(photo, job.options, canvas!, progress);
+                  : job.tool === 'remove-exif'
+                    ? await removeExifPhoto(photo, job.options, canvas!, progress)
+                    : await watermarkPhoto(photo, job.options, canvas!, progress);
     emit({id, type: 'complete', artifacts: [artifact], issues: []});
   } catch (error) {
     emit({id, type: 'failed', issue: {code: error instanceof ImageError ? error.code : 'browser-unsupported', fileName: photo?.original.name}});
