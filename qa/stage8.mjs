@@ -299,12 +299,24 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   await page.locator('[data-collage-aspect="auto"]').click();
   assert.ok(await page.locator('#compress-start').isEnabled());
   await page.locator('[data-collage-tab="layout"]').click();
+  // History is not cleared by changing the photo queue. Settings remain undoable.
+  await page.locator('[data-collage-tab="borders"]').click();
+  const oldGap = await page.locator('#collage-gap').inputValue();
+  await page.locator('#collage-gap').fill('24');
+  await page.locator('#collage-gap').dispatchEvent('change');
+  await page.locator('[data-collage-tab="layout"]').click();
   // Reorder: move 'red.png' (index 0) after 'green.png' -> order becomes green, red, blue
   await page.locator('#collage-move-next').click();
   const orderAfterMove = await page.locator('#queue-tabs .q-tab').allInnerTexts();
   assert.match(orderAfterMove[0], /^1\. green\.png/);
   assert.match(orderAfterMove[1], /^2\. red\.png/);
   assert.match(orderAfterMove[2], /^3\. blue\.png/);
+  assert.ok(await page.locator('#collage-undo').isEnabled());
+  await page.locator('#collage-undo').click();
+  assert.equal(await page.locator('#collage-gap').inputValue(),oldGap);
+  await page.locator('#collage-redo').click();
+  assert.equal(await page.locator('#collage-gap').inputValue(),'24');
+  assert.match((await page.locator('#queue-tabs .q-tab').allInnerTexts())[0],/^1\. green\.png/);
 
   // Horizontal layout, cover fit, gap 20, background #112233, PNG
   await page.locator('[data-collage-layout="horizontal"]').click();

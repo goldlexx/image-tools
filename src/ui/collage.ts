@@ -144,6 +144,7 @@ export function mountCollageControls(
   onSelect: (index: number) => void,
   onChanged: () => void,
   lang: Lang = 'ru',
+  onPreviewStatusChanged?: () => void,
 ) {
   const t = getLocale(lang);
   const c = t.subtools.collage;
@@ -328,7 +329,10 @@ export function mountCollageControls(
       entry.loading = false;
     }).finally(() => {
       thumbDecoding = false;
-      if (!disposed) drawLivePreview();
+      if (!disposed) {
+        drawLivePreview();
+        if (entry.failed && thumbs.get(photo) === entry) onPreviewStatusChanged?.();
+      }
     });
   }
 
@@ -827,6 +831,8 @@ export function mountCollageControls(
   return {
     readOptions,
     hasInvalidRatio,
+    invalidRatioMessage: () => l.invalidRatio,
+    isPreviewUnavailable: (photo: LocalPhoto) => Boolean(thumbs.get(photo)?.failed),
     syncUi,
     syncPreview: drawLivePreview,
     setResultImage,
