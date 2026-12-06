@@ -25,6 +25,7 @@ import { base, route } from './ui/routes.ts';
 
 interface WorkspaceHandle {
   add(files: File[]): Promise<void>;
+  isBusy(): boolean;
   dispose(): void;
 }
 
@@ -42,6 +43,11 @@ let currentLang: Lang = detectLangFromPath(location.pathname, base);
 let currentTool: Tool | undefined;
 let current: WorkspaceHandle | undefined;
 let renderToken = 0;
+let pendingSwReload = false;
+
+function hasActiveWork() {
+  return Boolean(current?.isBusy());
+}
 
 function setMenu(open: boolean) {
   drawer.hidden = !open;
@@ -278,6 +284,9 @@ function applyRenderedView(
   if (tool && wsMod) {
     current = wsMod.mountWorkspace(workspace, tool, nextLang);
     trackGoal('tool_open', { tool: tool.id, lang: nextLang });
+  } else if (pendingSwReload && !hasActiveWork()) {
+    location.reload();
+    return;
   }
 
   if (focus) {
@@ -451,7 +460,21 @@ bindDrop(required('home-dropzone'), files => { void openQuickStart(files); });
 void render();
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register(base + 'sw.js', { scope: base }).catch(() => {
-    // The online interface remains usable when service workers are blocked.
+  const sw = navigator.serviceWorker;
+  const hadController = Boolean(sw.controller);
+  let reloadedForController = false;
+  sw.addEventListener('controllerchange', () => {
+    if (!hadController || reloadedForController) return;
+    if (hasActiveWork()) {
+      pendingSwReload = true;
+      return;
+    }
+    reloadedForController = true;
+    location.reload();
   });
+  void sw.register(base + 'sw.js', { scope: base, updateViaCache: 'none' })
+    .then(registration => registration.update().catch(() => undefined))
+    .catch(() => {
+      // The online interface remains usable when service workers are blocked.
+    });
 }

@@ -15,7 +15,7 @@ declare global {
 }
 
 function readCounterId(): number | undefined {
-  const raw = import.meta.env.VITE_YM_ID;
+  const raw = import.meta.env?.VITE_YM_ID;
   if (!raw) return undefined;
   const parsed = Number(raw);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;

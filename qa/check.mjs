@@ -16,6 +16,7 @@ import { verifyResize } from './resize.mjs';
 import { verifyStage8 } from './stage8.mjs';
 import { verifyTargetCompression } from './target.mjs';
 import { verifyToolsExtra } from './tools-extra.mjs';
+import { verifySwUpgrade } from './sw-upgrade.mjs';
 import { base } from '../scripts/base.mjs';
 import { inspectFiles, standardImages, heifImages, maxFileBytes } from '../src/core/files.ts';
 
@@ -318,6 +319,9 @@ try {
   assert.deepEqual(cachePaths.map(path => path.slice(base.length - 1)).filter(path => !/^\/(assets|fonts)\//.test(path)).sort(), expectedOfflinePages);
   report.flows.push('Service worker controls production build, 6 offline direct navigations (RU+EN), 26-route cache allowlist and offline HEIC→JPG');
   await offline.close();
+
+  await verifySwUpgrade(dist, base, chrome);
+  report.flows.push('Service worker upgrade 1.x -> 2.0 -> 2.1: skipWaiting/claim evicts legacy cache, network-first HTML serves fresh release on first visit, busy photo session uninterrupted, offline preserved');
 
   const fallback = await chrome.newContext({serviceWorkers:'block'});
   await fallback.addInitScript(() => {

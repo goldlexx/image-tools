@@ -3,10 +3,13 @@ import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { DEFAULT_SITE_ORIGIN, SUPPORT_DONATE_URL, getLocale, localizedToolPath } from '../src/i18n.ts';
 import { categories, tools } from '../src/tools.ts';
 import { icon } from '../src/ui/icons.ts';
+import { renderCropSsr } from '../src/ui/workspace.ts';
 import { base } from './base.mjs';
 
 const dist = new URL('../dist/', import.meta.url);
 const origin = (process.env.SITE_ORIGIN || DEFAULT_SITE_ORIGIN).replace(/\/$/, '');
+const googleVerification = (process.env.GOOGLE_SITE_VERIFICATION || '').trim();
+const yandexVerification = (process.env.YANDEX_VERIFICATION || '').trim();
 const rawHtml = await readFile(new URL('index.html', dist), 'utf8');
 
 function escapeHtml(text) {
@@ -90,6 +93,7 @@ function renderHomeSections(html, lang) {
 }
 
 function renderToolSsr(tool, lang) {
+  if (tool.panel === 'crop') return renderCropSsr(tool, lang, base);
   const t = getLocale(lang);
   const loc = t.tools[tool.id];
   const homeHref = base.slice(0, -1) + localizedToolPath('home', lang);
@@ -310,11 +314,16 @@ function buildSeoHead(lang, tool, isNotFound = false) {
     mainEntity: faqEntries,
   });
 
+  const verificationMeta = [
+    googleVerification ? `<meta name="google-site-verification" content="${escapeHtml(googleVerification)}">` : '',
+    yandexVerification ? `<meta name="yandex-verification" content="${escapeHtml(yandexVerification)}">` : '',
+  ].filter(Boolean);
   const jsonLd = JSON.stringify(schemas).replaceAll('<', '\\u003c');
   return [
     `<title>${escapeHtml(title)}</title>`,
     `<meta name="description" content="${escapeHtml(desc)}">`,
     `<meta name="robots" content="index,follow">`,
+    ...verificationMeta,
     `<link rel="canonical" href="${canonicalUrl}">`,
     `<link rel="alternate" hreflang="ru" href="${ruUrl}">`,
     `<link rel="alternate" hreflang="en" href="${enUrl}">`,
