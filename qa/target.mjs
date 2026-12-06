@@ -145,7 +145,8 @@ export async function verifyTargetCompression(page, url, engine, evidence, audit
   assert.equal(await page.locator('#target-resize-retry').isHidden(), false);
   assert.equal(await downloadBtn.isHidden(), true);
   assert.equal(await result.count(), 0);
-  assert.match(await tabs.nth(1).innerText(), /Не удалось открыть изображение/);
+  assert.match(await tabs.nth(1).locator('[data-file-state]').getAttribute('title'), /Не удалось открыть изображение/);
+   assert.equal(await tabs.nth(1).locator('[data-file-state]').innerText(), 'Ошибка');
 
   await page.goto(url + '/compress-target/');
   await picker.setInputFiles(fixture('exif-1.jpg'));

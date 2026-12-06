@@ -340,7 +340,7 @@ try {
   await fallbackPage.locator('#tool-file-input').setInputFiles(['alpha.png','12mp.jpg'].map(file => resolve('qa/fixtures', file)));
   await fallbackPage.locator('#compress-start').click();
   await fallbackPage.waitForFunction(() => /Готово 1 из 2/.test(document.querySelector('#compression-state').textContent));
-  assert.match(await fallbackPage.locator('#queue-tabs .q-tab').nth(1).innerText(), /безопасный путь/);
+  assert.match(await fallbackPage.locator('#queue-tabs .q-tab').nth(1).locator('[data-file-state]').getAttribute('title'), /безопасный путь/);
   await fallbackPage.locator('#compress-download').waitFor();
   await fallbackPage.goto(url + '/collage/');
   await fallbackPage.locator('#tool-file-input').setInputFiles(['alpha.png', 'alpha.webp'].map(file => resolve('qa/fixtures', file)));

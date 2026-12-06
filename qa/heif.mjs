@@ -155,7 +155,8 @@ export async function verifyHeif(page, url, engine, resultDir, axeCheck) {
   await page.waitForFunction(() => document.querySelectorAll('#queue-tabs .q-tab').length === 3);
   await page.locator('#compress-start').click();
   await page.waitForFunction(() => /Готово 2 из 3/.test(document.querySelector('#compression-state').textContent));
-  assert.match(await page.locator('#queue-tabs .q-tab').nth(2).innerText(), /Не удалось открыть изображение/);
+  assert.equal(await page.locator('#queue-tabs .q-tab').nth(2).locator('[data-file-state]').innerText(), 'Ошибка');
+  assert.match(await page.locator('#queue-tabs .q-tab').nth(2).locator('[data-file-state]').getAttribute('title'), /Не удалось открыть изображение/);
 
   // Switch to sample.heif tab and download JPG
   await page.locator('#queue-tabs .q-tab').nth(1).click();

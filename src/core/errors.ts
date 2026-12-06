@@ -1,5 +1,6 @@
 import type { Lang } from '../i18n.ts';
 import type { ErrorCode, FileIssue } from './types.ts';
+import { sourceLimit, sideLimit } from './headers.ts';
 
 const messagesRu: Record<ErrorCode, string> = {
   'empty-file': 'Файл пуст.',
@@ -115,5 +116,13 @@ const messagesEn: Record<ErrorCode, string> = {
 
 export function describeIssue(issue: FileIssue, lang: Lang = 'ru') {
   const map = lang === 'en' ? messagesEn : messagesRu;
-  return issue.fileName ? issue.fileName + ' — ' + map[issue.code] : map[issue.code];
+  let message = map[issue.code];
+  if (issue.code === 'image-too-large' && issue.dimensions) {
+    const { width, height } = issue.dimensions;
+    const mp = sourceLimit / 1_000_000;
+    message += lang === 'en'
+      ? ` File: ${width} × ${height} px. Input limit: ${mp} MP and ${sideLimit} px per side. Reduce the image dimensions before uploading.`
+      : ` Файл: ${width} × ${height} px. Лимит загрузки: ${mp} Мп и ${sideLimit} px по стороне. Уменьшите разрешение перед загрузкой.`;
+  }
+  return issue.fileName ? issue.fileName + ' — ' + message : message;
 }

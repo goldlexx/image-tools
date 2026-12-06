@@ -101,7 +101,7 @@ export async function verifyCompression(page, url, evidence, audit) {
     });
     assert.deepEqual(actual, i===1 ? ['image/png',255,255,255] : [i===2 ? 'image/webp' : 'image/png',0,128,255]);
   }
-  assert.match(await tabs.nth(3).innerText(), /Не удалось открыть изображение/);
+  assert.match(await tabs.nth(3).locator('[data-file-state]').getAttribute('title'), /Не удалось открыть изображение/);
 
   if (evidence) {
     await page.goto(url + '/compress/');
@@ -111,7 +111,7 @@ export async function verifyCompression(page, url, evidence, audit) {
     assert.match(await page.getByRole('alert').innerText(), /oversize-header.png/);
     assert.match(await page.getByRole('alert').innerText(), /анимированный WebP/);
     await page.waitForFunction(() => /Готово 1 из 2/.test(document.querySelector('#compression-state').textContent));
-    assert.match(await tabs.nth(1).innerText(), /Явно выберите меньшую ширину/);
+    assert.match(await tabs.nth(1).locator('[data-file-state]').getAttribute('title'), /Явно выберите меньшую ширину/);
     await page.locator('#max-width').selectOption('1200');
     await run.click();
     await page.waitForFunction(() => /Готово 2 из 2/.test(document.querySelector('#compression-state').textContent));

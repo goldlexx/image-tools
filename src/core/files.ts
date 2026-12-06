@@ -53,7 +53,7 @@ export async function inspectFiles(files: readonly File[], allowed: readonly Ima
       }
       else issues.push({ code: 'unsupported-format', fileName });
     } catch (error) {
-      issues.push({ code: error instanceof ImageError ? error.code : 'file-read', fileName });
+      issues.push({ code: error instanceof ImageError ? error.code : 'file-read', fileName, ...(error instanceof ImageError && error.dimensions ? { dimensions: error.dimensions } : {}) });
     }
   }
   return { photos, issues };

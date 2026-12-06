@@ -130,6 +130,7 @@ export type ErrorCode =
 export interface FileIssue {
   code: ErrorCode;
   fileName?: string;
+  dimensions?: { width: number; height: number };
 }
 
 export interface Artifact {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { crc32, deflateSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
 import { readHeader, orientedSize, pixelLimit } from '../src/core/headers.ts';
+import { describeIssue } from '../src/core/errors.ts';
 
 const header = (w,h) => {
   const blob = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000000000000000000049444154000000000000000049454e4400000000','hex');
@@ -47,9 +48,11 @@ const meta = Buffer.alloc(60004);
 meta.writeUInt16BE(0xffe2);
 meta.writeUInt16BE(meta.length-2,2);
 assert.equal((await readHeader(new Blob([jpeg.subarray(0,2), ...Array(11).fill(meta), jpeg.subarray(2)]),'image/jpeg')).orientation,6);
-await assert.rejects(() => readHeader(header(8000,6000),'image/png'), {code:'image-too-large'});
-await assert.rejects(() => readHeader(header(100000,1),'image/png'), {code:'image-too-large'});
+await assert.rejects(() => readHeader(header(8000,6000),'image/png'), {code:'image-too-large', dimensions:{width:8000,height:6000}});
+await assert.rejects(() => readHeader(header(100000,1),'image/png'), {code:'image-too-large', dimensions:{width:100000,height:1}});
 await assert.rejects(() => readHeader(header(0,1),'image/png'), {code:'invalid-header'});
+assert.match(describeIssue({code:'image-too-large',dimensions:{width:8000,height:6000}}, 'ru'), /8000 × 6000 px.*24 Мп.*8192 px/);
+assert.match(describeIssue({code:'image-too-large',dimensions:{width:8000,height:6000}}, 'en'), /8000 × 6000 px.*24 MP.*8192 px/);
 const heicSample = await readFile(new URL('fixtures/sample.heic', import.meta.url));
 const heifSample = await readFile(new URL('fixtures/sample.heif', import.meta.url));
 const heicExif6 = await readFile(new URL('fixtures/exif-6.heic', import.meta.url));
