@@ -1,71 +1,78 @@
 import { COLLAGE_MAX_FILES, COLLAGE_MIN_FILES, computeCollageLayout, drawCollageCell } from '../core/collage.ts';
 import { orientedSize, pixelLimit } from '../core/headers.ts';
 import type { CollageFit, CollageLayout, CollageOptions, LocalPhoto, RasterMime } from '../core/types.ts';
+import { getLocale, type Lang } from '../i18n.ts';
 import { required } from './dom.ts';
 
-export const collageNote = 'Коллаж собирается локально в порядке очереди (от 2 до 9 фото) без искажения пропорций.';
+export const collageNote = getLocale('ru').tools.collage.note;
 
 const bgPresets = ['#ffffff', '#f1f5f9', '#e2e8f0', '#0f172a', '#000000'] as const;
 
-export function collageFields() {
+export function collageFields(lang: Lang = 'ru') {
+  const t = getLocale(lang);
+  const c = t.subtools.collage;
   return `
     <div class="u-field">
-      <span class="u-label">Макет</span>
-      <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="Макет коллажа">
-        <button type="button" class="u-fmt-btn" data-collage-layout="horizontal" aria-pressed="false">Ряд</button>
-        <button type="button" class="u-fmt-btn" data-collage-layout="vertical" aria-pressed="false">Столбец</button>
-        <button type="button" class="u-fmt-btn is-active" data-collage-layout="grid" aria-pressed="true">Сетка</button>
+      <span class="u-label">${c.layoutLabel}</span>
+      <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="${c.layoutAria}">
+        <button type="button" class="u-fmt-btn" data-collage-layout="horizontal" aria-pressed="false">${c.horizontal}</button>
+        <button type="button" class="u-fmt-btn" data-collage-layout="vertical" aria-pressed="false">${c.vertical}</button>
+        <button type="button" class="u-fmt-btn is-active" data-collage-layout="grid" aria-pressed="true">${c.grid}</button>
       </div>
     </div>
     <div class="u-field">
-      <span class="u-label">Размещение фото</span>
-      <div class="u-fmt-grid u-fmt-grid--2" role="group" aria-label="Режим размещения в ячейке">
-        <button type="button" class="u-fmt-btn is-active" data-collage-fit="contain" aria-pressed="true">Без обрезки</button>
-        <button type="button" class="u-fmt-btn" data-collage-fit="cover" aria-pressed="false">Заполнить</button>
+      <span class="u-label">${c.fitLabel}</span>
+      <div class="u-fmt-grid u-fmt-grid--2" role="group" aria-label="${c.fitAria}">
+        <button type="button" class="u-fmt-btn is-active" data-collage-fit="contain" aria-pressed="true">${c.contain}</button>
+        <button type="button" class="u-fmt-btn" data-collage-fit="cover" aria-pressed="false">${c.cover}</button>
       </div>
     </div>
     <div class="u-field">
-      <label class="u-row-between u-label" for="collage-gap">Расстояние между фото <output class="u-badge t-num" id="collage-gap-value" for="collage-gap">12 px</output></label>
+      <label class="u-row-between u-label" for="collage-gap">${c.gapLabel} <output class="u-badge t-num" id="collage-gap-value" for="collage-gap">12 ${t.units.px}</output></label>
       <input id="collage-gap" type="range" min="0" max="40" step="1" value="12" class="range-input">
     </div>
     <div class="u-field">
-      <span class="u-label">Цвет фона</span>
+      <span class="u-label">${c.bgLabel}</span>
       <div class="u-wm-colors">
-        ${bgPresets.map(hex =>
-          `<button type="button" class="u-wm-swatch ${hex === '#ffffff' ? 'is-active' : ''}" data-collage-bg="${hex}" aria-label="Цвет фона ${hex}" style="background:${hex}"></button>`).join('')}
+        ${bgPresets.map(hex => {
+          const name = c.colorNames[hex] ?? hex;
+          const active = hex === '#ffffff';
+          return `<button type="button" class="u-wm-swatch ${active ? 'is-active' : ''}" data-collage-bg="${hex}" aria-label="${name}" aria-pressed="${active}" title="${name}" style="background:${hex}"></button>`;
+        }).join('')}
         <label class="u-wm-color-picker">
-          <span class="sr-only">Выбрать произвольный цвет фона</span>
+          <span class="sr-only">${c.customBgLabel}</span>
           <input id="collage-bg" type="color" value="#ffffff">
         </label>
       </div>
     </div>
     <div class="u-field">
-      <span class="u-label">Формат результата</span>
-      <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="Формат результата">
+      <span class="u-label">${c.formatLabel}</span>
+      <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="${c.formatAria}">
         <button type="button" class="u-fmt-btn is-active" data-collage-format="image/jpeg" aria-pressed="true">JPG</button>
         <button type="button" class="u-fmt-btn" data-collage-format="image/png" aria-pressed="false">PNG</button>
         <button type="button" class="u-fmt-btn" data-collage-format="image/webp" aria-pressed="false">WebP</button>
       </div>
     </div>
     <div class="u-field" id="collage-quality-wrap">
-      <label class="u-row-between u-label" for="collage-quality">Качество JPG и WebP <output class="u-badge t-num" id="collage-quality-value" for="collage-quality">90%</output></label>
+      <label class="u-row-between u-label" for="collage-quality">${c.qualityLabel} <output class="u-badge t-num" id="collage-quality-value" for="collage-quality">90%</output></label>
       <input id="collage-quality" type="range" min="15" max="100" value="90" class="range-input">
     </div>
     <div class="u-field u-resize-preview-row">
-      <span class="u-label">Ожидаемый размер</span>
+      <span class="u-label">${c.expectedSize}</span>
       <span class="t-num" id="collage-size-preview">—</span>
     </div>`;
 }
 
-export function collageBarMarkup() {
+export function collageBarMarkup(lang: Lang = 'ru') {
+  const c = getLocale(lang).subtools.collage;
   return `
     <div class="u-crop-bar" id="collage-bar" hidden>
       <div class="u-crop-bar__left">
-        <span class="t-num u-pdf-counter" id="collage-photo-status">Фото 1 из 1</span>
+        <span class="t-num u-pdf-counter" id="collage-photo-status">${c.photoCounter(1, 1)}</span>
       </div>
       <div class="u-crop-bar__left">
-        <button type="button" class="btn btn--ghost btn--sm" id="collage-move-prev">← Раньше</button>
-        <button type="button" class="btn btn--ghost btn--sm" id="collage-move-next">Позже →</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="collage-move-prev">${c.movePrev}</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="collage-move-next">${c.moveNext}</button>
       </div>
     </div>`;
 }
@@ -83,7 +90,10 @@ export function mountCollageControls(
   getIndex: () => number,
   onMove: (delta: -1 | 1) => void,
   onChanged: () => void,
+  lang: Lang = 'ru',
 ) {
+  const t = getLocale(lang);
+  const c = t.subtools.collage;
   const gapInput = required<HTMLInputElement>('collage-gap');
   const gapOut = required('collage-gap-value');
   const bgInput = required<HTMLInputElement>('collage-bg');
@@ -100,7 +110,7 @@ export function mountCollageControls(
   liveCanvas.id = 'collage-preview-canvas';
   liveCanvas.className = 'u-collage-canvas';
   liveCanvas.setAttribute('role', 'img');
-  liveCanvas.setAttribute('aria-label', 'Предпросмотр коллажа');
+  liveCanvas.setAttribute('aria-label', c.previewAria);
   liveCanvas.hidden = true;
 
   const resultWrap = document.createElement('div');
@@ -169,12 +179,12 @@ export function mountCollageControls(
   function describeOutput() {
     const photos = getPhotos();
     const fmt = targetFormat === 'image/jpeg' ? 'JPG' : targetFormat === 'image/png' ? 'PNG' : 'WebP';
-    const qual = targetFormat === 'image/png' ? 'без потерь' : `${qualityInput.value}%`;
+    const qual = targetFormat === 'image/png' ? t.comp.lossless : `${qualityInput.value}%`;
     const sources = photos.map(p => p.header ? orientedSize(p.header) : undefined).filter((s): s is { width: number; height: number } => Boolean(s));
     if (sources.length >= COLLAGE_MIN_FILES && sources.length <= COLLAGE_MAX_FILES) {
       try {
         const plan = computeCollageLayout(sources, { layout, gap: Number(gapInput.value) }, pixelLimit);
-        return `${plan.canvasWidth} × ${plan.canvasHeight} px · ${fmt} (${qual})`;
+        return `${plan.canvasWidth} × ${plan.canvasHeight} ${t.units.px} · ${fmt} (${qual})`;
       } catch { /* Fallback to format description. */ }
     }
     return `${fmt} (${qual})`;
@@ -269,9 +279,11 @@ export function mountCollageControls(
       button.setAttribute('aria-pressed', String(active));
     });
     panel.querySelectorAll<HTMLButtonElement>('[data-collage-bg]').forEach(button => {
-      button.classList.toggle('is-active', button.dataset.collageBg?.toLowerCase() === bgInput.value.toLowerCase());
+      const active = button.dataset.collageBg?.toLowerCase() === bgInput.value.toLowerCase();
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
     });
-    gapOut.textContent = gapInput.value + ' px';
+    gapOut.textContent = `${gapInput.value} ${t.units.px}`;
     qualityWrap.hidden = targetFormat === 'image/png';
     qualityOut.textContent = qualityInput.value + '%';
 
@@ -279,7 +291,7 @@ export function mountCollageControls(
     const count = photos.length;
     const index = getIndex();
     collageBar.hidden = count === 0;
-    photoStatus.textContent = count ? `Фото ${index + 1} из ${count}` : '';
+    photoStatus.textContent = count ? c.photoCounter(index + 1, count) : '';
     movePrev.disabled = locked || index <= 0;
     moveNext.disabled = locked || index >= count - 1;
 
@@ -287,12 +299,12 @@ export function mountCollageControls(
     if (sources.length >= COLLAGE_MIN_FILES && sources.length <= COLLAGE_MAX_FILES) {
       try {
         const plan = computeCollageLayout(sources, { layout, gap: Number(gapInput.value) }, pixelLimit);
-        sizePreview.textContent = `${plan.canvasWidth} × ${plan.canvasHeight} px`;
+        sizePreview.textContent = `${plan.canvasWidth} × ${plan.canvasHeight} ${t.units.px}`;
       } catch {
-        sizePreview.textContent = 'Превышен лимит';
+        sizePreview.textContent = c.limitExceeded;
       }
     } else {
-      sizePreview.textContent = count === 1 ? 'Добавьте ещё фото' : '—';
+      sizePreview.textContent = count === 1 ? c.addMoreHint : '—';
     }
     drawLivePreview();
   }

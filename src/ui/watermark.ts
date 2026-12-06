@@ -2,45 +2,41 @@ import { inspectFiles, standardImages } from '../core/files.ts';
 import { orientedSize } from '../core/headers.ts';
 import type { LocalPhoto, WatermarkOptions, WatermarkPosition } from '../core/types.ts';
 import { renderWatermarkLayer } from '../core/watermark.ts';
+import { getLocale, type Lang } from '../i18n.ts';
 import { required } from './dom.ts';
 
-export const watermarkNote = 'Водяной знак наносится локально с сохранением прозрачности PNG и WebP. Предпросмотр соответствует итоговому файлу.';
+export const watermarkNote = getLocale('ru').tools.watermark.note;
 
-const positions: readonly [WatermarkPosition, string][] = [
-  ['tl', 'Сверху слева'],
-  ['t', 'Сверху по центру'],
-  ['tr', 'Сверху справа'],
-  ['l', 'Слева по центру'],
-  ['c', 'По центру'],
-  ['r', 'Справа по центру'],
-  ['bl', 'Снизу слева'],
-  ['b', 'Снизу по центру'],
-  ['br', 'Снизу справа'],
-];
+const positionOrder: readonly WatermarkPosition[] = ['tl', 't', 'tr', 'l', 'c', 'r', 'bl', 'b', 'br'];
 
 const colorPresets = ['#ffffff', '#0f172a', '#0369a1', '#b91c1c'] as const;
 
-export function watermarkFields() {
+export function watermarkFields(lang: Lang = 'ru') {
+  const t = getLocale(lang);
+  const w = t.subtools.watermark;
   return `
     <div class="u-field">
-      <span class="u-label">Тип знака</span>
-      <div class="u-fmt-grid u-fmt-grid--2" role="group" aria-label="Тип водяного знака">
-        <button type="button" class="u-fmt-btn is-active" data-wm-kind="text" aria-pressed="true">Текст</button>
-        <button type="button" class="u-fmt-btn" data-wm-kind="logo" aria-pressed="false">Логотип</button>
+      <span class="u-label">${w.kindLabel}</span>
+      <div class="u-fmt-grid u-fmt-grid--2" role="group" aria-label="${w.kindAria}">
+        <button type="button" class="u-fmt-btn is-active" data-wm-kind="text" aria-pressed="true">${w.text}</button>
+        <button type="button" class="u-fmt-btn" data-wm-kind="logo" aria-pressed="false">${w.logo}</button>
       </div>
     </div>
     <div id="wm-text-panel" class="u-resize-sub">
       <label class="u-field">
-        <span class="u-label">Текст водяного знака</span>
-        <input id="wm-text" type="text" class="input" value="© IMAGE TOOLS" maxlength="80" placeholder="Введите текст">
+        <span class="u-label">${w.textLabel}</span>
+        <input id="wm-text" type="text" class="input" value="© IMAGE TOOLS" maxlength="80" placeholder="${w.textPlaceholder}">
       </label>
       <div class="u-field">
-        <span class="u-label">Цвет текста</span>
+        <span class="u-label">${w.colorLabel}</span>
         <div class="u-wm-colors">
-          ${colorPresets.map(hex =>
-            `<button type="button" class="u-wm-swatch ${hex === '#ffffff' ? 'is-active' : ''}" data-wm-color="${hex}" aria-label="Цвет ${hex}" style="background:${hex}"></button>`).join('')}
+          ${colorPresets.map(hex => {
+            const name = w.colorNames[hex] ?? hex;
+            const active = hex === '#ffffff';
+            return `<button type="button" class="u-wm-swatch ${active ? 'is-active' : ''}" data-wm-color="${hex}" aria-label="${name}" aria-pressed="${active}" title="${name}" style="background:${hex}"></button>`;
+          }).join('')}
           <label class="u-wm-color-picker">
-            <span class="sr-only">Выбрать произвольный цвет</span>
+            <span class="sr-only">${w.customColorLabel}</span>
             <input id="wm-color" type="color" value="#ffffff">
           </label>
         </div>
@@ -48,42 +44,44 @@ export function watermarkFields() {
     </div>
     <div id="wm-logo-panel" class="u-resize-sub" hidden>
       <div class="u-field">
-        <span class="u-label">Файл логотипа</span>
+        <span class="u-label">${w.logoFileLabel}</span>
         <div class="u-crop-bar__left">
-          <button type="button" class="btn btn--secondary btn--sm" id="wm-pick-logo">Выбрать логотип</button>
-          <span class="u-note" id="wm-logo-name">JPG, PNG или WebP</span>
+          <button type="button" class="btn btn--secondary btn--sm" id="wm-pick-logo">${w.pickLogo}</button>
+          <span class="u-note" id="wm-logo-name">${w.logoTypesHint}</span>
         </div>
         <input id="wm-logo-input" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
       </div>
     </div>
     <div class="u-field">
-      <label class="u-row-between u-label" for="wm-size">Размер <output class="u-badge t-num" id="wm-size-value" for="wm-size">35%</output></label>
+      <label class="u-row-between u-label" for="wm-size">${w.sizeLabel} <output class="u-badge t-num" id="wm-size-value" for="wm-size">35%</output></label>
       <input id="wm-size" type="range" min="5" max="100" step="1" value="35" class="range-input">
     </div>
     <div class="u-field">
-      <label class="u-row-between u-label" for="wm-opacity">Прозрачность <output class="u-badge t-num" id="wm-opacity-value" for="wm-opacity">50%</output></label>
+      <label class="u-row-between u-label" for="wm-opacity">${w.opacityLabel} <output class="u-badge t-num" id="wm-opacity-value" for="wm-opacity">50%</output></label>
       <input id="wm-opacity" type="range" min="5" max="100" step="1" value="50" class="range-input">
     </div>
     <div class="u-field">
-      <label class="u-row-between u-label" for="wm-angle">Поворот <output class="u-badge t-num" id="wm-angle-value" for="wm-angle">0°</output></label>
+      <label class="u-row-between u-label" for="wm-angle">${w.angleLabel} <output class="u-badge t-num" id="wm-angle-value" for="wm-angle">0°</output></label>
       <input id="wm-angle" type="range" min="-180" max="180" step="5" value="0" class="range-input">
     </div>
     <label class="u-field u-setting-check">
-      <span class="u-label">Повторять сеткой по фото</span>
+      <span class="u-label">${w.tiledLabel}</span>
       <input type="checkbox" id="wm-tiled">
     </label>
     <div class="u-field" id="wm-position-wrap">
-      <span class="u-label">Положение</span>
-      <div class="u-wm-pos-grid" role="group" aria-label="Положение водяного знака">
-        ${positions.map(([pos, label]) =>
-          `<button type="button" class="u-wm-pos-btn ${pos === 'br' ? 'is-active' : ''}" data-wm-pos="${pos}" aria-label="${label}" aria-pressed="${pos === 'br'}" title="${label}"></button>`).join('')}
+      <span class="u-label">${w.positionLabel}</span>
+      <div class="u-wm-pos-grid" role="group" aria-label="${w.positionAria}">
+        ${positionOrder.map(pos => {
+          const label = w.positions[pos];
+          return `<button type="button" class="u-wm-pos-btn ${pos === 'br' ? 'is-active' : ''}" data-wm-pos="${pos}" aria-label="${label}" aria-pressed="${pos === 'br'}" title="${label}"></button>`;
+        }).join('')}
       </div>
     </div>
-    <div class="u-field"><span class="u-label">Формат результата</span><span id="same-format">Как у оригинала</span></div>
+    <div class="u-field"><span class="u-label">${t.comp.outputFormat}</span><span id="same-format">${t.comp.sameAsOriginal}</span></div>
     <details class="u-details" id="wm-advanced">
-      <summary class="u-label">Дополнительные параметры</summary>
+      <summary class="u-label">${w.advanced}</summary>
       <div class="u-field">
-        <label class="u-row-between u-label" for="wm-quality">Качество JPEG и WebP <output class="u-badge t-num" id="wm-quality-value" for="wm-quality">90%</output></label>
+        <label class="u-row-between u-label" for="wm-quality">${w.qualityLabel} <output class="u-badge t-num" id="wm-quality-value" for="wm-quality">90%</output></label>
         <input id="wm-quality" type="range" min="15" max="100" value="90" class="range-input">
       </div>
     </details>`;
@@ -94,7 +92,9 @@ export function mountWatermarkControls(
   preview: HTMLElement,
   selected: () => LocalPhoto | undefined,
   onChanged: () => void,
+  lang: Lang = 'ru',
 ) {
+  const w = getLocale(lang).subtools.watermark;
   const textPanel = required('wm-text-panel');
   const logoPanel = required('wm-logo-panel');
   const textInput = required<HTMLInputElement>('wm-text');
@@ -139,10 +139,10 @@ export function mountWatermarkControls(
 
   function readOptions(): WatermarkOptions | { error: string } {
     if (kind === 'text' && !textInput.value.trim()) {
-      return { error: 'Введите текст водяного знака.' };
+      return { error: w.errText };
     }
     if (kind === 'logo' && !logoBlob) {
-      return { error: 'Выберите изображение логотипа.' };
+      return { error: w.errLogo };
     }
     return {
       kind,
@@ -209,7 +209,9 @@ export function mountWatermarkControls(
     logoPanel.hidden = kind !== 'logo';
     posWrap.hidden = tiledCheck.checked;
     panel.querySelectorAll<HTMLButtonElement>('[data-wm-color]').forEach(button => {
-      button.classList.toggle('is-active', button.dataset.wmColor?.toLowerCase() === colorInput.value.toLowerCase());
+      const active = button.dataset.wmColor?.toLowerCase() === colorInput.value.toLowerCase();
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
     });
     panel.querySelectorAll<HTMLButtonElement>('[data-wm-pos]').forEach(button => {
       const active = button.dataset.wmPos === position;
@@ -264,7 +266,7 @@ export function mountWatermarkControls(
     if (!file) return;
     const { photos, issues } = await inspectFiles([file], standardImages.slice(0, 3), 1);
     if (!photos.length || issues.length) {
-      logoName.textContent = 'Поддерживаются JPG, PNG или WebP до 50 МБ.';
+      logoName.textContent = w.logoUnsupported;
       return;
     }
     const accepted = photos[0];
@@ -280,7 +282,7 @@ export function mountWatermarkControls(
       logoName.textContent = `${accepted.original.name}` + (logoSize ? ` (${logoSize.width} × ${logoSize.height})` : '');
     } catch {
       releaseLogo();
-      logoName.textContent = 'Не удалось открыть изображение логотипа.';
+      logoName.textContent = w.logoOpenFailed;
     }
     syncUi();
     onChanged();
@@ -312,7 +314,7 @@ export function mountWatermarkControls(
       position = 'br';
       qualityInput.value = '90';
       releaseLogo();
-      logoName.textContent = 'JPG, PNG или WebP';
+      logoName.textContent = w.logoTypesHint;
       syncUi();
     },
     dispose() {

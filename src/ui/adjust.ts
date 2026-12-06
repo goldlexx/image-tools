@@ -1,30 +1,33 @@
 import { adjustFactors } from '../core/compress.ts';
 import type { AdjustOptions, LocalPhoto } from '../core/types.ts';
+import { getLocale, type Lang } from '../i18n.ts';
 import { required } from './dom.ts';
 
-export const adjustNote = 'Сохраняет исходный формат и прозрачность PNG/WebP. При нулевых значениях возвращается исходный файл без перекодирования.';
+export const adjustNote = getLocale('ru').tools.adjust.note;
 
 const formatSigned = (value: number) => (value > 0 ? '+' + value : value < 0 ? '−' + Math.abs(value) : '0');
 
-export function adjustFields() {
+export function adjustFields(lang: Lang = 'ru') {
+  const t = getLocale(lang);
+  const a = t.subtools.adjust;
   return `
     <div class="u-field">
-      <label class="u-row-between u-label" for="adjust-brightness">Яркость <output class="u-badge t-num" id="adjust-brightness-value" for="adjust-brightness">0</output></label>
+      <label class="u-row-between u-label" for="adjust-brightness">${a.brightness} <output class="u-badge t-num" id="adjust-brightness-value" for="adjust-brightness">0</output></label>
       <input id="adjust-brightness" type="range" min="-100" max="100" step="1" value="0" class="range-input">
     </div>
     <div class="u-field">
-      <label class="u-row-between u-label" for="adjust-contrast">Контрастность <output class="u-badge t-num" id="adjust-contrast-value" for="adjust-contrast">0</output></label>
+      <label class="u-row-between u-label" for="adjust-contrast">${a.contrast} <output class="u-badge t-num" id="adjust-contrast-value" for="adjust-contrast">0</output></label>
       <input id="adjust-contrast" type="range" min="-100" max="100" step="1" value="0" class="range-input">
     </div>
     <div class="u-field">
-      <label class="u-row-between u-label" for="adjust-saturation">Насыщенность <output class="u-badge t-num" id="adjust-saturation-value" for="adjust-saturation">0</output></label>
+      <label class="u-row-between u-label" for="adjust-saturation">${a.saturation} <output class="u-badge t-num" id="adjust-saturation-value" for="adjust-saturation">0</output></label>
       <input id="adjust-saturation" type="range" min="-100" max="100" step="1" value="0" class="range-input">
     </div>
-    <div class="u-field"><span class="u-label">Формат результата</span><span id="same-format">Как у оригинала</span></div>
+    <div class="u-field"><span class="u-label">${t.comp.outputFormat}</span><span id="same-format">${t.comp.sameAsOriginal}</span></div>
     <details class="u-details" id="adjust-advanced">
-      <summary class="u-label">Дополнительные параметры</summary>
+      <summary class="u-label">${a.advanced}</summary>
       <div class="u-field">
-        <label class="u-row-between u-label" for="adjust-quality">Качество JPEG и WebP <output class="u-badge t-num" id="adjust-quality-value" for="adjust-quality">90%</output></label>
+        <label class="u-row-between u-label" for="adjust-quality">${a.qualityLabel} <output class="u-badge t-num" id="adjust-quality-value" for="adjust-quality">90%</output></label>
         <input id="adjust-quality" type="range" min="15" max="100" value="90" class="range-input">
       </div>
     </details>`;
@@ -35,6 +38,7 @@ export function mountAdjustControls(
   preview: HTMLElement,
   selected: () => LocalPhoto | undefined,
   onChanged: () => void,
+  _lang: Lang = 'ru',
 ) {
   const brightnessInput = required<HTMLInputElement>('adjust-brightness');
   const contrastInput = required<HTMLInputElement>('adjust-contrast');

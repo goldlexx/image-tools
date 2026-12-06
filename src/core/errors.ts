@@ -1,6 +1,7 @@
+import type { Lang } from '../i18n.ts';
 import type { ErrorCode, FileIssue } from './types.ts';
 
-const messages: Record<ErrorCode, string> = {
+const messagesRu: Record<ErrorCode, string> = {
   'empty-file': 'Файл пуст.',
   'file-too-large': 'Файл больше 50 МБ.',
   'file-limit': 'Достигнут лимит файлов для этого инструмента.',
@@ -56,6 +57,63 @@ const messages: Record<ErrorCode, string> = {
   'result-limit': 'Суммарный размер результатов превысил 128 МБ. Скачайте готовые файлы и обработайте остальные меньшими пакетами.',
 };
 
-export function describeIssue(issue: FileIssue) {
-  return issue.fileName ? issue.fileName + ' — ' + messages[issue.code] : messages[issue.code];
+const messagesEn: Record<ErrorCode, string> = {
+  'empty-file': 'File is empty.',
+  'file-too-large': 'File exceeds 50 MB.',
+  'file-limit': 'Maximum file count reached for this tool.',
+  'unsupported-format': 'File format is not supported by this tool.',
+  'file-read': 'Could not read the file.',
+  'preview-unavailable': 'The browser could not preview this format.',
+  'image-too-large': 'Image dimensions exceed the tool limit.',
+  'decode-failed': 'Could not decode image. Verify the file is intact.',
+  'encode-failed': 'Could not encode image in the selected format.',
+  'target-unreachable': 'Target size could not be reached even after downscaling.',
+  'target-resize-needed': 'Could not fit target size at full resolution. Allow downscaling and retry.',
+  'target-png-unreachable': 'PNG is lossless: target size cannot be met without reducing dimensions.',
+  'target-png-resize-needed': 'PNG is lossless: target size could not be met at full resolution. Allow downscaling and retry.',
+  'target-worker-resize': 'In this browser, full-resolution processing is limited to 4 MP. Allow downscaling and retry.',
+  'resize-invalid': 'Enter a valid width, height, or percentage scale.',
+  'resize-limit': 'Requested output exceeds 12 MP or 8192 px per side. Reduce dimensions or scale.',
+  'resize-worker-limit': 'In this browser, output size is limited to 4 MP. Reduce dimensions or scale.',
+  'convert-limit': 'Image exceeds 12 MP. Downscale it first using the Resize tool.',
+  'convert-worker-limit': 'In this browser, conversion is limited to 4 MP. Resize the image first.',
+  'crop-invalid': 'Specify a valid crop region within image bounds.',
+  'crop-limit': 'Crop region exceeds 12 MP or 8192 px per side.',
+  'crop-worker-limit': 'In this browser, cropped output size is limited to 4 MP.',
+  'rotate-limit': 'Image exceeds 12 MP. Downscale it first using the Resize tool.',
+  'rotate-worker-limit': 'In this browser, rotation and flipping are limited to 4 MP. Resize first.',
+  'adjust-limit': 'Image exceeds 12 MP. Downscale it first using the Resize tool.',
+  'adjust-worker-limit': 'In this browser, color adjustments are limited to 4 MP. Resize first.',
+  'pdf-empty': 'Add at least one photo to create a PDF.',
+  'pdf-invalid': 'Enter page margins between 0 and 50 mm.',
+  'pdf-limit': 'One of the photos exceeds the allowed PDF assembly size in this browser.',
+  'pdf-failed': 'Could not build the PDF document from the selected photos.',
+  'watermark-invalid': 'Enter watermark text.',
+  'watermark-logo-missing': 'Select a logo image.',
+  'watermark-limit': 'Image exceeds 12 MP. Downscale it first using the Resize tool.',
+  'watermark-worker-limit': 'In this browser, watermarking is limited to 4 MP.',
+  'metadata-failed': 'Could not safely strip metadata from this file structure.',
+  'metadata-limit': 'Photo with EXIF rotation exceeds 12 MP: downscale to 12 MP first to bake orientation.',
+  'metadata-worker-limit': 'In this browser, re-encoding to preserve EXIF orientation is limited to 4 MP.',
+  'heic-limit': 'HEIC/HEIF photo exceeds 12 MP processing limit.',
+  'heic-worker-limit': 'In this browser, HEIC/HEIF decoding is limited to 4 MP.',
+  'collage-min-files': 'Add between 2 and 9 photos to create a collage.',
+  'collage-max-files': 'A collage supports at most 9 photos.',
+  'collage-invalid': 'Check collage gap (0–40 px), background color, and output format.',
+  'collage-limit': 'Resulting collage exceeds the browser size limit.',
+  'collage-failed': 'Could not assemble collage from the selected photos.',
+  'memory-limit': 'Estimated memory budget exceeded for these dimensions. Pick a smaller output width.',
+  'export-failed': 'Could not prepare the file for download.',
+  'invalid-header': 'Image header is damaged or outside safety bounds.',
+  'animated-image': 'APNG, animated WebP, animated AVIF, and HEIC/HEIF image sequences are not supported yet.',
+  'png-depth': '16-bit PNG is not supported yet to avoid silent bit-depth reduction.',
+  'browser-unsupported': 'Your browser does not provide a safe processing path for this file.',
+  'worker-resize-required': 'In this browser, select a max width that keeps output at 4 MP or less (start with 1200 px).',
+  'width-required': 'Photo exceeds 12 MP. Select a smaller output width explicitly.',
+  'result-limit': 'Total retained output exceeded 128 MB. Download finished files and process the rest in smaller batches.',
+};
+
+export function describeIssue(issue: FileIssue, lang: Lang = 'ru') {
+  const map = lang === 'en' ? messagesEn : messagesRu;
+  return issue.fileName ? issue.fileName + ' — ' + map[issue.code] : map[issue.code];
 }

@@ -1,4 +1,4 @@
-declare module 'libheif-js/libheif-wasm/libheif-bundle.mjs' {
+declare module 'libheif-js/libheif-wasm/libheif.js' {
   import type { MainModule } from 'libheif-js/libheif-wasm/libheif.d.ts';
 
   export interface HeifDecodedImage {
@@ -19,5 +19,13 @@ declare module 'libheif-js/libheif-wasm/libheif-bundle.mjs' {
     HeifDecoder: new () => HeifDecoderInstance;
   };
 
-  export default function libheifFactory(): LibheifInstance;
+  export default function libheifFactory(options?: {
+    wasmBinary?: Uint8Array | ArrayBuffer;
+    locateFile?: (path: string, prefix: string) => string;
+  }): LibheifInstance;
+}
+
+declare module 'libheif-js/libheif-wasm/libheif.wasm?url' {
+  const url: string;
+  export default url;
 }

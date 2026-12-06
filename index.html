@@ -3,16 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>IMAGE TOOLS</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%230369A1'/></svg>">
+  <title>IMAGE TOOLS — 12 бесплатных онлайн-инструментов для фото в браузере</title>
+  <meta name="description" content="Сжатие, обрезка, изменение размера, конвертация JPG/PNG/WebP/AVIF/HEIC, удаление EXIF/GPS, водяные знаки, PDF и коллажи — бесплатно и локально без отправки на сервер.">
+  <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg">
+  <link rel="preload" as="font" type="font/woff2" href="%BASE_URL%fonts/manrope-cyrillic-wght-normal-Dvxsihut.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="%BASE_URL%fonts/manrope-latin-wght-normal-DHIcAJRg.woff2" crossorigin>
 </head>
 <body>
-  <a class="skip-link" href="#main-content">Перейти к инструментам</a>
+  <a class="skip-link" id="skip-link" href="#main-content">Перейти к инструментам</a>
 
   <!-- Компактная командная шапка -->
   <header class="site-header">
     <div class="container site-header__inner">
-      <a href="%BASE_URL%" class="brand" data-nav="home" aria-label="IMAGE TOOLS — главная">
+      <a href="%BASE_URL%" class="brand" id="brand-link" data-nav="home" aria-label="IMAGE TOOLS — главная">
         <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
           <rect width="28" height="28" rx="6" fill="var(--accent)"/>
           <path d="M8 10h12M8 14h8M8 18h10" stroke="var(--accent-ink)" stroke-width="2.2" stroke-linecap="round"/>
@@ -22,22 +25,26 @@
 
       <div class="cmd-search">
         <span class="cmd-search__icon" data-icon="search"></span>
-        <label for="global-tool-search" class="sr-only">Быстрый поиск инструмента</label>
+        <label for="global-tool-search" id="global-search-label" class="sr-only">Быстрый поиск инструмента</label>
         <input id="global-tool-search" type="search" class="cmd-search__input" placeholder="Найти инструмент: сжатие, HEIC, обрезка, PDF...">
         <kbd class="cmd-search__kbd" aria-hidden="true">/</kbd>
       </div>
 
-      <nav class="quick-header-nav" aria-label="Быстрые инструменты">
-        <a class="qnav-btn" href="%BASE_URL%" data-nav="home" aria-current="page">Каталог</a>
-        <a class="qnav-btn" href="%BASE_URL%compress/" data-nav="compress">Сжать</a>
-        <a class="qnav-btn" href="%BASE_URL%crop/" data-nav="crop">Обрезать</a>
+      <nav class="quick-header-nav" id="quick-header-nav" aria-label="Быстрые инструменты">
+        <a class="qnav-btn" href="%BASE_URL%" id="qnav-home" data-nav="home" aria-current="page">Каталог</a>
+        <a class="qnav-btn" href="%BASE_URL%compress/" id="qnav-compress" data-nav="compress">Сжать</a>
+        <a class="qnav-btn" href="%BASE_URL%crop/" id="qnav-crop" data-nav="crop">Обрезать</a>
       </nav>
 
       <div class="header-right">
-        <span class="local-pill" title="Файлы открываются только в вашем браузере">
+        <span class="local-pill" id="local-pill" title="Файлы открываются только в вашем браузере">
           <span data-icon="shield"></span>
-          <span>Без сервера</span>
+          <span id="local-pill-text">Без сервера</span>
         </span>
+        <nav class="lang-switch" id="lang-switch" aria-label="Выбор языка">
+          <a class="lang-switch__btn" href="%BASE_URL%" data-lang-switch="ru" aria-current="true">RU</a>
+          <a class="lang-switch__btn" href="%BASE_URL%en/" data-lang-switch="en">EN</a>
+        </nav>
         <button type="button" class="icon-btn" id="theme-toggle" aria-label="Переключить на тёмную тему" title="Сменить тему">
           <span id="theme-icon"></span>
         </button>
@@ -49,9 +56,9 @@
 
     <div class="mobile-drawer" id="mobile-drawer" hidden>
       <div class="container mobile-drawer__inner">
-        <a class="mobile-nav-item" href="%BASE_URL%" data-nav="home">Все инструменты</a>
-        <a class="mobile-nav-item" href="%BASE_URL%compress/" data-nav="compress">Сжать фото</a>
-        <a class="mobile-nav-item" href="%BASE_URL%crop/" data-nav="crop">Обрезать фото</a>
+        <a class="mobile-nav-item" href="%BASE_URL%" id="mnav-home" data-nav="home">Все инструменты</a>
+        <a class="mobile-nav-item" href="%BASE_URL%compress/" id="mnav-compress" data-nav="compress">Сжать фото</a>
+        <a class="mobile-nav-item" href="%BASE_URL%crop/" id="mnav-crop" data-nav="crop">Обрезать фото</a>
       </div>
     </div>
   </header>
@@ -64,21 +71,21 @@
         <div class="action-ribbon">
           <div class="action-ribbon__intro">
             <h1 id="utility-title" class="utility-h1" tabindex="-1">Инструменты для фото в браузере</h1>
-            <p class="utility-sub">Бесплатно, без регистрации. Фото остаются на вашем устройстве.</p>
-            <div class="top-4-chips" aria-label="Частые действия">
-              <a class="fast-chip fast-chip--accent" href="%BASE_URL%compress/" data-nav="compress">
+            <p class="utility-sub" id="utility-sub">Бесплатно, без регистрации. Фото остаются на вашем устройстве.</p>
+            <div class="top-4-chips" id="top-4-chips" aria-label="Частые действия">
+              <a class="fast-chip fast-chip--accent" href="%BASE_URL%compress/" id="chip-compress" data-nav="compress">
                 <span data-icon="compress"></span>
                 <span>Сжать фото</span>
               </a>
-              <a class="fast-chip" href="%BASE_URL%crop/" data-nav="crop">
+              <a class="fast-chip" href="%BASE_URL%crop/" id="chip-crop" data-nav="crop">
                 <span data-icon="crop"></span>
                 <span>Обрезать кадр</span>
               </a>
-              <a class="fast-chip" href="%BASE_URL%compress-target/" data-nav="compress-target">
+              <a class="fast-chip" href="%BASE_URL%compress-target/" id="chip-target" data-nav="compress-target">
                 <span data-icon="target"></span>
                 <span>Сжать до КБ</span>
               </a>
-              <a class="fast-chip" href="%BASE_URL%convert/" data-nav="convert">
+              <a class="fast-chip" href="%BASE_URL%convert/" id="chip-convert" data-nav="convert">
                 <span data-icon="convert"></span>
                 <span>Конвертация</span>
               </a>
@@ -89,10 +96,10 @@
           <div class="ribbon-drop" id="home-dropzone">
             <div class="ribbon-drop__icon" data-icon="upload"></div>
             <div class="ribbon-drop__copy">
-              <strong>Быстрый старт с файлом</strong>
-              <span>Перетащите фото сюда или выберите с устройства.</span>
+              <strong id="home-drop-title">Быстрый старт с файлом</strong>
+              <span id="home-drop-sub">Перетащите фото сюда или выберите с устройства.</span>
             </div>
-            <button type="button" class="btn btn--primary btn--sm" data-choose="home-file-input">Выбрать фото</button>
+            <button type="button" class="btn btn--primary btn--sm" id="home-drop-btn" data-choose="home-file-input">Выбрать фото</button>
             <input id="home-file-input" type="file" accept="image/*" multiple hidden>
           </div>
         </div>
@@ -103,7 +110,7 @@
 
           <div class="directory-toolbar__right">
             <div class="mobile-search-wrap">
-              <label for="mobile-tool-search" class="sr-only">Поиск инструмента</label>
+              <label for="mobile-tool-search" id="mobile-search-label" class="sr-only">Поиск инструмента</label>
               <input id="mobile-tool-search" type="search" class="input" placeholder="Поиск инструмента...">
             </div>
           </div>
@@ -111,32 +118,35 @@
 
         <!-- Уровень 1: 4 ключевых инструмента (крупные приоритетные плитки) -->
         <div id="u-featured-section" class="u-section">
-          <h2 class="u-section-title">Востребованные задачи</h2>
+          <h2 class="u-section-title" id="u-featured-heading">Востребованные задачи</h2>
           <div class="featured-grid" id="u-featured-grid"></div>
         </div>
 
         <!-- Уровень 2: Остальные инструменты каталога в плотном сканируемом виде -->
         <div class="u-section">
-            <h2 class="u-section-title" id="u-all-heading" aria-live="polite">Все инструменты каталога</h2>
+          <h2 class="u-section-title" id="u-all-heading" aria-live="polite">Все инструменты каталога</h2>
           <div class="compact-grid" id="u-compact-grid"></div>
           <div id="u-empty-state" class="u-empty" hidden>
-            <p>Инструмент не найден. Попробуйте другой запрос (например: «HEIC», «PDF», «EXIF»).</p>
+            <p id="u-empty-text">Инструмент не найден. Попробуйте другой запрос (например: «HEIC», «PDF», «EXIF»).</p>
             <button type="button" class="btn btn--secondary btn--sm" id="u-reset-filter">Сбросить фильтры</button>
           </div>
         </div>
 
         <!-- Компактная плашка конфиденциальности -->
-        <div class="privacy-bar">
+        <div class="privacy-bar" id="privacy-bar">
           <span class="privacy-bar__icon" data-icon="lock"></span>
-          <p><strong>Фото остаются в браузере.</strong> Файлы не отправляются на сервер.</p>
+          <p><strong id="privacy-strong">Фото остаются в браузере.</strong> <span id="privacy-body">Файлы не отправляются на сервер.</span></p>
         </div>
+
+        <section class="u-faq home-faq" id="home-faq" aria-labelledby="home-faq-title"></section>
       </div>
     </section>
 
     <section id="view-tool" aria-labelledby="tool-title" hidden></section>
     <section id="view-not-found" class="container ws-body" aria-labelledby="not-found-title" hidden>
       <h1 id="not-found-title" tabindex="-1">Страница не найдена</h1>
-      <a class="btn btn--primary" href="%BASE_URL%" data-nav="home">Все инструменты</a>
+      <p id="not-found-body">Запрошенный инструмент не найден. Выберите нужную утилиту в каталоге.</p>
+      <a class="btn btn--primary" id="not-found-home" href="%BASE_URL%" data-nav="home">Все инструменты</a>
     </section>
   </main>
 
@@ -144,12 +154,29 @@
     <div class="container site-footer__inner">
       <div><strong>IMAGE TOOLS</strong></div>
       <div class="site-footer__nav">
-        <a class="footer-link" href="%BASE_URL%" data-nav="home">Каталог</a>
-        <a class="footer-link" href="%BASE_URL%compress/" data-nav="compress">Сжать фото</a>
-        <a class="footer-link" href="%BASE_URL%crop/" data-nav="crop">Обрезать фото</a>
+        <a class="footer-link" href="%BASE_URL%" id="fnav-home" data-nav="home">Каталог</a>
+        <a class="footer-link" href="%BASE_URL%compress/" id="fnav-compress" data-nav="compress">Сжать фото</a>
+        <a class="footer-link" href="%BASE_URL%crop/" id="fnav-crop" data-nav="crop">Обрезать фото</a>
+        <a class="footer-link" href="%BASE_URL%THIRD-PARTY-NOTICES.txt" id="fnav-licenses" target="_blank" rel="noopener">Лицензии (LGPL/MIT)</a>
+        <button type="button" class="footer-link" id="privacy-settings-btn">Аналитика и приватность</button>
+        <a class="support-btn" id="support-link" href="https://yoomoney.ru/fundraise/1M015GU75OA.261205" target="_blank" rel="noopener noreferrer" title="Поддержать развитие бесплатного проекта IMAGE TOOLS через ЮMoney">
+          <span data-icon="heart"></span>
+          <span id="support-link-text">Поддержать разработчика</span>
+        </a>
       </div>
     </div>
   </footer>
+
+  <dialog id="privacy-dialog" class="u-dialog" aria-labelledby="privacy-dialog-title">
+    <h2 id="privacy-dialog-title">Аналитика и приватность</h2>
+    <p id="privacy-dialog-body"></p>
+    <p id="privacy-dialog-status" class="u-dialog__status"></p>
+    <div class="u-dialog__actions">
+      <button type="button" class="btn btn--secondary btn--sm" id="privacy-deny-btn"></button>
+      <button type="button" class="btn btn--primary btn--sm" id="privacy-allow-btn"></button>
+      <button type="button" class="btn btn--ghost btn--sm" id="privacy-close-btn"></button>
+    </div>
+  </dialog>
 
   <script type="module" src="/src/app.ts"></script>
 </body>

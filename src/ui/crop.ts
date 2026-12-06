@@ -1,17 +1,18 @@
 import { orientedSize, pixelLimit, sideLimit } from '../core/headers.ts';
 import type { CropOptions, CropRect, LocalPhoto, RasterMime } from '../core/types.ts';
+import { getLocale, type Lang } from '../i18n.ts';
 import { required } from './dom.ts';
 
-export const cropNote = 'Обрезка выполняется в браузере без отправки фото. Для JPG прозрачный фон заполняется белым.';
+export const cropNote = getLocale('ru').tools.crop.note;
 
 const presets = [
-  ['free', 'Свободно', 0],
-  ['1:1', '1:1', 1],
-  ['4:3', '4:3', 4 / 3],
-  ['3:2', '3:2', 3 / 2],
-  ['16:9', '16:9', 16 / 9],
-  ['9:16', '9:16', 9 / 16],
-  ['4:5', '4:5', 4 / 5],
+  ['free', 0],
+  ['1:1', 1],
+  ['4:3', 4 / 3],
+  ['3:2', 3 / 2],
+  ['16:9', 16 / 9],
+  ['9:16', 9 / 16],
+  ['4:5', 4 / 5],
 ] as const;
 
 type PresetId = typeof presets[number][0];
@@ -19,60 +20,69 @@ type DragHandle = 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
 const handles: readonly DragHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
-const formatDescriptions: Record<RasterMime, string> = {
-  'image/jpeg': 'JPG не поддерживает прозрачность: прозрачные области станут белыми.',
-  'image/png': 'PNG сохраняется без потери качества и с прозрачностью.',
-  'image/webp': 'WebP поддерживает прозрачность и сжатие с выбранным качеством.',
-};
+function rasterDescriptions(lang: Lang): Record<RasterMime, string> {
+  const conv = getLocale(lang).subtools.convert;
+  return {
+    'image/jpeg': conv.descJpg,
+    'image/png': conv.descPng,
+    'image/webp': conv.descWebp,
+  };
+}
 
-export function cropFields() {
+export function cropFields(lang: Lang = 'ru') {
+  const t = getLocale(lang);
+  const c = t.subtools.crop;
+  const formatDescriptions = rasterDescriptions(lang);
   return `
     <div class="u-field">
-      <span class="u-label">Пропорции</span>
-      <div class="u-ratio-grid u-ratio-grid--crop" role="group" aria-label="Пропорции обрезки">
-        ${presets.map(([id, label]) =>
-          `<button type="button" class="u-ratio-btn ${id === 'free' ? 'is-active' : ''}" data-crop-ratio="${id}" aria-pressed="${id === 'free'}">${label}</button>`).join('')}
+      <span class="u-label">${c.ratiosLabel}</span>
+      <div class="u-ratio-grid u-ratio-grid--crop" role="group" aria-label="${c.ratiosAria}">
+        ${presets.map(([id]) => {
+          const label = id === 'free' ? c.free : id;
+          return `<button type="button" class="u-ratio-btn ${id === 'free' ? 'is-active' : ''}" data-crop-ratio="${id}" aria-pressed="${id === 'free'}">${label}</button>`;
+        }).join('')}
       </div>
     </div>
     <label class="u-field u-setting-check">
-      <span class="u-label">Сохранять пропорции</span>
+      <span class="u-label">${c.keepAspect}</span>
       <input type="checkbox" id="crop-keep-aspect">
     </label>
     <div class="u-field">
-      <span class="u-label">Размер области (px)</span>
+      <span class="u-label">${c.areaPx}</span>
       <div class="u-px-row">
-        <label><span>Ширина</span><input id="crop-width" type="number" class="input t-num" min="1" max="8192" step="1"></label>
-        <label><span>Высота</span><input id="crop-height" type="number" class="input t-num" min="1" max="8192" step="1"></label>
+        <label><span>${c.width}</span><input id="crop-width" type="number" class="input t-num" min="1" max="8192" step="1"></label>
+        <label><span>${c.height}</span><input id="crop-height" type="number" class="input t-num" min="1" max="8192" step="1"></label>
       </div>
     </div>
     <div class="u-field u-resize-preview-row">
-      <span class="u-label">Итоговое разрешение</span>
+      <span class="u-label">${c.finalRes}</span>
       <span class="t-num" id="crop-preview-dims">—</span>
     </div>
     <div class="u-field">
-      <span class="u-label">Формат сохранения</span>
-      <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="Формат сохранения">
+      <span class="u-label">${c.saveFormat}</span>
+      <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="${c.saveFormatAria}">
         <button type="button" class="u-fmt-btn is-active" data-crop-format="image/jpeg" aria-pressed="true">JPG</button>
         <button type="button" class="u-fmt-btn" data-crop-format="image/png" aria-pressed="false">PNG</button>
         <button type="button" class="u-fmt-btn" data-crop-format="image/webp" aria-pressed="false">WebP</button>
       </div>
     </div>
     <div class="u-field" id="crop-quality-wrap">
-      <label class="u-row-between u-label" for="crop-quality">Качество JPG и WebP <output class="u-badge t-num" id="crop-quality-value" for="crop-quality">90%</output></label>
+      <label class="u-row-between u-label" for="crop-quality">${c.qualityLabel} <output class="u-badge t-num" id="crop-quality-value" for="crop-quality">90%</output></label>
       <input id="crop-quality" type="range" min="15" max="100" value="90" class="range-input">
     </div>
     <p class="u-note" id="crop-format-note">${formatDescriptions['image/jpeg']}</p>`;
 }
 
-export function cropBarMarkup() {
+export function cropBarMarkup(lang: Lang = 'ru') {
+  const c = getLocale(lang).subtools.crop;
   return `
     <div class="u-crop-bar" id="crop-bar" hidden>
       <div class="u-crop-bar__left">
-        <button type="button" class="btn btn--ghost btn--sm" id="crop-reset-box">Сбросить рамку</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="crop-reset-box">${c.resetBox}</button>
       </div>
-      <div class="u-crop-view-tabs" id="crop-view-tabs" role="group" aria-label="Режим просмотра" hidden>
-        <button type="button" class="u-chip u-chip--compact is-active" data-crop-view="edit" aria-pressed="true">Область обрезки</button>
-        <button type="button" class="u-chip u-chip--compact" data-crop-view="result" aria-pressed="false">Результат</button>
+      <div class="u-crop-view-tabs" id="crop-view-tabs" role="group" aria-label="${c.viewAria}" hidden>
+        <button type="button" class="u-chip u-chip--compact is-active" data-crop-view="edit" aria-pressed="true">${c.viewEdit}</button>
+        <button type="button" class="u-chip u-chip--compact" data-crop-view="result" aria-pressed="false">${c.viewResult}</button>
       </div>
     </div>`;
 }
@@ -189,7 +199,11 @@ export function mountCropControls(
   preview: HTMLElement,
   selected: () => LocalPhoto | undefined,
   onChanged: () => void,
+  lang: Lang = 'ru',
 ) {
+  const t = getLocale(lang);
+  const c = t.subtools.crop;
+  const formatDescriptions = rasterDescriptions(lang);
   const keepAspect = required<HTMLInputElement>('crop-keep-aspect');
   const widthInput = required<HTMLInputElement>('crop-width');
   const heightInput = required<HTMLInputElement>('crop-height');
@@ -210,6 +224,9 @@ export function mountCropControls(
   const box = document.createElement('div');
   box.className = 'u-crop-box';
   box.dataset.cropDrag = 'move';
+  box.tabIndex = 0;
+  box.setAttribute('role', 'application');
+  box.setAttribute('aria-label', c.boxAria);
   const grid = document.createElement('span');
   grid.className = 'u-crop-grid';
   grid.setAttribute('aria-hidden', 'true');
@@ -253,7 +270,7 @@ export function mountCropControls(
   }
 
   function activeRatio(): number | undefined {
-    const found = presets.find(([id]) => id === preset)?.[2] ?? 0;
+    const found = presets.find(([id]) => id === preset)?.[1] ?? 0;
     if (found > 0) return found;
     return keepAspect.checked ? customAspect : undefined;
   }
@@ -294,7 +311,7 @@ export function mountCropControls(
     widthInput.max = String(bounds.width);
     heightInput.max = String(bounds.height);
     const over = rect.width > sideLimit || rect.height > sideLimit || rect.width * rect.height > pixelLimit;
-    previewDims.textContent = over ? 'Превышен предел 12 Мп / 8192 px' : `${rect.width} × ${rect.height} px`;
+    previewDims.textContent = over ? c.limitExceed : `${rect.width} × ${rect.height} ${t.units.px}`;
     previewDims.classList.toggle('is-limit-warn', over);
   }
 
@@ -337,7 +354,7 @@ export function mountCropControls(
       rect = { x: 0, y: 0, width: 1, height: 1 };
       return;
     }
-    const found = presets.find(([id]) => id === preset)?.[2] ?? 0;
+    const found = presets.find(([id]) => id === preset)?.[1] ?? 0;
     rect = fitCenteredRect(bounds, found);
     customAspect = rect.width / rect.height;
   }
@@ -406,6 +423,24 @@ export function mountCropControls(
     try {
       overlay.setPointerCapture(event.pointerId);
     } catch { /* Synthetic pointer events may not support capture. */ }
+  });
+
+  box.addEventListener('keydown', event => {
+    const bounds = sourceBounds();
+    if (!bounds || overlay.hidden || viewMode === 'result') return;
+    const step = event.shiftKey ? 10 : 1;
+    let dx = 0;
+    let dy = 0;
+    if (event.key === 'ArrowLeft') dx = -step;
+    else if (event.key === 'ArrowRight') dx = step;
+    else if (event.key === 'ArrowUp') dy = -step;
+    else if (event.key === 'ArrowDown') dy = step;
+    else return;
+    event.preventDefault();
+    rect = resizeCropRect(rect, 'move', dx, dy, bounds, undefined);
+    syncInputs(bounds);
+    layoutOverlay();
+    onChanged();
   });
 
   panel.addEventListener('click', event => {
@@ -512,10 +547,10 @@ export function mountCropControls(
       const h = Number(heightInput.value);
       if (!bounds || !Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 ||
           rect.x < 0 || rect.y < 0 || rect.x + rect.width > bounds.width || rect.y + rect.height > bounds.height) {
-        return { error: 'Укажите корректную область обрезки в пределах изображения.' };
+        return { error: c.errInvalid };
       }
       if (rect.width > sideLimit || rect.height > sideLimit || rect.width * rect.height > pixelLimit) {
-        return { error: 'Область обрезки превышает предел 12 Мп или 8192 px по стороне.' };
+        return { error: c.errLimit };
       }
       return {
         rect: { ...rect },
@@ -529,7 +564,7 @@ export function mountCropControls(
       if (image) {
         const tag = document.createElement('span');
         tag.className = 'u-tag u-tag-result';
-        tag.textContent = 'Результат';
+        tag.textContent = c.viewResult;
         resultWrap.append(image, tag);
         viewMode = 'result';
       } else {

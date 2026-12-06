@@ -1,58 +1,66 @@
 import { resolveResizeSize } from '../core/compress.ts';
 import { ImageError, orientedSize } from '../core/headers.ts';
 import type { LocalPhoto, ResizeOptions } from '../core/types.ts';
+import { getLocale, type Lang } from '../i18n.ts';
 import { required } from './dom.ts';
 
-export const resizeNote = 'Сохраняет исходный формат и прозрачность без кадрирования. Перекодирование может удалить метаданные.';
+export const resizeNote = getLocale('ru').tools.resize.note;
 
 const percentPresets = [25, 50, 75, 100, 125, 150, 200] as const;
-const sizePresets = [
-  ['HD', 1280, 720],
-  ['Full HD', 1920, 1080],
-  ['Квадрат', 1080, 1080],
-  ['Вертикальный пост', 1080, 1350],
-  ['История', 1080, 1920],
-] as const;
 
-export function resizeFields() {
+function getSizePresets(lang: Lang) {
+  const n = getLocale(lang).subtools.resize.presetNames;
+  return [
+    [n.hd, 1280, 720],
+    [n.fhd, 1920, 1080],
+    [n.square, 1080, 1080],
+    [n.portrait, 1080, 1350],
+    [n.story, 1080, 1920],
+  ] as const;
+}
+
+export function resizeFields(lang: Lang = 'ru') {
+  const t = getLocale(lang);
+  const r = t.subtools.resize;
+  const sizePresets = getSizePresets(lang);
   return `
     <div class="u-field">
-      <span class="u-label">Способ изменения</span>
-      <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="Способ изменения размера">
-        <button type="button" class="u-fmt-btn is-active" data-resize-mode="pixels" aria-pressed="true">Пиксели</button>
-        <button type="button" class="u-fmt-btn" data-resize-mode="percent" aria-pressed="false">Проценты</button>
-        <button type="button" class="u-fmt-btn" data-resize-mode="preset" aria-pressed="false">Пресеты</button>
+      <span class="u-label">${r.method}</span>
+      <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="${r.methodAria}">
+        <button type="button" class="u-fmt-btn is-active" data-resize-mode="pixels" aria-pressed="true">${r.pixels}</button>
+        <button type="button" class="u-fmt-btn" data-resize-mode="percent" aria-pressed="false">${r.percent}</button>
+        <button type="button" class="u-fmt-btn" data-resize-mode="preset" aria-pressed="false">${r.preset}</button>
       </div>
     </div>
 
     <div id="resize-panel-pixels" class="u-resize-sub">
       <div class="u-px-row">
-        <label><span>Ширина, px</span><input id="resize-width" type="number" class="input t-num" min="1" max="8192" step="1" placeholder="Авто"></label>
-        <label><span>Высота, px</span><input id="resize-height" type="number" class="input t-num" min="1" max="8192" step="1" placeholder="Авто"></label>
+        <label><span>${r.widthPx}</span><input id="resize-width" type="number" class="input t-num" min="1" max="8192" step="1" placeholder="${r.autoPlaceholder}"></label>
+        <label><span>${r.heightPx}</span><input id="resize-height" type="number" class="input t-num" min="1" max="8192" step="1" placeholder="${r.autoPlaceholder}"></label>
       </div>
       <label class="u-field u-setting-check">
-        <span class="u-label">Сохранять пропорции</span>
+        <span class="u-label">${r.keepAspect}</span>
         <input type="checkbox" id="resize-keep-aspect" checked>
       </label>
       <label class="u-field u-setting-check" id="resize-fit-wrap">
-        <span class="u-label">Вписать в оба размера (без обрезки)</span>
+        <span class="u-label">${r.fitBounds}</span>
         <input type="checkbox" id="resize-fit-bounds">
       </label>
       <p class="u-alert u-alert--warn" id="resize-distortion-warning" role="status" hidden>
-        Сохранение пропорций отключено: если соотношение сторон не совпадёт с оригиналом, изображение будет растянуто или сжато.
+        ${r.distortionWarn}
       </p>
     </div>
 
     <div id="resize-panel-percent" class="u-resize-sub" hidden>
       <div class="u-field">
-        <span class="u-label">Масштаб от оригинала</span>
-        <div class="u-target-presets" role="group" aria-label="Готовые значения масштаба">
+        <span class="u-label">${r.scaleFromOrig}</span>
+        <div class="u-target-presets" role="group" aria-label="${r.scalePresetsAria}">
           ${percentPresets.map(pct =>
             `<button type="button" class="u-chip u-chip--compact ${pct === 50 ? 'is-active' : ''}" data-percent="${pct}">${pct}%</button>`).join('')}
         </div>
       </div>
       <div class="u-field">
-        <label class="u-label" for="resize-percent">Своё значение (%)</label>
+        <label class="u-label" for="resize-percent">${r.customPercent}</label>
         <div class="u-target-row">
           <input id="resize-percent" type="text" inputmode="decimal" class="input t-num" value="50" autocomplete="off" spellcheck="false">
           <span class="u-unit">%</span>
@@ -62,24 +70,24 @@ export function resizeFields() {
 
     <div id="resize-panel-preset" class="u-resize-sub" hidden>
       <div class="u-field">
-        <span class="u-label">Готовые пресеты</span>
-        <div class="u-preset-list" role="group" aria-label="Пресеты размеров">
+        <span class="u-label">${r.readyPresets}</span>
+        <div class="u-preset-list" role="group" aria-label="${r.readyPresetsAria}">
           ${sizePresets.map(([name, w, h], index) =>
-            `<button type="button" class="u-chip ${index === 1 ? 'is-active' : ''}" data-preset-w="${w}" data-preset-h="${h}">${name} · до ${w} × ${h}</button>`).join('')}
+            `<button type="button" class="u-chip ${index === 1 ? 'is-active' : ''}" data-preset-w="${w}" data-preset-h="${h}">${r.presetUpTo(name, w, h)}</button>`).join('')}
         </div>
       </div>
-      <p class="u-note" id="resize-preset-note">Указаны максимальные границы результата, а не точное разрешение: пропорции сохраняются без обрезки.</p>
+      <p class="u-note" id="resize-preset-note">${r.presetNote}</p>
     </div>
 
     <div class="u-field u-resize-preview-row">
-      <span class="u-label">Ожидаемый размер</span>
+      <span class="u-label">${r.expectedSize}</span>
       <span class="t-num" id="resize-preview-dims">—</span>
     </div>
-    <div class="u-field"><span class="u-label">Формат результата</span><span id="same-format">Как у оригинала</span></div>
+    <div class="u-field"><span class="u-label">${t.comp.outputFormat}</span><span id="same-format">${t.comp.sameAsOriginal}</span></div>
     <details class="u-details" id="resize-advanced">
-      <summary class="u-label">Дополнительные параметры</summary>
+      <summary class="u-label">${r.advanced}</summary>
       <div class="u-field" id="quality-wrap">
-        <label class="u-row-between u-label" for="resize-quality">Качество JPEG и WebP <output class="u-badge t-num" id="resize-quality-value" for="resize-quality">90%</output></label>
+        <label class="u-row-between u-label" for="resize-quality">${t.subtools.rotate.qualityLabel} <output class="u-badge t-num" id="resize-quality-value" for="resize-quality">90%</output></label>
         <input id="resize-quality" type="range" min="15" max="100" value="90" class="range-input">
       </div>
     </details>`;
@@ -89,7 +97,10 @@ export function mountResizeControls(
   panel: HTMLFieldSetElement,
   selected: () => LocalPhoto | undefined,
   onChanged: () => void,
+  lang: Lang = 'ru',
 ) {
+  const t = getLocale(lang);
+  const r = t.subtools.resize;
   const widthInput = required<HTMLInputElement>('resize-width');
   const heightInput = required<HTMLInputElement>('resize-height');
   const keepAspect = required<HTMLInputElement>('resize-keep-aspect');
@@ -155,7 +166,7 @@ export function mountResizeControls(
     if (mode === 'percent') {
       const pct = parsePercent(percentInput.value);
       if (pct === undefined) {
-        return { error: 'Укажите масштаб в процентах от 1 до 1000.' };
+        return { error: r.errPercent };
       }
       return { mode: 'percent', percent: pct, keepAspect: true, quality, customQuality };
     }
@@ -165,10 +176,10 @@ export function mountResizeControls(
     const w = parsePositiveInt(widthInput);
     const h = parsePositiveInt(heightInput);
     if (Number.isNaN(w) || Number.isNaN(h)) {
-      return { error: 'Укажите ширину и высоту целыми числами от 1 до 8192 px.' };
+      return { error: r.errInts };
     }
     if (w === undefined && h === undefined) {
-      return { error: 'Укажите ширину или высоту в пикселях.' };
+      return { error: r.errNeedDim };
     }
     if (keepAspect.checked && !fitBounds.checked) {
       return driver === 'width' && w !== undefined
@@ -210,8 +221,8 @@ export function mountResizeControls(
       widthInput.placeholder = String(src.width);
       heightInput.placeholder = String(src.height);
     } else {
-      widthInput.placeholder = 'Авто';
-      heightInput.placeholder = 'Авто';
+      widthInput.placeholder = r.autoPlaceholder;
+      heightInput.placeholder = r.autoPlaceholder;
     }
 
     const opts = readOptions();
@@ -225,11 +236,11 @@ export function mountResizeControls(
       try {
         const out = resolveResizeSize(src, opts);
         const passthrough = out.width === src.width && out.height === src.height && (photo.mime === 'image/png' || !customQuality);
-        previewText = `${out.width} × ${out.height} px` + (passthrough ? ' · без перекодирования' : '');
+        previewText = `${out.width} × ${out.height} ${t.units.px}` + (passthrough ? r.noReencodeSuffix : '');
         if (distorts) {
           const ratioDiff = Math.abs(out.width / out.height - src.width / src.height);
           if (ratioDiff > 0.01) {
-            distortionWarning.textContent = `Пропорции изменятся (${src.width}×${src.height} → ${out.width}×${out.height}): изображение будет растянуто или сжато без обрезки.`;
+            distortionWarning.textContent = r.distortionLive(src.width, src.height, out.width, out.height);
           } else {
             distorts = false;
           }
@@ -237,13 +248,13 @@ export function mountResizeControls(
       } catch (error) {
         previewIsError = true;
         previewText = error instanceof ImageError && error.code === 'resize-limit'
-          ? 'Превышен предел 12 Мп / 8192 px'
-          : 'Проверьте параметры';
+          ? r.limitExceed
+          : r.checkParams;
       }
     }
     if (mode === 'pixels' && !keepAspect.checked && !photo?.header) distorts = true;
     if (mode === 'pixels' && !keepAspect.checked && ('error' in opts || !photo?.header)) {
-      distortionWarning.textContent = 'Сохранение пропорций отключено: если соотношение сторон не совпадёт с оригиналом, изображение будет растянуто или сжато.';
+      distortionWarning.textContent = r.distortionWarn;
     }
     distortionWarning.hidden = !(mode === 'pixels' && !keepAspect.checked && (distorts || 'error' in opts || !photo?.header));
     previewDims.textContent = previewText;

@@ -1,3 +1,4 @@
+import type { Lang } from '../i18n.ts';
 import type { FileIssue, ImageMime, LocalPhoto } from './types.ts';
 import { ImageError, readHeader } from './headers.ts';
 
@@ -6,10 +7,12 @@ export const maxFiles = 20;
 export const standardImages = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'] as const;
 export const heifImages = ['image/heic', 'image/heif'] as const;
 
-export function formatSize(bytes: number) {
+export function formatSize(bytes: number, lang: Lang = 'ru') {
   const scale = bytes >= 1024 * 1024 ? 1024 * 1024 : bytes >= 1024 ? 1024 : 1;
-  return new Intl.NumberFormat('ru', { maximumFractionDigits: scale === 1 ? 0 : 1 }).format(bytes / scale)
-    + (scale === 1 ? ' Б' : scale === 1024 ? ' КБ' : ' МБ');
+  const suffix = lang === 'en'
+    ? (scale === 1 ? ' B' : scale === 1024 ? ' KB' : ' MB')
+    : (scale === 1 ? ' Б' : scale === 1024 ? ' КБ' : ' МБ');
+  return new Intl.NumberFormat(lang, { maximumFractionDigits: scale === 1 ? 0 : 1 }).format(bytes / scale) + suffix;
 }
 
 export function sniff(bytes: Uint8Array): ImageMime | undefined {

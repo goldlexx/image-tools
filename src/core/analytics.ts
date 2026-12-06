@@ -1,0 +1,134 @@
+import type { ToolId } from '../tools.ts';
+
+export const CONSENT_STORAGE_KEY = 'image-tools.analytics-consent.v1';
+
+export type AnalyticsConsentState = 'allowed' | 'denied';
+export type AnalyticsGoal = 'tool_open' | 'tool_process' | 'tool_download' | 'support_click';
+
+type CounterCommand = (id: number, method: string, ...args: unknown[]) => void;
+type CounterStub = CounterCommand & { a: IArguments[]; l: number };
+
+declare global {
+  interface Window {
+    ym?: CounterCommand;
+  }
+}
+
+function readCounterId(): number | undefined {
+  const raw = import.meta.env.VITE_YM_ID;
+  if (!raw) return undefined;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+const counterId = readCounterId();
+const initialReferrer = typeof document !== 'undefined' ? document.referrer : '';
+
+let scriptEl: HTMLScriptElement | undefined;
+let loaded = false;
+let active = false;
+let storageFailed = false;
+let lastHitUrl = '';
+
+export function isCounterConfigured(): boolean {
+  return counterId !== undefined;
+}
+
+export function getAnalyticsConsent(): AnalyticsConsentState | null {
+  if (storageFailed) return 'denied';
+  try {
+    const val = localStorage.getItem(CONSENT_STORAGE_KEY);
+    return val === 'allowed' || val === 'denied' ? val : null;
+  } catch {
+    return 'denied';
+  }
+}
+
+function canTrack(): boolean {
+  return Boolean(counterId) && getAnalyticsConsent() === 'allowed';
+}
+
+function syncMetrica(pathname?: string) {
+  if (!counterId) return;
+  if (!canTrack()) {
+    if (active) {
+      window.ym?.(counterId, 'destruct');
+      active = false;
+    }
+    return;
+  }
+
+  if (!scriptEl) {
+    if (!window.ym) {
+      const queue: CounterStub = Object.assign(
+        function () {
+          queue.a.push(arguments);
+        },
+        { a: [] as IArguments[], l: Date.now() },
+      );
+      window.ym = queue;
+    }
+    scriptEl = document.createElement('script');
+    scriptEl.async = true;
+    scriptEl.referrerPolicy = 'strict-origin-when-cross-origin';
+    scriptEl.src = 'https://mc.yandex.ru/metrika/tag.js';
+    scriptEl.onload = () => {
+      loaded = true;
+      syncMetrica(lastHitUrl || (location.pathname + location.search));
+    };
+    scriptEl.onerror = () => {
+      scriptEl?.remove();
+      scriptEl = undefined;
+    };
+    document.head.append(scriptEl);
+  }
+
+  if (!loaded || !window.ym) return;
+
+  if (!active) {
+    // Strictly disable Webvisor, clickmap, link tracking, and YTM without explicit behavioral consent.
+    window.ym(counterId, 'init', {
+      defer: true,
+      clickmap: false,
+      trackLinks: false,
+      accurateTrackBounce: true,
+      webvisor: false,
+      ecommerce: false,
+      sendTitle: false,
+      disableYtm: true,
+    });
+    active = true;
+  }
+
+  const target = pathname ?? (location.pathname + location.search);
+  if (target && target !== lastHitUrl) {
+    const referer = lastHitUrl ? location.origin + lastHitUrl : initialReferrer;
+    window.ym(counterId, 'hit', location.origin + target, { referer });
+    lastHitUrl = target;
+  }
+}
+
+export function setAnalyticsConsent(value: AnalyticsConsentState): AnalyticsConsentState {
+  try {
+    localStorage.setItem(CONSENT_STORAGE_KEY, value);
+    storageFailed = false;
+  } catch {
+    storageFailed = true;
+  }
+  syncMetrica();
+  return getAnalyticsConsent() ?? 'denied';
+}
+
+export function trackPageView(pathname: string) {
+  if (!counterId) return;
+  if (canTrack()) syncMetrica(pathname);
+  else lastHitUrl = pathname;
+}
+
+export function trackGoal(
+  goal: AnalyticsGoal,
+  params?: { tool?: ToolId | 'home'; lang?: 'ru' | 'en'; files?: number; batch?: 'zip' },
+) {
+  if (!counterId || !active || !canTrack()) return;
+  window.ym?.(counterId, 'reachGoal', goal, params);
+}

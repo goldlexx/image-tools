@@ -1,9 +1,12 @@
+import { trackGoal } from '../core/analytics.ts';
 import { COLLAGE_MIN_FILES } from '../core/collage.ts';
 import { runFile } from '../core/engine.ts';
 import { describeIssue } from '../core/errors.ts';
 import { formatSize, maxFileBytes } from '../core/files.ts';
 import { ImageError, orientedSize } from '../core/headers.ts';
 import type { AdjustOptions, Artifact, CollageOptions, ConvertOptions, CropOptions, HeifOptions, LocalPhoto, PdfOptions, RemoveExifOptions, ResizeOptions, RotateOptions, WatermarkOptions, WorkRequest } from '../core/types.ts';
+import { buildZipBlob } from '../core/zip.ts';
+import { getLocale, type Lang } from '../i18n.ts';
 import { mountAdjustControls } from './adjust.ts';
 import { mountCollageControls } from './collage.ts';
 import { required } from './dom.ts';
@@ -16,56 +19,60 @@ import { mountResizeControls } from './resize.ts';
 import { mountRotateControls } from './rotate.ts';
 import { mountWatermarkControls } from './watermark.ts';
 
-export const compressionNote = 'Перекодирование может удалить метаданные и изменить цветовой профиль. Размер результата зависит от снимка.';
-export const targetNote = 'Подбирает максимальное качество под лимит размера. Разрешение не уменьшается без вашего согласия.';
+export const compressionNote = getLocale('ru').tools.compress.note;
+export const targetNote = getLocale('ru').tools['compress-target'].note;
 
-export function compressionFields() {
+export function compressionFields(lang: Lang = 'ru') {
+  const t = getLocale(lang);
+  const c = t.comp;
   return `
     <div class="u-field" id="quality-presets">
-      <span class="u-label">Быстрые задачи</span>
-      <div class="u-preset-list" role="group" aria-label="Пресеты">
-        <button type="button" class="u-chip" data-quality="80" data-width="2560">Для сайта · 80%, до 2560 px</button>
-        <button type="button" class="u-chip" data-quality="45" data-width="1920">Для мессенджера · 45%, до 1920 px</button>
+      <span class="u-label">${c.presetsLabel}</span>
+      <div class="u-preset-list" role="group" aria-label="${c.presetsAria}">
+        <button type="button" class="u-chip" data-quality="80" data-width="2560">${c.presetWeb}</button>
+        <button type="button" class="u-chip" data-quality="45" data-width="1920">${c.presetMessenger}</button>
       </div>
     </div>
     <div class="u-field" id="quality-wrap">
-      <label class="u-row-between u-label" for="quality">Качество JPEG и WebP <output class="u-badge t-num" id="quality-value" for="quality">80%</output></label>
+      <label class="u-row-between u-label" for="quality">${c.qualityJpgWebp} <output class="u-badge t-num" id="quality-value" for="quality">80%</output></label>
       <input id="quality" type="range" min="15" max="100" value="80" class="range-input">
     </div>
-    <div class="u-field"><span class="u-label">Формат результата</span><span id="same-format">Как у оригинала</span></div>
+    <p class="u-note" id="compress-png-note" hidden>${c.pngCompressNote}</p>
+    <div class="u-field"><span class="u-label">${c.outputFormat}</span><span id="same-format">${c.sameAsOriginal}</span></div>
     <label class="u-field">
-      <span class="u-label">Ширина не более</span>
-      <select class="select" id="max-width"><option value="0">Оригинальный размер</option><option value="2560">2560 px</option><option value="1920">1920 px</option><option value="1200">1200 px</option></select>
+      <span class="u-label">${c.maxWidth}</span>
+      <select class="select" id="max-width"><option value="0">${c.originalSizeOpt}</option><option value="2560">2560 ${t.units.px}</option><option value="1920">1920 ${t.units.px}</option><option value="1200">1200 ${t.units.px}</option></select>
     </label>`;
 }
 
-export function targetFields() {
+export function targetFields(lang: Lang = 'ru') {
+  const t = getLocale(lang);
+  const c = t.comp;
   return `
     <div class="u-field" id="target-presets">
-      <span class="u-label">Быстрые значения</span>
-      <div class="u-target-presets" role="group" aria-label="Целевой размер">
+      <span class="u-label">${c.targetPresets}</span>
+      <div class="u-target-presets" role="group" aria-label="${c.targetAria}">
         ${[500, 300, 200, 100, 50].map(kib =>
-          `<button type="button" class="u-chip u-chip--compact ${kib === 200 ? 'is-active' : ''}" data-target="${kib}" data-unit="KiB">${kib} КБ</button>`).join('')}
+          `<button type="button" class="u-chip u-chip--compact ${kib === 200 ? 'is-active' : ''}" data-target="${kib}" data-unit="KiB">${kib} ${t.units.KiB}</button>`).join('')}
       </div>
     </div>
     <div class="u-field">
-      <label class="u-label" for="target-size">Максимальный размер файла</label>
+      <label class="u-label" for="target-size">${c.targetMaxLabel}</label>
       <div class="u-target-row">
         <input id="target-size" type="number" class="input t-num" value="200" min="1" max="51200" step="1">
-        <select id="target-unit" class="select u-unit-select" aria-label="Единицы измерения">
-          <option value="KiB" selected>КБ</option>
-          <option value="MiB">МБ</option>
+        <select id="target-unit" class="select u-unit-select" aria-label="${c.targetUnitAria}">
+          <option value="KiB" selected>${t.units.KiB}</option>
+          <option value="MiB">${t.units.MiB}</option>
         </select>
       </div>
     </div>
-    <div class="u-field"><span class="u-label">Формат результата</span><span id="same-format">Как у оригинала</span></div>
+    <div class="u-field"><span class="u-label">${c.outputFormat}</span><span id="same-format">${c.sameAsOriginal}</span></div>
     <label class="u-field u-setting-check">
-      <span class="u-label">Уменьшать разрешение при необходимости</span>
+      <span class="u-label">${c.allowResizeCheck}</span>
       <input type="checkbox" id="allow-resize">
     </label>`;
 }
 
-const bytes = new Intl.NumberFormat('ru');
 const format = (mime: string) =>
   mime === 'image/jpeg' ? 'JPEG'
     : mime === 'image/png' ? 'PNG'
@@ -74,6 +81,15 @@ const format = (mime: string) =>
           : mime === 'image/heif' ? 'HEIF'
             : 'WebP';
 
+export interface CompressionDockState {
+  running: boolean;
+  canStart: boolean;
+  hasDownload: boolean;
+  hasDownloadAll: boolean;
+  readyCount: number;
+  statusText: string;
+}
+
 export function mountCompression(
   photos: LocalPhoto[],
   selected: () => LocalPhoto | undefined,
@@ -81,7 +97,12 @@ export function mountCompression(
   checking: () => boolean,
   mode: 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' | 'rotate' | 'adjust' | 'photo-to-pdf' | 'watermark' | 'remove-exif' | 'collage' | 'heic-to-jpg' = 'compress',
   pdfNav?: { getIndex: () => number; moveBy: (delta: -1 | 1) => void },
+  lang: Lang = 'ru',
+  onStateChange?: (dock: CompressionDockState) => void,
 ) {
+  const t = getLocale(lang);
+  const c = t.comp;
+  const bytes = new Intl.NumberFormat(lang);
   const targetMode = mode === 'compress-target';
   const resizeMode = mode === 'resize';
   const convertMode = mode === 'convert';
@@ -95,33 +116,37 @@ export function mountCompression(
   const heicMode = mode === 'heic-to-jpg';
   const aggregateMode = pdfMode || collageMode;
   const stages = {
-    read: targetMode || pdfMode || collageMode ? 'Подготовка' : 'Проверка файла',
-    decode: 'Декодирование',
-    transform: resizeMode ? 'Изменение размера'
-      : cropMode ? 'Обрезка изображения'
-        : rotateMode ? 'Поворот и отражение'
-          : adjustMode ? 'Коррекция цвета'
-            : watermarkMode ? 'Нанесение знака'
-              : removeExifMode ? 'Удаление метаданных'
-                : collageMode ? 'Размещение в коллаже'
-                  : pdfMode ? 'Подготовка страницы'
-                    : 'Подготовка изображения',
-    search: 'Подбор качества',
-    resize: 'Уменьшение разрешения',
-    encode: pdfMode ? 'Сборка PDF' : collageMode ? 'Сохранение коллажа' : 'Кодирование',
-    export: 'Проверка результата',
+    read: targetMode || pdfMode || collageMode ? c.stagesMode.prepare : c.stagesMode.check,
+    decode: c.stages.decode,
+    transform: resizeMode ? c.stagesMode.resize
+      : cropMode ? c.stagesMode.crop
+        : rotateMode ? c.stagesMode.rotate
+          : adjustMode ? c.stagesMode.adjust
+            : watermarkMode ? c.stagesMode.watermark
+              : removeExifMode ? c.stagesMode.removeExif
+                : collageMode ? c.stagesMode.collageAdd
+                  : pdfMode ? c.stagesMode.pdfPage
+                    : c.stagesMode.imagePrep,
+    search: c.stages.search,
+    resize: c.stages.resize,
+    encode: pdfMode ? c.stagesMode.pdfEncode : collageMode ? c.stagesMode.collageEncode : c.stages.encode,
+    export: c.stages.export,
   };
   const panel = required<HTMLFieldSetElement>('compress-settings');
   const start = required<HTMLButtonElement>('compress-start');
   const cancel = required<HTMLButtonElement>('compress-cancel');
   const reset = required<HTMLButtonElement>('compress-reset');
   const download = required<HTMLButtonElement>('compress-download');
+  const downloadAll = document.getElementById('compress-download-all') as HTMLButtonElement | null;
+  const downloadAllLabel = document.getElementById('compress-download-all-label');
   const quality = document.querySelector<HTMLInputElement>('#quality');
   const width = document.querySelector<HTMLSelectElement>('#max-width');
+  const pngNote = document.getElementById('compress-png-note');
   const targetSize = document.querySelector<HTMLInputElement>('#target-size');
   const targetUnit = document.querySelector<HTMLSelectElement>('#target-unit');
   const allowResize = document.querySelector<HTMLInputElement>('#allow-resize');
   const resizeRetry = document.querySelector<HTMLButtonElement>('#target-resize-retry');
+  const widthRetry = document.querySelector<HTMLButtonElement>('#compress-width-retry');
   const status = required('compression-state');
   const taskStatus = required('compression-feedback');
   const errorStatus = required('compression-error');
@@ -135,6 +160,7 @@ export function mountCompression(
   const states = new Map<LocalPhoto, string>();
   const errors = new Map<LocalPhoto, string>();
   const resizeNeeded = new Set<LocalPhoto>();
+  const widthRetryNeeded = new Set<LocalPhoto>();
   const downloadUrls = new Map<LocalPhoto, string>();
   let running: AbortController | undefined;
   let disposed = false;
@@ -147,6 +173,7 @@ export function mountCompression(
   let dirty = false;
   let aggregateResult: Artifact | undefined;
   let aggregateDownloadUrl: string | undefined;
+  let batchZipUrl: string | undefined;
   function releaseAggregate() {
     if (aggregateDownloadUrl) URL.revokeObjectURL(aggregateDownloadUrl);
     aggregateDownloadUrl = undefined;
@@ -159,15 +186,20 @@ export function mountCompression(
       }
       shown = undefined;
       const previewTag = document.getElementById('preview-tag');
-      if (previewTag) previewTag.textContent = 'Коллаж';
+      if (previewTag) previewTag.textContent = t.ws.tagCollage;
     }
   }
-  const resizeControls = resizeMode ? mountResizeControls(panel, selected, () => { inputError = ''; render(); }) : undefined;
-  const convertControls = convertMode ? mountConvertControls(panel, () => { inputError = ''; render(); }) : undefined;
-  const heifControls = heicMode ? mountHeifControls(panel, () => { inputError = ''; render(); }) : undefined;
-  const cropControls = cropMode ? mountCropControls(panel, preview, selected, () => { inputError = ''; render(); }) : undefined;
-  const rotateControls = rotateMode ? mountRotateControls(panel, preview, selected, () => { inputError = ''; if (results.size) dirty = true; render(); }) : undefined;
-  const adjustControls = adjustMode ? mountAdjustControls(panel, preview, selected, () => { inputError = ''; if (results.size) dirty = true; render(); }) : undefined;
+  const markDirty = () => {
+    inputError = '';
+    if (results.size) dirty = true;
+    render();
+  };
+  const resizeControls = resizeMode ? mountResizeControls(panel, selected, markDirty, lang) : undefined;
+  const convertControls = convertMode ? mountConvertControls(panel, markDirty, lang) : undefined;
+  const heifControls = heicMode ? mountHeifControls(panel, markDirty, lang) : undefined;
+  const cropControls = cropMode ? mountCropControls(panel, preview, selected, markDirty, lang) : undefined;
+  const rotateControls = rotateMode ? mountRotateControls(panel, preview, selected, markDirty, lang) : undefined;
+  const adjustControls = adjustMode ? mountAdjustControls(panel, preview, selected, markDirty, lang) : undefined;
   const pdfControls = pdfMode ? mountPdfControls(
     panel,
     preview,
@@ -176,9 +208,10 @@ export function mountCompression(
     () => pdfNav?.getIndex() ?? 0,
     delta => pdfNav?.moveBy(delta),
     () => { inputError = ''; releaseAggregate(); render(); },
+    lang,
   ) : undefined;
-  const watermarkControls = watermarkMode ? mountWatermarkControls(panel, preview, selected, () => { inputError = ''; if (results.size) dirty = true; render(); }) : undefined;
-  const removeExifControls = removeExifMode ? mountRemoveExifControls(panel, selected, () => { inputError = ''; if (results.size) dirty = true; render(); }) : undefined;
+  const watermarkControls = watermarkMode ? mountWatermarkControls(panel, preview, selected, markDirty, lang) : undefined;
+  const removeExifControls = removeExifMode ? mountRemoveExifControls(panel, selected, markDirty, lang) : undefined;
   const collageControls = collageMode ? mountCollageControls(
     panel,
     preview,
@@ -186,6 +219,7 @@ export function mountCompression(
     () => pdfNav?.getIndex() ?? 0,
     delta => pdfNav?.moveBy(delta),
     () => { inputError = ''; releaseAggregate(); render(); },
+    lang,
   ) : undefined;
 
   function endDrag(pointerId?: number) {
@@ -204,6 +238,10 @@ export function mountCompression(
   function releaseDownloads() {
     downloadUrls.forEach(url => URL.revokeObjectURL(url));
     downloadUrls.clear();
+    if (batchZipUrl) {
+      URL.revokeObjectURL(batchZipUrl);
+      batchZipUrl = undefined;
+    }
   }
   window.addEventListener('pagehide', releaseDownloads);
 
@@ -245,7 +283,7 @@ export function mountCompression(
       const photo = selected();
       if (goal && (!photo || !results.has(photo))) {
         const parsed = parseTargetBytes();
-        goal.textContent = parsed ? formatSize(parsed) : '—';
+        goal.textContent = parsed ? formatSize(parsed, lang) : '—';
       }
     }
   }
@@ -258,8 +296,10 @@ export function mountCompression(
     cancel.disabled = Boolean(running?.signal.aborted);
     panel.disabled = reset.disabled = !photo || Boolean(running);
     if (mode === 'compress') {
-      const showQuality = Boolean(photo && photo.mime !== 'image/png');
+      const isPng = Boolean(photo && photo.mime === 'image/png');
+      const showQuality = Boolean(photo && !isPng);
       required('quality-wrap').hidden = required('quality-presets').hidden = !showQuality;
+      if (pngNote) pngNote.hidden = !isPng;
     }
     if (resizeControls) {
       if (photo !== lastPhoto) {
@@ -286,14 +326,19 @@ export function mountCompression(
     const sameFormat = document.getElementById('same-format');
     if (sameFormat) {
       sameFormat.textContent = photo
-        ? 'Как у оригинала · ' + format(photo.mime) + ((targetMode || resizeMode || rotateMode || adjustMode || watermarkMode) && photo.mime === 'image/png' ? ' (без потерь)' : '')
-        : 'Как у оригинала';
+        ? `${c.sameAsOriginal} · ${format(photo.mime)}${(targetMode || resizeMode || rotateMode || adjustMode || watermarkMode) && photo.mime === 'image/png' ? c.losslessHint : ''}`
+        : c.sameAsOriginal;
     }
     progress.hidden = !running;
     const issue = inputError || (photo && errors.get(photo));
+    const photoState = photo ? states.get(photo) : undefined;
     const emptyHint = collageMode && photos.length === 1
-      ? 'Добавьте ещё фото (нужно от 2 до 9).'
-      : photo ? (issue ? '' : states.get(photo)) : 'Выберите фото.';
+      ? c.addMoreCollage
+      : dirty && !running
+        ? c.dirtyHint
+        : photo
+          ? (issue ? '' : (photos.length === 1 && photoState === c.done && total ? '' : photoState))
+          : c.choosePhotoHint;
     const summary = [total, emptyHint].filter(Boolean).join(' · ');
     if (status.textContent !== summary) status.textContent = summary;
     errorStatus.hidden = !issue;
@@ -301,13 +346,40 @@ export function mountCompression(
     if (resizeRetry) {
       resizeRetry.hidden = Boolean(running || !photo || !resizeNeeded.has(photo) || allowResize?.checked);
     }
+    if (widthRetry) {
+      const showWidthRetry = Boolean(!running && mode === 'compress' && photo && widthRetryNeeded.has(photo) && Number(width?.value ?? 0) === 0);
+      widthRetry.hidden = !showWidthRetry;
+      if (showWidthRetry) {
+        const headerW = photo?.header ? orientedSize(photo.header).width : 0;
+        const suggested = headerW > 2560 ? 2560 : 1200;
+        widthRetry.dataset.retryWidth = String(suggested);
+        widthRetry.textContent = t.ws.limitWidthRetry(suggested);
+      }
+    }
     document.querySelectorAll<HTMLElement>('#queue-tabs [data-file-state]').forEach((item, index) => {
-      item.textContent = states.get(photos[index]) ?? 'Файл загружен';
+      item.textContent = states.get(photos[index]) ?? c.loaded;
     });
 
     const activeResult = aggregateMode ? aggregateResult : (dirty ? undefined : result);
+    const readyResults = aggregateMode ? [] : photos.map(p => results.get(p)).filter((r): r is Artifact => Boolean(r));
+    const showDownloadAll = !aggregateMode && !dirty && !running && readyResults.length > 1;
     download.hidden = !activeResult;
+    if (downloadAll) {
+      downloadAll.hidden = !showDownloadAll;
+      if (showDownloadAll && downloadAllLabel) downloadAllLabel.textContent = t.ws.downloadAll(readyResults.length);
+    }
+    start.className = activeResult ? 'btn btn--secondary' : 'btn btn--primary';
+    download.className = (!showDownloadAll && activeResult) ? 'btn btn--primary' : 'btn btn--secondary';
+    if (downloadAll) downloadAll.className = showDownloadAll ? 'btn btn--primary' : 'btn btn--secondary';
     if (comparison) comparison.hidden = !activeResult;
+    onStateChange?.({
+      running: Boolean(running),
+      canStart: !start.disabled,
+      hasDownload: Boolean(activeResult),
+      hasDownloadAll: showDownloadAll,
+      readyCount: readyResults.length,
+      statusText: summary,
+    });
     const warning = required('size-warning');
     const resultSize = required('result-size');
     const savings = document.getElementById('savings');
@@ -325,8 +397,8 @@ export function mountCompression(
     if (targetGoal) {
       const activeTarget = photo ? usedTargets.get(photo) : undefined;
       const previewTarget = activeTarget ?? parseTargetBytes();
-      targetGoal.textContent = previewTarget ? formatSize(previewTarget) : '—';
-      if (previewTarget) targetGoal.title = bytes.format(previewTarget) + ' Б';
+      targetGoal.textContent = previewTarget ? formatSize(previewTarget, lang) : '—';
+      if (previewTarget) targetGoal.title = bytes.format(previewTarget) + ' ' + t.units.B;
       else targetGoal.removeAttribute('title');
     }
     if (resultRes) resultRes.textContent = '—';
@@ -335,32 +407,32 @@ export function mountCompression(
       if (pdfPages) pdfPages.textContent = photos.length ? String(photos.length) : '—';
       if (resultRes) resultRes.textContent = pdfControls.describeFormat();
       if (aggregateResult) {
-        resultSize.textContent = formatSize(aggregateResult.blob.size);
-        resultSize.title = bytes.format(aggregateResult.blob.size) + ' Б';
+        resultSize.textContent = formatSize(aggregateResult.blob.size, lang);
+        resultSize.title = bytes.format(aggregateResult.blob.size) + ' ' + t.units.B;
       }
     } else if (collageMode && collageControls) {
       if (pdfPages) pdfPages.textContent = photos.length ? String(photos.length) : '—';
       if (resultRes) {
         resultRes.textContent = aggregateResult
-          ? `${aggregateResult.width} × ${aggregateResult.height} px · ${format(aggregateResult.blob.type)}`
+          ? `${aggregateResult.width} × ${aggregateResult.height} ${t.units.px} · ${format(aggregateResult.blob.type)}`
           : collageControls.describeOutput();
       }
       if (aggregateResult) {
-        resultSize.textContent = formatSize(aggregateResult.blob.size);
-        resultSize.title = bytes.format(aggregateResult.blob.size) + ' Б';
+        resultSize.textContent = formatSize(aggregateResult.blob.size, lang);
+        resultSize.title = bytes.format(aggregateResult.blob.size) + ' ' + t.units.B;
       }
-    } else if (result) {
+    } else if (result && !dirty) {
       const difference = photo.original.size - result.blob.size;
-      const percent = new Intl.NumberFormat('ru', {maximumFractionDigits: 2}).format(100 * difference / photo.original.size);
+      const percent = new Intl.NumberFormat(lang, {maximumFractionDigits: 2}).format(100 * difference / photo.original.size);
       resultSize.textContent = targetMode || resizeMode || cropMode
-        ? `${formatSize(result.blob.size)} · ${format(result.blob.type)}`
-        : `${formatSize(result.blob.size)} · ${result.width} × ${result.height} px · ${format(result.blob.type)}`;
-      resultSize.title = bytes.format(result.blob.size) + ' Б';
+        ? `${formatSize(result.blob.size, lang)} · ${format(result.blob.type)}`
+        : `${formatSize(result.blob.size, lang)} · ${result.width} × ${result.height} ${t.units.px} · ${format(result.blob.type)}`;
+      resultSize.title = bytes.format(result.blob.size) + ' ' + t.units.B;
       if (savings && resizeMode) {
         const src = photo.header ? orientedSize(photo.header) : { width: result.width, height: result.height };
         const pctW = Math.round(result.width * 1000 / src.width) / 10;
         const pctH = Math.round(result.height * 1000 / src.height) / 10;
-        const pctFmt = new Intl.NumberFormat('ru', { maximumFractionDigits: 1 });
+        const pctFmt = new Intl.NumberFormat(lang, { maximumFractionDigits: 1 });
         if (result.width === src.width && result.height === src.height) {
           savings.textContent = '100% (0%)';
         } else if (Math.abs(pctW - pctH) <= 0.5) {
@@ -369,31 +441,31 @@ export function mountCompression(
         } else {
           savings.textContent = `${pctFmt.format(pctW)}% × ${pctFmt.format(pctH)}%`;
         }
-        savings.title = `${src.width}×${src.height} → ${result.width}×${result.height} px`;
+        savings.title = `${src.width}×${src.height} → ${result.width}×${result.height} ${t.units.px}`;
       } else if (removeExifMode && savings) {
         const meta = result.metadata;
         if (meta?.mode === 'binary') {
-          savings.textContent = meta.removedBytes > 0 ? formatSize(meta.removedBytes) : '0 Б (не найдены)';
-          savings.title = bytes.format(meta.removedBytes) + ' Б';
+          savings.textContent = meta.removedBytes > 0 ? formatSize(meta.removedBytes, lang) : c.noMetaRemoved;
+          savings.title = bytes.format(meta.removedBytes) + ' ' + t.units.B;
         } else {
-          savings.textContent = difference > 0 ? formatSize(difference) : 'Очищено';
+          savings.textContent = difference > 0 ? formatSize(difference, lang) : c.cleaned;
         }
       } else if (savings) {
-        savings.textContent = `${difference < 0 ? '−' : ''}${formatSize(Math.abs(difference))} (${percent}%)`;
-        savings.title = bytes.format(difference) + ' Б';
+        savings.textContent = `${difference < 0 ? '−' : ''}${formatSize(Math.abs(difference), lang)} (${percent}%)`;
+        savings.title = bytes.format(difference) + ' ' + t.units.B;
       }
-      if (resultRes) resultRes.textContent = `${result.width} × ${result.height} px`;
+      if (resultRes) resultRes.textContent = `${result.width} × ${result.height} ${t.units.px}`;
       if (resultQual) {
         if (removeExifMode && result.metadata) {
           resultQual.textContent = result.metadata.mode === 'binary'
-            ? 'Без перекодирования' + (result.metadata.keptIcc ? ' · ICC сохранён' : '')
-            : 'Поворот EXIF · перекодировано';
+            ? c.noReencode + (result.metadata.keptIcc ? c.iccKept : '')
+            : c.exifReencoded;
         } else {
           const qualLabel = result.passthrough
-            ? 'Без перекодирования'
+            ? c.noReencode
             : result.quality !== undefined
               ? result.quality + '%'
-              : 'Без потерь';
+              : c.lossless;
           resultQual.textContent = `${qualLabel} · ${format(result.blob.type)}`;
         }
       }
@@ -402,38 +474,38 @@ export function mountCompression(
       } else if (removeExifMode) {
         if (result.metadata?.mode === 'reencoded') {
           warning.hidden = false;
-          warning.textContent = 'Файл содержал EXIF-ориентацию: кадр повёрнут и перекодирован для сохранения правильного положения без метаданных.';
+          warning.textContent = c.warnExifRotated;
         } else if (result.metadata?.mode === 'binary' && result.metadata.removedBytes === 0) {
           warning.hidden = false;
-          warning.textContent = 'Удаляемые метаданные не обнаружены — файл возвращён без перекодирования.';
+          warning.textContent = c.warnNoMetaFound;
         } else {
           warning.hidden = true;
         }
       } else if (resizeMode) {
         warning.hidden = !result.passthrough && difference >= 0;
         warning.textContent = result.passthrough
-          ? 'Размеры и параметры не изменились — исходный файл возвращён без перекодирования.'
-          : 'Файл сохранён в выбранном разрешении; вес больше оригинала из-за параметров кодирования или увеличения.';
+          ? c.warnUnchanged
+          : c.warnResizeLarger;
       } else if (convertMode || heicMode) {
         warning.hidden = !result.passthrough && difference >= 0;
         warning.textContent = heicMode
-          ? 'Размер JPG больше исходного HEIC/HEIF из-за особенностей сжатия форматов.'
+          ? c.warnHeicLarger
           : result.passthrough
-            ? 'Файл уже в формате PNG — исходный файл возвращён без перекодирования.'
-            : 'Размер после конвертации больше исходного из-за особенностей выбранного формата.';
+            ? c.warnAlreadyPng
+            : c.warnConvertLarger;
       } else if (rotateMode || adjustMode) {
         warning.hidden = !result.passthrough;
-        warning.textContent = 'Параметры не изменились — исходный файл возвращён без перекодирования.';
+        warning.textContent = c.warnUnchanged;
       } else if (watermarkMode) {
         warning.hidden = true;
       } else {
         warning.hidden = difference > 0;
         if (targetMode) {
           warning.textContent = difference < 0
-            ? 'Результат больше оригинала, но укладывается в целевой размер.'
-            : 'Исходный файл уже не превышает целевой размер и возвращён без перекодирования.';
+            ? c.warnTargetLargerFits
+            : c.warnTargetAlreadySmaller;
         } else {
-          warning.textContent = difference < 0 ? 'Результат больше оригинала.' : 'Размер результата равен оригиналу.';
+          warning.textContent = difference < 0 ? c.warnResultLarger : c.warnResultEqual;
         }
       }
     }
@@ -452,7 +524,7 @@ export function mountCompression(
     shown = visible;
     resultUrl = URL.createObjectURL(visible.blob);
     const image = new Image();
-    image.alt = collageMode ? 'Готовый коллаж' : 'Обработанное фото';
+    image.alt = collageMode ? t.ws.collageResultAlt : t.ws.comparisonResultAlt;
     image.draggable = false;
     image.src = resultUrl;
     if (visible.blob.type === 'image/avif') {
@@ -471,7 +543,7 @@ export function mountCompression(
     if (collageControls) {
       collageControls.setResultImage(image);
       const previewTag = document.getElementById('preview-tag');
-      if (previewTag) previewTag.textContent = 'Результат';
+      if (previewTag) previewTag.textContent = t.ws.tagResult;
       return;
     }
     if (cropControls) {
@@ -484,7 +556,7 @@ export function mountCompression(
     image.className = 'u-split__img u-result';
     const label = document.createElement('span');
     label.className = 'u-tag u-tag-result';
-    label.textContent = 'Результат';
+    label.textContent = t.ws.tagResult;
     required('comparison-image').append(image, label);
     setComparison(Number(split?.value ?? 50));
   }
@@ -556,9 +628,10 @@ export function mountCompression(
   split?.addEventListener('input', () => setComparison(Number(split.value)));
   if (split) setComparison(Number(split.value));
   updateOptions();
-  quality?.addEventListener('input', updateOptions);
-  width?.addEventListener('change', updateOptions);
-  targetSize?.addEventListener('input', () => { updateOptions(); render(); });
+  quality?.addEventListener('input', () => { updateOptions(); markDirty(); });
+  width?.addEventListener('change', () => { updateOptions(); markDirty(); });
+  allowResize?.addEventListener('change', markDirty);
+  targetSize?.addEventListener('input', () => { updateOptions(); markDirty(); });
   targetUnit?.addEventListener('change', () => {
     if (!targetSize || !targetUnit) return;
     const current = Number(targetSize.value);
@@ -578,7 +651,7 @@ export function mountCompression(
       }
     }
     updateOptions();
-    render();
+    markDirty();
   });
   panel.addEventListener('click', event => {
     const preset = (event.target as Element).closest<HTMLButtonElement>('[data-quality]');
@@ -586,6 +659,7 @@ export function mountCompression(
       quality.value = preset.dataset.quality;
       width.value = preset.dataset.width;
       updateOptions();
+      markDirty();
       return;
     }
     const targetPreset = (event.target as Element).closest<HTMLButtonElement>('[data-target]');
@@ -598,18 +672,22 @@ export function mountCompression(
       }
       targetSize.value = targetPreset.dataset.target;
       updateOptions();
-      render();
+      markDirty();
     }
   });
   reset.addEventListener('click', () => {
     if (resizeMode) {
       resizeControls?.reset();
+      if (results.size) dirty = true;
     } else if (convertMode) {
       convertControls?.reset();
+      if (results.size) dirty = true;
     } else if (heicMode) {
       heifControls?.reset();
+      if (results.size) dirty = true;
     } else if (cropMode) {
       cropControls?.reset();
+      if (results.size) dirty = true;
     } else if (rotateMode) {
       rotateControls?.reset();
       if (results.size) dirty = true;
@@ -635,9 +713,11 @@ export function mountCompression(
       targetSize.step = '1';
       targetSize.value = '200';
       allowResize.checked = false;
+      if (results.size) dirty = true;
     } else if (quality && width) {
       quality.value = '80';
       width.value = '0';
+      if (results.size) dirty = true;
     }
     updateOptions();
     render();
@@ -645,13 +725,22 @@ export function mountCompression(
   resizeRetry?.addEventListener('click', () => {
     if (!allowResize) return;
     allowResize.checked = true;
+    dirty = false;
+    start.click();
+  });
+  widthRetry?.addEventListener('click', () => {
+    if (!width) return;
+    const retryW = widthRetry.dataset.retryWidth || '2560';
+    width.value = retryW;
+    updateOptions();
+    dirty = false;
     start.click();
   });
   start.addEventListener('click', async () => {
     if (running || checking() || !photos.length) return;
     const targetBytes = targetMode ? parseTargetBytes() : 0;
     if (targetMode && !targetBytes) {
-      inputError = 'Укажите целевой размер от 1 КБ до 50 МБ.';
+      inputError = c.invalidTargetRange;
       render();
       targetSize?.focus();
       taskStatus.scrollIntoView({block:'nearest'});
@@ -723,9 +812,10 @@ export function mountCompression(
     usedTargets.clear();
     errors.clear();
     resizeNeeded.clear();
-    photos.forEach(photo => states.set(photo, 'В очереди'));
+    widthRetryNeeded.clear();
+    photos.forEach(photo => states.set(photo, c.queued));
     let done = 0, success = 0;
-    total = pdfMode ? `Страниц: ${photos.length}` : collageMode ? `Фото: ${photos.length}` : `0 из ${photos.length} завершено`;
+    total = pdfMode ? c.pdfCountInit(photos.length) : collageMode ? c.collageCountInit(photos.length) : c.progressCount(0, photos.length);
     redraw();
     cancel.focus({preventScroll:true});
     taskStatus.scrollIntoView({block:'nearest'});
@@ -741,32 +831,33 @@ export function mountCompression(
           const idx = Math.min(photos.length - 1, Math.max(0, event.completed));
           if (event.stage === 'read' || event.stage === 'transform') {
             photos.forEach((p, i) => {
-              if (i < idx) states.set(p, pdfMode ? 'Встроено' : 'Добавлено');
+              if (i < idx) states.set(p, pdfMode ? c.pdfEmbedded : c.collageAdded);
               else if (i === idx) states.set(p, stages[event.stage]);
             });
-            total = `${pdfMode ? 'Страница' : 'Фото'} ${idx + 1} из ${photos.length}`;
+            total = pdfMode ? c.pdfPageProgress(idx + 1, photos.length) : c.collagePhotoProgress(idx + 1, photos.length);
           } else {
-            photos.forEach(p => states.set(p, pdfMode ? 'Встроено' : 'Добавлено'));
+            photos.forEach(p => states.set(p, pdfMode ? c.pdfEmbedded : c.collageAdded));
             total = stages[event.stage];
           }
           render();
         });
         controller.signal.throwIfAborted();
         aggregateResult = result;
-        photos.forEach(p => states.set(p, pdfMode ? 'В PDF' : 'В коллаже'));
-        total = pdfMode ? `PDF готов · ${photos.length} стр.` : `Коллаж готов · ${photos.length} фото`;
+        photos.forEach(p => states.set(p, pdfMode ? c.inPdf : c.inCollage));
+        total = pdfMode ? c.pdfReady(photos.length) : c.collageReady(photos.length);
+        trackGoal('tool_process', { tool: mode, files: photos.length });
       } catch (error) {
         if (!controller.signal.aborted) {
           const code = error instanceof ImageError ? error.code : (pdfMode ? 'pdf-failed' : 'collage-failed');
-          inputError = describeIssue({code});
-          photos.forEach(p => states.set(p, 'Ошибка'));
+          inputError = describeIssue({code}, lang);
+          photos.forEach(p => states.set(p, c.errorWord));
           total = '';
         }
       }
       if (disposed) return;
       if (controller.signal.aborted) {
-        photos.forEach(p => states.set(p, 'Отменено'));
-        total = 'Отменено';
+        photos.forEach(p => states.set(p, c.cancelled));
+        total = c.cancelled;
       }
       running = undefined;
       const restoreFocus = document.activeElement === cancel || document.activeElement === document.body;
@@ -811,31 +902,39 @@ export function mountCompression(
         retained += size;
         results.set(photo, result);
         if (targetMode) usedTargets.set(photo, targetBytes);
-        states.set(photo, 'Готово');
+        states.set(photo, c.done);
         success++;
       } catch (error) {
         if (controller.signal.aborted) break;
         const code = error instanceof ImageError ? error.code : 'encode-failed';
-        const message = describeIssue({code});
+        const message = describeIssue({code}, lang);
         states.set(photo, message);
         errors.set(photo, message);
         if (code === 'target-resize-needed' || code === 'target-png-resize-needed' || code === 'target-worker-resize') {
           resizeNeeded.add(photo);
         }
+        if (mode === 'compress' && (code === 'worker-resize-required' || code === 'width-required' || code === 'resize-limit')) {
+          widthRetryNeeded.add(photo);
+        }
       }
       done++;
-      total = `${done} из ${photos.length} завершено`;
+      total = c.progressCount(done, photos.length);
       if (!disposed) render();
     }
     if (disposed) return;
-    for (const photo of photos.slice(done)) states.set(photo, 'Отменено');
-    total = controller.signal.aborted ? `Отменено · Готово ${success} из ${photos.length}`
-      : `Готово ${success} из ${photos.length}`;
+    for (const photo of photos.slice(done)) states.set(photo, c.cancelled);
+    total = controller.signal.aborted
+      ? c.cancelledCount(success, photos.length)
+      : success === 0 && photos.length > 0
+        ? c.failedCount(photos.length)
+        : c.doneCount(success, photos.length);
+    if (success > 0) trackGoal('tool_process', { tool: mode, files: success });
     running = undefined;
     const restoreFocus = document.activeElement === cancel || document.activeElement === document.body;
     redraw();
     if (restoreFocus) {
-      (download.hidden ? start : download).focus({preventScroll:true});
+      const targetFocus = downloadAll && !downloadAll.hidden ? downloadAll : (download.hidden ? start : download);
+      targetFocus.focus({preventScroll:true});
       taskStatus.scrollIntoView({block:'nearest'});
     }
   });
@@ -853,6 +952,7 @@ export function mountCompression(
       document.body.append(anchor);
       anchor.click();
       anchor.remove();
+      trackGoal('tool_download', { tool: mode });
       return;
     }
     const photo = selected();
@@ -869,6 +969,34 @@ export function mountCompression(
     document.body.append(anchor);
     anchor.click();
     anchor.remove();
+    trackGoal('tool_download', { tool: mode });
+  });
+  downloadAll?.addEventListener('click', async () => {
+    const readyResults = photos.map(p => results.get(p)).filter((r): r is Artifact => Boolean(r));
+    if (aggregateMode || dirty || running || readyResults.length < 2) return;
+    if (!batchZipUrl) {
+      downloadAll.disabled = true;
+      status.textContent = c.zipPacking;
+      try {
+        const zipBlob = await buildZipBlob(readyResults.map(r => ({ name: r.name, blob: r.blob })));
+        if (disposed) return;
+        batchZipUrl = URL.createObjectURL(zipBlob);
+      } catch {
+        inputError = c.zipFailed;
+        downloadAll.disabled = false;
+        render();
+        return;
+      }
+      downloadAll.disabled = false;
+    }
+    const anchor = document.createElement('a');
+    anchor.href = batchZipUrl;
+    anchor.download = `image-tools-${mode}.zip`;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    trackGoal('tool_download', { tool: mode, batch: 'zip', files: readyResults.length });
+    render();
   });
 
   return {
@@ -893,11 +1021,16 @@ export function mountCompression(
       const url = downloadUrls.get(photo);
       if (url) URL.revokeObjectURL(url);
       downloadUrls.delete(photo);
+      if (batchZipUrl) {
+        URL.revokeObjectURL(batchZipUrl);
+        batchZipUrl = undefined;
+      }
       results.delete(photo);
       usedTargets.delete(photo);
       states.delete(photo);
       errors.delete(photo);
       resizeNeeded.delete(photo);
+      widthRetryNeeded.delete(photo);
       collageControls?.forgetPhoto(photo);
       releaseAggregate();
       total = '';
@@ -912,6 +1045,7 @@ export function mountCompression(
       states.clear();
       errors.clear();
       resizeNeeded.clear();
+      widthRetryNeeded.clear();
       total = '';
       inputError = '';
       dirty = false;
@@ -929,6 +1063,7 @@ export function mountCompression(
       states.clear();
       errors.clear();
       resizeNeeded.clear();
+      widthRetryNeeded.clear();
       releaseResult();
       cropControls?.dispose();
       pdfControls?.dispose();
@@ -938,8 +1073,8 @@ export function mountCompression(
   };
 }
 
-export function printOriginal(photo: LocalPhoto) {
+export function printOriginal(photo: LocalPhoto, lang: Lang = 'ru') {
   if (!photo.header) return '';
   const {width, height} = orientedSize(photo.header);
-  return `${width} × ${height} px`;
+  return `${width} × ${height} ${getLocale(lang).units.px}`;
 }
