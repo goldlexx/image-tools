@@ -62,7 +62,7 @@ export function collageFields(lang: Lang = 'ru') {
       ${slider('collage-radius', l.radius, 0, 80, 0, ' ' + t.units.px)}
     </div>
     <div class="u-collage-fields" id="collage-panel-background" hidden>
-      <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="${l.background}">
+      <div class="u-fmt-grid u-fmt-grid--2" role="group" aria-label="${l.background}">
         ${(['solid', 'gradient', 'transparent', 'photo'] as const).map(mode => `<button type="button" class="u-fmt-btn ${mode === 'solid' ? 'is-active' : ''}" data-collage-bg-mode="${mode}" aria-pressed="${mode === 'solid'}">${l[mode]}</button>`).join('')}
       </div>
       <div class="u-field" id="collage-solid-controls">

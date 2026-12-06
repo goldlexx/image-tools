@@ -388,9 +388,10 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   assert.notDeepEqual(top, bottom, 'Gradient must be rendered into exported image');
   // Use any loaded photo as the background, and verify history and actual pixels.
   await page.locator('[data-collage-bg-mode="photo"]').click();
+  const initialBackgroundPhoto = await page.locator('#collage-bg-photo').inputValue();
   await page.locator('#collage-bg-photo').selectOption('2');
   await page.locator('#collage-undo').click();
-  assert.equal(await page.locator('#collage-bg-photo').inputValue(), '0');
+  assert.equal(await page.locator('#collage-bg-photo').inputValue(), initialBackgroundPhoto);
   await page.locator('#collage-redo').click();
   assert.equal(await page.locator('#collage-bg-photo').inputValue(), '2');
   await page.locator('#compress-start').click();
