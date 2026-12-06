@@ -400,4 +400,47 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   if (resultDir && engine === 'chromium') {
     await page.screenshot({ path: resolve(resultDir, 'collage-1440.png') });
   }
+
+  // Touch event sequence at a mobile viewport. These are synthetic browser
+  // pointer events, not a physical-device test.
+  const previousViewport = page.viewportSize();
+  await page.setViewportSize({width:390,height:844});
+  for (const section of ['format','layout','borders','background']) {
+    await page.locator('[data-collage-tab="' + section + '"]').click();
+    assert.equal(await page.locator('html').evaluate(el => el.scrollWidth), 390, 'Collage mobile overflow: ' + section);
+  }
+  await page.locator('[data-collage-tab="layout"]').click();
+  const canvas = page.locator('#collage-preview-canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  await canvas.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    const emit = (type,id,x,y) => el.dispatchEvent(new PointerEvent(type, {
+      pointerId:id, pointerType:'touch', button:0, buttons:type === 'pointerup' ? 0 : 1,
+      clientX:rect.left + rect.width*x, clientY:rect.top + rect.height*y, bubbles:true, cancelable:true,
+    }));
+    emit('pointerdown',1,.62,.5);
+    emit('pointermove',1,.71,.5);
+    emit('pointerup',1,.71,.5);
+  });
+  assert.ok(Number(await page.locator('#collage-hero').inputValue()) > 62, 'Touch divider must change the layout');
+  await canvas.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    const emit = (type,id,x,y) => el.dispatchEvent(new PointerEvent(type, {
+      pointerId:id,pointerType:'touch',button:0,buttons:type === 'pointerup' ? 0 : 1,
+      clientX:rect.left+rect.width*x,clientY:rect.top+rect.height*y,bubbles:true,cancelable:true,
+    }));
+    emit('pointerdown',2,.18,.5);
+    emit('pointerdown',3,.37,.5);
+    emit('pointermove',3,.51,.5);
+    emit('pointerup',3,.51,.5);
+    emit('pointerup',2,.18,.5);
+  });
+  assert.ok(Number(await page.locator('#collage-zoom').inputValue()) > 100, 'Two-pointer zoom must update the selected photo');
+  await page.locator('#collage-undo').click();
+  assert.equal(await page.locator('#collage-zoom').inputValue(),'100','Undo restores pre-gesture framing');
+  await page.locator('#collage-redo').click();
+  assert.ok(Number(await page.locator('#collage-zoom').inputValue()) > 100,'Redo restores gesture');
+  if (axeCheck) await axeCheck(page, 'Collage 2 mobile with photos and gesture settings');
+  if (resultDir && engine === 'chromium') await page.screenshot({path:resolve(resultDir,'collage-390.png')});
+  if (previousViewport) await page.setViewportSize(previousViewport);
 }
