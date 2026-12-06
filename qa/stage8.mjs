@@ -492,6 +492,24 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   // Touch event sequence at a mobile viewport. These are synthetic browser
   // pointer events, not a physical-device test.
   const previousViewport = page.viewportSize();
+  // A sticky mobile preview must not cover most of a short phone screen.
+  for (const [width,height] of [[320,568],[320,780],[360,660],[390,844],[430,932]]) {
+    await page.setViewportSize({width,height});
+    await page.locator('[data-collage-tab="borders"]').click();
+    const radius = page.locator('#collage-radius');
+    await radius.evaluate(el => el.scrollIntoView({block:'center'}));
+    const geometry = await page.locator('#collage-sticky').evaluate(el => {
+      const r=el.getBoundingClientRect();return {height:r.height, position:getComputedStyle(el).position};
+    });
+    assert.equal(geometry.position,'sticky');
+    assert.ok(geometry.height <= height * .45, 'Compact sticky preview on '+width+'x'+height);
+    assert.equal(await page.locator('html').evaluate(el=>el.scrollWidth),width);
+    await page.locator('[data-collage-tab="background"]').click();
+    await page.locator('[data-collage-bg-mode="solid"]').click();
+    const swatch=await page.locator('[data-collage-bg]').first().boundingBox();
+    assert.ok(swatch.width>=44&&swatch.height>=44,'Mobile palette touch targets');
+    await page.locator('[data-collage-bg-mode="transparent"]').click();
+  }
   await page.setViewportSize({width:390,height:844});
   for (const section of ['format','layout','borders','background']) {
     await page.locator('[data-collage-tab="' + section + '"]').click();

@@ -30,6 +30,8 @@ export function collageFields(lang: Lang = 'ru') {
   const slider = (id: string, label: string, min: number, max: number, value: number, suffix: string, step = 1) =>
     '<div class="u-field"><label class="u-row-between u-label" for="' + id + '">' + label + ' <output class="u-badge t-num" id="' + id + '-value" for="' + id + '">' + value + suffix + '</output></label><input id="' + id + '" type="range" min="' + min + '" max="' + max + '" value="' + value + '" step="' + step + '" class="range-input"></div>';
   return `
+    <div class="u-collage-history"><button class="btn btn--ghost btn--sm" type="button" id="collage-undo" disabled>${l.undo}</button><button class="btn btn--ghost btn--sm" type="button" id="collage-redo" disabled>${l.redo}</button></div>
+    <div class="u-field u-resize-preview-row"><span class="u-label">${c.expectedSize}</span><span class="t-num" id="collage-size-preview">—</span></div>
     <div class="u-collage-tabs" role="group" aria-label="${l.tabs}">
       ${sections.map(section => `<button type="button" class="u-chip ${section === 'layout' ? 'is-active' : ''}" data-collage-tab="${section}" aria-pressed="${section === 'layout'}" aria-controls="collage-panel-${section}">${l[section]}</button>`).join('')}
     </div>
@@ -109,8 +111,7 @@ export function collageFields(lang: Lang = 'ru') {
       <label class="u-row-between u-label" for="collage-quality">${c.qualityLabel} <output class="u-badge t-num" id="collage-quality-value" for="collage-quality">90%</output></label>
       <input id="collage-quality" type="range" min="15" max="100" step="1" value="90" class="range-input">
     </div>
-    <div class="u-collage-history"><button class="btn btn--ghost btn--sm" type="button" id="collage-undo" disabled>${l.undo}</button><button class="btn btn--ghost btn--sm" type="button" id="collage-redo" disabled>${l.redo}</button></div>
-    <div class="u-field u-resize-preview-row"><span class="u-label">${c.expectedSize}</span><span class="t-num" id="collage-size-preview">—</span></div>`;
+    `;
 }
 
 export function collageBarMarkup(lang: Lang = 'ru') {
