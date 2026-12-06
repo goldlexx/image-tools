@@ -1,16 +1,23 @@
-import type { HeifDecodedImage, HeifDecoderInstance, LibheifInstance } from 'libheif-js/libheif-wasm/libheif-bundle.mjs';
+import type { HeifDecodedImage, HeifDecoderInstance, LibheifInstance } from 'libheif-js/libheif-wasm/libheif.js';
 import { ImageError } from './headers.ts';
 
 let libheifPromise: Promise<LibheifInstance> | undefined;
 
 async function loadLibheif(): Promise<LibheifInstance> {
   if (!libheifPromise) {
-    libheifPromise = import('libheif-js/libheif-wasm/libheif-bundle.mjs')
-      .then(({ default: build }) => build())
-      .catch(error => {
-        libheifPromise = undefined;
-        throw error;
-      });
+    libheifPromise = (async () => {
+      const [{ default: build }, { default: wasmUrl }] = await Promise.all([
+        import('libheif-js/libheif-wasm/libheif.js'),
+        import('libheif-js/libheif-wasm/libheif.wasm?url'),
+      ]);
+      const response = await fetch(wasmUrl);
+      if (!response.ok) throw new Error('WASM fetch failed: ' + response.status);
+      const wasmBinary = new Uint8Array(await response.arrayBuffer());
+      return build({ wasmBinary });
+    })().catch(error => {
+      libheifPromise = undefined;
+      throw error;
+    });
   }
   return libheifPromise;
 }

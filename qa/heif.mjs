@@ -91,6 +91,7 @@ export async function verifyHeif(page, url, engine, resultDir, axeCheck) {
   // Test draggable comparison divider
   const divider = page.locator('#comparison-divider');
   await divider.waitFor({ state: 'visible' });
+  await divider.scrollIntoViewIfNeeded();
   const box = await divider.boundingBox();
   assert.ok(box && box.width > 0);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

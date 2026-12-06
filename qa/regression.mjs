@@ -19,7 +19,7 @@ export async function verifyRegression(page, url, engine, resultDir) {
   async function apply(width, count) {
     await page.locator('#max-width').selectOption(width);
     await start.click();
-    await page.waitForFunction(count => new RegExp('Готово \\d+ из ' + count + '(?: |$)').test(
+    await page.waitForFunction(count => new RegExp('(?:Готово \\d+ из ' + count + '(?: |$)|Ошибка обработки)').test(
       document.querySelector('#compression-state').textContent), count, {timeout:30000});
   }
   async function verifySize(width,height) {

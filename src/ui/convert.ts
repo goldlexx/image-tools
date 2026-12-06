@@ -1,20 +1,26 @@
 import type { ConvertMime, ConvertOptions } from '../core/types.ts';
+import { getLocale, type Lang } from '../i18n.ts';
 import { required } from './dom.ts';
 
-export const convertNote = 'Прозрачность сохраняется для PNG, WebP и AVIF; для JPG прозрачный фон заполняется белым. Для AVIF используется локальный кодек WebAssembly.';
+export const convertNote = getLocale('ru').tools.convert.note;
 
-const formatDescriptions: Record<ConvertMime, string> = {
-  'image/jpeg': 'JPG не поддерживает прозрачность: прозрачные области станут белыми.',
-  'image/png': 'PNG сохраняется без потери качества и с прозрачностью.',
-  'image/webp': 'WebP поддерживает прозрачность и сжатие с выбранным качеством.',
-  'image/avif': 'AVIF обеспечивает компактный размер с сохранением прозрачности (кодируется локально через WebAssembly).',
-};
+function descriptions(lang: Lang): Record<ConvertMime, string> {
+  const c = getLocale(lang).subtools.convert;
+  return {
+    'image/jpeg': c.descJpg,
+    'image/png': c.descPng,
+    'image/webp': c.descWebp,
+    'image/avif': c.descAvif,
+  };
+}
 
-export function convertFields() {
+export function convertFields(lang: Lang = 'ru') {
+  const c = getLocale(lang).subtools.convert;
+  const formatDescriptions = descriptions(lang);
   return `
     <div class="u-field">
-      <span class="u-label">Формат результата</span>
-      <div class="u-fmt-grid u-fmt-grid--4" role="group" aria-label="Формат результата">
+      <span class="u-label">${c.formatLabel}</span>
+      <div class="u-fmt-grid u-fmt-grid--4" role="group" aria-label="${c.formatAria}">
         <button type="button" class="u-fmt-btn" data-convert-format="image/jpeg" aria-pressed="false">JPG</button>
         <button type="button" class="u-fmt-btn" data-convert-format="image/png" aria-pressed="false">PNG</button>
         <button type="button" class="u-fmt-btn is-active" data-convert-format="image/webp" aria-pressed="true">WebP</button>
@@ -22,13 +28,14 @@ export function convertFields() {
       </div>
     </div>
     <div class="u-field" id="convert-quality-wrap">
-      <label class="u-row-between u-label" for="convert-quality">Качество JPG, WebP и AVIF <output class="u-badge t-num" id="convert-quality-value" for="convert-quality">85%</output></label>
+      <label class="u-row-between u-label" for="convert-quality">${c.qualityLabel} <output class="u-badge t-num" id="convert-quality-value" for="convert-quality">85%</output></label>
       <input id="convert-quality" type="range" min="15" max="100" value="85" class="range-input">
     </div>
     <p class="u-note" id="convert-format-note">${formatDescriptions['image/webp']}</p>`;
 }
 
-export function mountConvertControls(panel: HTMLFieldSetElement, onChanged: () => void) {
+export function mountConvertControls(panel: HTMLFieldSetElement, onChanged: () => void, lang: Lang = 'ru') {
+  const formatDescriptions = descriptions(lang);
   const qualityInput = required<HTMLInputElement>('convert-quality');
   const qualityValue = required('convert-quality-value');
   const qualityWrap = required('convert-quality-wrap');

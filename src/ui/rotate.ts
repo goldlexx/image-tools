@@ -1,37 +1,40 @@
 import { orientedSize } from '../core/headers.ts';
 import type { LocalPhoto, RotateAngle, RotateOptions } from '../core/types.ts';
+import { getLocale, type Lang } from '../i18n.ts';
 import { required } from './dom.ts';
 import { icon } from './icons.ts';
 
-export const rotateNote = 'Поворот и отражение выполняются локально с сохранением формата и прозрачности. При 0° без отражения файл возвращается без перекодирования.';
+export const rotateNote = getLocale('ru').tools.rotate.note;
 
 const angles: readonly RotateAngle[] = [0, 90, 180, 270];
 
-export function rotateFields() {
+export function rotateFields(lang: Lang = 'ru') {
+  const t = getLocale(lang);
+  const r = t.subtools.rotate;
   return `
     <div class="u-field">
-      <span class="u-label">Угол поворота</span>
-      <div class="u-fmt-grid u-fmt-grid--4" role="group" aria-label="Угол поворота">
+      <span class="u-label">${r.angleLabel}</span>
+      <div class="u-fmt-grid u-fmt-grid--4" role="group" aria-label="${r.angleAria}">
         ${angles.map(deg =>
           `<button type="button" class="u-fmt-btn ${deg === 90 ? 'is-active' : ''}" data-rotate-angle="${deg}" aria-pressed="${deg === 90}">${deg}°</button>`).join('')}
       </div>
     </div>
     <div class="u-field">
-      <span class="u-label">Зеркальное отражение</span>
-      <div class="u-flip-grid" role="group" aria-label="Зеркальное отражение">
-        <button type="button" class="u-fmt-btn u-flip-btn" id="rotate-flip-h" aria-pressed="false">${icon('flipH', 16)} Горизонтально</button>
-        <button type="button" class="u-fmt-btn u-flip-btn" id="rotate-flip-v" aria-pressed="false">${icon('flipV', 16)} Вертикально</button>
+      <span class="u-label">${r.flipLabel}</span>
+      <div class="u-flip-grid" role="group" aria-label="${r.flipAria}">
+        <button type="button" class="u-fmt-btn u-flip-btn" id="rotate-flip-h" aria-pressed="false">${icon('flipH', 16)} ${r.flipH}</button>
+        <button type="button" class="u-fmt-btn u-flip-btn" id="rotate-flip-v" aria-pressed="false">${icon('flipV', 16)} ${r.flipV}</button>
       </div>
     </div>
     <div class="u-field u-resize-preview-row">
-      <span class="u-label">Ожидаемый размер</span>
+      <span class="u-label">${r.expectedSize}</span>
       <span class="t-num" id="rotate-preview-dims">—</span>
     </div>
-    <div class="u-field"><span class="u-label">Формат результата</span><span id="same-format">Как у оригинала</span></div>
+    <div class="u-field"><span class="u-label">${t.comp.outputFormat}</span><span id="same-format">${t.comp.sameAsOriginal}</span></div>
     <details class="u-details" id="rotate-advanced">
-      <summary class="u-label">Дополнительные параметры</summary>
+      <summary class="u-label">${r.advanced}</summary>
       <div class="u-field">
-        <label class="u-row-between u-label" for="rotate-quality">Качество JPEG и WebP <output class="u-badge t-num" id="rotate-quality-value" for="rotate-quality">90%</output></label>
+        <label class="u-row-between u-label" for="rotate-quality">${r.qualityLabel} <output class="u-badge t-num" id="rotate-quality-value" for="rotate-quality">90%</output></label>
         <input id="rotate-quality" type="range" min="15" max="100" value="90" class="range-input">
       </div>
     </details>`;
@@ -42,7 +45,9 @@ export function mountRotateControls(
   preview: HTMLElement,
   selected: () => LocalPhoto | undefined,
   onChanged: () => void,
+  lang: Lang = 'ru',
 ) {
+  const t = getLocale(lang);
   const flipHBtn = required<HTMLButtonElement>('rotate-flip-h');
   const flipVBtn = required<HTMLButtonElement>('rotate-flip-v');
   const previewDims = required('rotate-preview-dims');
@@ -73,7 +78,7 @@ export function mountRotateControls(
         ? { width: src.height, height: src.width }
         : src;
       const passthrough = angle === 0 && !flipH && !flipV;
-      previewDims.textContent = `${out.width} × ${out.height} px` + (passthrough ? ' · без перекодирования' : '');
+      previewDims.textContent = `${out.width} × ${out.height} ${t.units.px}` + (passthrough ? t.subtools.resize.noReencodeSuffix : '');
     } else {
       previewDims.textContent = '—';
     }

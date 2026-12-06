@@ -2,33 +2,62 @@ import { COLLAGE_MAX_FILES } from '../core/collage.ts';
 import { describeIssue } from '../core/errors.ts';
 import { formatSize, heifImages, inspectFiles, maxFiles, previewUrl, standardImages } from '../core/files.ts';
 import type { LocalPhoto } from '../core/types.ts';
-import type { Tool } from '../tools.ts';
+import { getLocale, localizedToolPath, type Lang } from '../i18n.ts';
+import { toolRegistry, tools, type Tool, type ToolId } from '../tools.ts';
 import { collageBarMarkup } from './collage.ts';
 import { bindDrop, hydrateIcons, required } from './dom.ts';
 import { icon } from './icons.ts';
-import { settingsPanel, unavailable } from './settings.ts';
-import { mountCompression, printOriginal } from './compression.ts';
+import { settingsPanel } from './settings.ts';
+import { mountCompression, printOriginal, type CompressionDockState } from './compression.ts';
 import { cropBarMarkup } from './crop.ts';
 import { pdfBarMarkup } from './pdf.ts';
 import { pixelLimit } from '../core/headers.ts';
-import { route } from './routes.ts';
+import { base, route } from './routes.ts';
 
-function layout(tool: Tool, formats: string) {
-  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust' || tool.id === 'photo-to-pdf' || tool.id === 'watermark' || tool.id === 'remove-exif' || tool.id === 'collage' || tool.id === 'heic-to-jpg';
+const relatedMap: Record<ToolId, readonly ToolId[]> = {
+  compress: ['compress-target', 'resize', 'convert', 'remove-exif'],
+  'compress-target': ['compress', 'resize', 'convert', 'photo-to-pdf'],
+  resize: ['compress', 'crop', 'convert', 'watermark'],
+  convert: ['compress', 'heic-to-jpg', 'resize', 'remove-exif'],
+  'heic-to-jpg': ['convert', 'compress', 'remove-exif', 'photo-to-pdf'],
+  crop: ['resize', 'rotate', 'adjust', 'watermark'],
+  rotate: ['crop', 'resize', 'adjust', 'remove-exif'],
+  adjust: ['crop', 'rotate', 'compress', 'watermark'],
+  watermark: ['compress', 'resize', 'crop', 'convert'],
+  'remove-exif': ['compress', 'heic-to-jpg', 'convert', 'watermark'],
+  'photo-to-pdf': ['compress-target', 'collage', 'rotate', 'heic-to-jpg'],
+  collage: ['photo-to-pdf', 'crop', 'resize', 'compress'],
+};
+
+export function acceptedFormatsForTool(id: ToolId) {
+  const isHeif = id === 'heic-to-jpg';
+  const allowed = isHeif ? heifImages : id === 'convert' ? standardImages : standardImages.slice(0, 3);
+  return [...allowed, ...(isHeif ? ['.heic', '.heif'] : ['.jpg', '.jpeg', '.png', '.webp', ...(id === 'convert' ? ['.avif'] : [])])].join(',');
+}
+
+export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath: string = base) {
+  const t = getLocale(lang);
+  const ws = t.ws;
+  const toolLoc = t.tools[tool.id];
+  const prefix = basePath.slice(0, -1);
+  const homeHref = prefix + localizedToolPath('home', lang);
   const target = tool.id === 'compress-target';
   const resize = tool.id === 'resize';
   const crop = tool.id === 'crop';
   const pdf = tool.id === 'photo-to-pdf';
   const removeExif = tool.id === 'remove-exif';
   const collage = tool.id === 'collage';
-  const compare = active && !crop && !pdf && !collage;
-  const cropBar = crop ? cropBarMarkup() : pdf ? pdfBarMarkup() : collage ? collageBarMarkup() : '';
+  const compare = !crop && !pdf && !collage;
+  const cropBar = crop ? cropBarMarkup(lang) : pdf ? pdfBarMarkup(lang) : collage ? collageBarMarkup(lang) : '';
+  const related = relatedMap[tool.id]
+    .map(id => toolRegistry.get(id))
+    .filter((item): item is Tool => Boolean(item));
   return `
     <div class="subbar">
       <div class="container subbar__inner">
         <div class="subbar__left">
-          <a class="btn btn--ghost btn--sm" href="${route('home')}" data-nav="home">${icon('arrowLeft')} Все инструменты</a>
-          <h1 class="subbar__title" id="tool-title" tabindex="-1">${tool.heading ?? tool.title}</h1>
+          <a class="btn btn--ghost btn--sm" href="${homeHref}" data-nav="home">${icon('arrowLeft')} ${t.backToCatalog}</a>
+          <h1 class="subbar__title" id="tool-title" tabindex="-1">${toolLoc.heading}</h1>
         </div>
       </div>
     </div>
@@ -36,77 +65,101 @@ function layout(tool: Tool, formats: string) {
       <div id="tool-alert" class="u-alert u-alert--err" role="alert" hidden></div>
       <div id="standalone-drop" class="u-drop-panel"></div>
       <div id="workbench">
-        <div id="queue" class="queue-ribbon" aria-label="Список выбранных файлов" hidden>
-          <div class="queue-ribbon__tabs" id="queue-tabs" role="group" aria-label="Выбрать файл для просмотра"></div>
+        <div id="queue" class="queue-ribbon" aria-label="${ws.queueAria}" hidden>
+          <div class="queue-ribbon__tabs" id="queue-tabs" role="group" aria-label="${ws.queueTabsAria}"></div>
           <div class="queue-ribbon__side">
             <div class="queue-ribbon__meta t-num" id="queue-meta"></div>
-            <button type="button" class="btn btn--ghost btn--xs" id="queue-clear" hidden>Очистить всё</button>
+            <button type="button" class="btn btn--ghost btn--xs" id="queue-clear" hidden>${ws.clearAll}</button>
           </div>
         </div>
         <div class="u-ws-grid">
           <div class="u-canvas-panel">
             <div class="u-panel-head">
               <div class="u-file-info">
-                <strong id="photo-name">Оригинал</strong>
+                <strong id="photo-name">${ws.originalTitle}</strong>
                 <span class="t-num" id="photo-dimensions"></span>
               </div>
               <div class="u-crop-head-btns">
-                <button type="button" class="btn btn--ghost btn--sm" id="remove-photo" disabled>Убрать файл</button>
-                ${active ? '<button type="button" class="btn btn--ghost btn--sm" id="replace-photo" hidden>Заменить фото</button>' : ''}
-                <button type="button" class="btn btn--secondary btn--sm" id="pick-in-panel" hidden>Выбрать фото</button>
+                <button type="button" class="btn btn--ghost btn--sm" id="remove-photo" disabled>${ws.removeFile}</button>
+                <button type="button" class="btn btn--ghost btn--sm" id="replace-photo" hidden>${ws.replacePhoto}</button>
+                <button type="button" class="btn btn--secondary btn--sm" id="pick-in-panel" hidden>${ws.choosePhoto}</button>
               </div>
             </div>
             <div class="u-stage ${crop ? 'u-stage--crop' : ''}" id="stage">
               <div class="u-split" id="preview" hidden>
                 <div id="preview-image"></div>
-                ${compare ? `<div id="comparison-image"></div><div id="comparison-divider" class="u-split__divider" role="slider" tabindex="0" aria-label="Граница сравнения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-valuetext="50%" hidden><span class="u-split__handle" aria-hidden="true">${icon('compareArrows', 16)}</span></div>` : ''}
-                <span class="u-tag" id="preview-tag">${pdf ? 'Страница' : collage ? 'Коллаж' : 'Оригинал'}</span>
+                ${compare ? `<div id="comparison-image"></div><div id="comparison-divider" class="u-split__divider" role="slider" tabindex="0" aria-label="${ws.comparisonAria}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-valuetext="50%" hidden><span class="u-split__handle" aria-hidden="true">${icon('compareArrows', 16)}</span></div>` : ''}
+                <span class="u-tag" id="preview-tag">${pdf ? ws.tagPage : collage ? ws.tagCollage : ws.tagOriginal}</span>
                 <p id="preview-message" role="status"></p>
               </div>
             </div>
-            ${compare ? '<div class="comparison-controls" id="comparison-controls" hidden><label for="comparison-position">Граница сравнения</label><input id="comparison-position" class="range-input" type="range" min="0" max="100" value="50"><span>Результат справа</span></div>' : ''}
+            ${compare ? `<div class="comparison-controls" id="comparison-controls" hidden><label for="comparison-position">${ws.comparisonLabel}</label><input id="comparison-position" class="range-input" type="range" min="0" max="100" value="50"><span>${ws.comparisonRight}</span></div>` : ''}
             ${cropBar}
             <div class="u-metrics ${target || resize || removeExif ? 'u-metrics--target' : ''}" id="metrics" hidden>
-              ${resize ? `<div class="u-metric"><span>Исходное разрешение</span><strong class="t-num" id="resize-source-dims">—</strong></div>
-              <div class="u-metric"><span>Новое разрешение</span><strong class="t-num" id="result-resolution">—</strong></div>
-              <div class="u-metric"><span>Исходный вес</span><strong class="t-num" id="source-size"></strong></div>
-              <div class="u-metric"><span>Вес результата</span><strong class="t-num" id="result-size">—</strong></div>
-              <div class="u-metric"><span>Изменение размера</span><strong class="t-num" id="savings">—</strong></div>
-              <div class="u-metric"><span>Формат и качество</span><strong class="t-num" id="result-quality">—</strong></div>` : crop ? `<div class="u-metric"><span>Исходный файл</span><strong class="t-num" id="source-size"></strong></div>
-              <div class="u-metric"><span>Итоговое разрешение</span><strong class="t-num" id="result-resolution">—</strong></div>
-              <div class="u-metric"><span>Вес результата</span><strong class="t-num" id="result-size">—</strong></div>` : pdf ? `<div class="u-metric"><span>Страниц в документе</span><strong class="t-num" id="pdf-pages">—</strong></div>
-              <div class="u-metric"><span>Размер PDF</span><strong class="t-num" id="result-size">—</strong></div>
-              <div class="u-metric"><span>Формат страниц</span><strong class="t-num" id="result-resolution">—</strong></div><span id="source-size" hidden></span>` : collage ? `<div class="u-metric"><span>Фото в коллаже</span><strong class="t-num" id="pdf-pages">—</strong></div>
-              <div class="u-metric"><span>Размер файла</span><strong class="t-num" id="result-size">—</strong></div>
-              <div class="u-metric"><span>Разрешение и формат</span><strong class="t-num" id="result-resolution">—</strong></div><span id="source-size" hidden></span>` : `<div class="u-metric"><span>Исходный файл</span><strong class="t-num" id="source-size"></strong></div>
-              ${target ? '<div class="u-metric"><span>Целевой размер</span><strong class="t-num" id="target-goal">—</strong></div>' : ''}
-              <div class="u-metric"><span>Результат</span><strong class="t-num" id="result-size">—</strong></div>
-              <div class="u-metric"><span>${removeExif ? 'Удалено данных' : 'Экономия'}</span><strong class="t-num" id="savings">—</strong></div>
-              ${target ? '<div class="u-metric"><span>Разрешение</span><strong class="t-num" id="result-resolution">—</strong></div><div class="u-metric"><span>Качество и формат</span><strong class="t-num" id="result-quality">—</strong></div>' : removeExif ? '<div class="u-metric"><span>Разрешение</span><strong class="t-num" id="result-resolution">—</strong></div><div class="u-metric"><span>Обработка</span><strong class="t-num" id="result-quality">—</strong></div>' : ''}`}
+              ${resize ? `<div class="u-metric"><span>${ws.metricResizeSrc}</span><strong class="t-num" id="resize-source-dims">—</strong></div>
+              <div class="u-metric"><span>${ws.metricResizeOut}</span><strong class="t-num" id="result-resolution">—</strong></div>
+              <div class="u-metric"><span>${ws.metricResizeSrcSize}</span><strong class="t-num" id="source-size"></strong></div>
+              <div class="u-metric"><span>${ws.metricResizeOutSize}</span><strong class="t-num" id="result-size">—</strong></div>
+              <div class="u-metric"><span>${ws.metricResizeDelta}</span><strong class="t-num" id="savings">—</strong></div>
+              <div class="u-metric"><span>${ws.metricQualityFormat}</span><strong class="t-num" id="result-quality">—</strong></div>` : crop ? `<div class="u-metric"><span>${ws.metricSource}</span><strong class="t-num" id="source-size"></strong></div>
+              <div class="u-metric"><span>${ws.metricCropOutDims}</span><strong class="t-num" id="result-resolution">—</strong></div>
+              <div class="u-metric"><span>${ws.metricCropOutSize}</span><strong class="t-num" id="result-size">—</strong></div>` : pdf ? `<div class="u-metric"><span>${ws.metricPdfPages}</span><strong class="t-num" id="pdf-pages">—</strong></div>
+              <div class="u-metric"><span>${ws.metricPdfSize}</span><strong class="t-num" id="result-size">—</strong></div>
+              <div class="u-metric"><span>${ws.metricPdfFormat}</span><strong class="t-num" id="result-resolution">—</strong></div><span id="source-size" hidden></span>` : collage ? `<div class="u-metric"><span>${ws.metricCollageCount}</span><strong class="t-num" id="pdf-pages">—</strong></div>
+              <div class="u-metric"><span>${ws.metricCollageSize}</span><strong class="t-num" id="result-size">—</strong></div>
+              <div class="u-metric"><span>${ws.metricCollageOut}</span><strong class="t-num" id="result-resolution">—</strong></div><span id="source-size" hidden></span>` : `<div class="u-metric"><span>${ws.metricSource}</span><strong class="t-num" id="source-size"></strong></div>
+              ${target ? `<div class="u-metric"><span>${ws.metricTarget}</span><strong class="t-num" id="target-goal">—</strong></div>` : ''}
+              <div class="u-metric"><span>${ws.metricResult}</span><strong class="t-num" id="result-size">—</strong></div>
+              <div class="u-metric"><span>${removeExif ? ws.metricRemoved : ws.metricSavings}</span><strong class="t-num" id="savings">—</strong></div>
+              ${target ? `<div class="u-metric"><span>${ws.metricResolution}</span><strong class="t-num" id="result-resolution">—</strong></div><div class="u-metric"><span>${ws.metricQualityFormat}</span><strong class="t-num" id="result-quality">—</strong></div>` : removeExif ? `<div class="u-metric"><span>${ws.metricResolution}</span><strong class="t-num" id="result-resolution">—</strong></div><div class="u-metric"><span>${ws.metricProcessing}</span><strong class="t-num" id="result-quality">—</strong></div>` : ''}`}
             </div>
-            ${active ? '<p class="size-warning" id="size-warning" hidden></p>' : ''}
+            <p class="size-warning" id="size-warning" hidden></p>
+            <div class="u-mobile-dock" id="mobile-dock" hidden>
+              <div><strong id="mobile-dock-status">${ws.dockDefault}</strong></div>
+              <button type="button" class="btn btn--primary" id="mobile-dock-btn" disabled>${toolLoc.actionLabel}</button>
+            </div>
           </div>
-          ${settingsPanel(tool)}
+          ${settingsPanel(tool, lang)}
         </div>
       </div>
+      <section class="tool-seo" aria-label="${t.toolFaqTitle}">
+        <div class="u-faq">
+          <h2>${t.toolFaqTitle}</h2>
+          <div class="u-faq__list">
+            ${toolLoc.faq.map(([q, a]) => `<details class="u-faq__item"><summary>${q}</summary><p>${a}</p></details>`).join('')}
+          </div>
+        </div>
+        <nav class="u-related" aria-label="${t.relatedToolsTitle}">
+          <h2>${t.relatedToolsTitle}</h2>
+          <div class="u-related__grid">
+            ${related.map(rel => {
+              const rLoc = t.tools[rel.id];
+              const rHref = prefix + localizedToolPath(rel.id, lang);
+              return `<a class="u-related__link" href="${rHref}" data-nav="${rel.id}">
+                <span class="cat-icon cat-icon--${rel.category}">${icon(rel.icon, 16)}</span>
+                <span><strong>${rLoc.title}</strong><small>${rLoc.badge}</small></span>
+              </a>`;
+            }).join('')}
+          </div>
+        </nav>
+      </section>
       <input id="tool-file-input" type="file" accept="${formats}" ${tool.input === 'single' ? '' : 'multiple'} hidden>
-    </div>
-    <div class="u-mobile-dock" id="mobile-dock" hidden>
-      <div><strong>${unavailable}</strong></div>
-      <button type="button" class="btn btn--primary" disabled>${icon('download')} Обработать</button>
     </div>`;
 }
 
-export function mountWorkspace(container: HTMLElement, tool: Tool) {
-  const compressing = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust' || tool.id === 'photo-to-pdf' || tool.id === 'watermark' || tool.id === 'remove-exif' || tool.id === 'collage' || tool.id === 'heic-to-jpg';
+export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 'ru') {
+  const t = getLocale(lang);
+  const ws = t.ws;
+  const toolLoc = t.tools[tool.id];
+  const compressing = true;
   const reorderable = tool.id === 'photo-to-pdf' || tool.id === 'collage';
   const isHeif = tool.id === 'heic-to-jpg';
-  const allowed = isHeif ? heifImages : tool.id === 'convert' ? standardImages : compressing ? standardImages.slice(0, 3) : standardImages;
-  const showEmptyWorkbench = tool.panel === 'crop' || !compressing;
-  const label = isHeif ? 'HEIC, HEIF' : tool.id === 'convert' || !compressing ? 'JPG, PNG, WebP, AVIF' : 'JPG, PNG, WebP';
-  const accepts = [...allowed, ...(isHeif ? ['.heic', '.heif'] : ['.jpg', '.jpeg', '.png', '.webp', ...(tool.id === 'convert' || !compressing ? ['.avif'] : [])])].join(',');
+  const allowed = isHeif ? heifImages : tool.id === 'convert' ? standardImages : standardImages.slice(0, 3);
+  const showEmptyWorkbench = tool.panel === 'crop';
+  const label = isHeif ? 'HEIC, HEIF' : tool.id === 'convert' ? 'JPG, PNG, WebP, AVIF' : 'JPG, PNG, WebP';
+  const accepts = acceptedFormatsForTool(tool.id);
   const limit = tool.input === 'single' ? 1 : tool.id === 'collage' ? COLLAGE_MAX_FILES : maxFiles;
-  container.innerHTML = layout(tool, accepts);
+  container.innerHTML = layout(tool, accepts, lang, base);
   const input = required<HTMLInputElement>('tool-file-input');
   const alert = required('tool-alert');
   const stage = required('stage');
@@ -114,11 +167,9 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
   const workbench = required('workbench');
   const dropzone = document.createElement('div');
   dropzone.className = 'u-dropzone';
-  dropzone.innerHTML = `<div class="u-dropzone__icon">${icon('upload', 22)}</div>
-    <h2>Выберите или перетащите фото</h2>
-    <p>${label}${tool.id === 'collage' ? ' · От 2 до 9 фото' : ''} · До 50 МБ на файл</p>
-    <div class="u-dropzone__btns"><button type="button" class="btn btn--primary">Выбрать ${limit === 1 ? 'фото' : 'файлы'}</button></div>
-    ${showEmptyWorkbench || compressing ? '' : '<p class="u-note">' + unavailable + '</p>'}`;
+  dropzone.innerHTML = `<div class="u-dropzone__head"><span class="u-dropzone__icon">${icon('upload', 20)}</span><h2>${ws.dropHeading}</h2></div>
+    <p>${label}${tool.id === 'collage' ? ws.collageRangeHint : ''}${ws.upTo50Mb}</p>
+    <div class="u-dropzone__btns"><button type="button" class="btn btn--primary">${limit === 1 ? ws.chooseOne : ws.chooseMany}</button></div>`;
   const dropButton = dropzone.querySelector('button')!;
   const pickInPanel = required<HTMLButtonElement>('pick-in-panel');
   const remove = required<HTMLButtonElement>('remove-photo');
@@ -132,6 +183,9 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
   const queueTabs = required('queue-tabs');
   const queueMeta = required('queue-meta');
   const queueClear = required<HTMLButtonElement>('queue-clear');
+  const mobileDock = required('mobile-dock');
+  const dockStatus = required('mobile-dock-status');
+  const dockBtn = required<HTMLButtonElement>('mobile-dock-btn');
   const photos: LocalPhoto[] = [];
   let active = 0;
   let alive = true;
@@ -141,16 +195,54 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
   let replacement: LocalPhoto | undefined;
   let draggedIndex: number | undefined;
   let touchDrag: { pointerId: number; from: number; over: number } | undefined;
-  const compression = compressing
-    ? mountCompression(
-      photos,
-      () => photos[active],
-      render,
-      () => busy,
-      tool.id as 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' | 'rotate' | 'adjust' | 'photo-to-pdf' | 'watermark' | 'remove-exif' | 'collage' | 'heic-to-jpg',
-      { getIndex: () => active, moveBy: delta => movePhoto(active, active + delta) },
-    )
-    : undefined;
+  let dockAction: 'start' | 'cancel' | 'download' | 'downloadAll' = 'start';
+
+  function updateDock(dock: CompressionDockState) {
+    dockStatus.textContent = dock.statusText || ws.dockDefault;
+    if (dock.running) {
+      dockAction = 'cancel';
+      dockBtn.textContent = ws.dockCancel;
+      dockBtn.disabled = false;
+      dockBtn.className = 'btn btn--secondary';
+    } else if (dock.hasDownloadAll) {
+      dockAction = 'downloadAll';
+      dockBtn.textContent = ws.dockDownloadAll(dock.readyCount);
+      dockBtn.disabled = false;
+      dockBtn.className = 'btn btn--primary';
+    } else if (dock.hasDownload) {
+      dockAction = 'download';
+      dockBtn.textContent = ws.dockDownload;
+      dockBtn.disabled = false;
+      dockBtn.className = 'btn btn--primary';
+    } else {
+      dockAction = 'start';
+      dockBtn.textContent = toolLoc.actionLabel;
+      dockBtn.disabled = !dock.canStart;
+      dockBtn.className = 'btn btn--primary';
+    }
+  }
+
+  dockBtn.addEventListener('click', () => {
+    const id = dockAction === 'cancel'
+      ? 'compress-cancel'
+      : dockAction === 'downloadAll'
+        ? 'compress-download-all'
+        : dockAction === 'download'
+          ? 'compress-download'
+          : 'compress-start';
+    document.getElementById(id)?.click();
+  });
+
+  const compression = mountCompression(
+    photos,
+    () => photos[active],
+    render,
+    () => busy,
+    tool.id,
+    { getIndex: () => active, moveBy: delta => movePhoto(active, active + delta) },
+    lang,
+    updateDock,
+  );
   hydrateIcons(container);
 
   function releasePreview() {
@@ -170,23 +262,24 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
     (showEmptyWorkbench ? stage : dropRoot).append(dropzone);
     preview.hidden = !photo;
     pickInPanel.hidden = !photo;
-    pickInPanel.textContent = limit === 1 ? 'Заменить фото' : '+ Добавить';
+    pickInPanel.textContent = limit === 1 ? ws.replacePhoto : ws.addMore;
     const locked = busy || Boolean(compression?.running);
     pickInPanel.disabled = locked || (limit > 1 && photos.length >= limit);
     remove.disabled = !photo || locked;
     if (replace) {
-      replace.hidden = !photo;
+      replace.hidden = !photo || limit === 1;
       replace.disabled = remove.disabled;
     }
     required('metrics').hidden = !photo;
-    required('mobile-dock').hidden = !photo || compressing;
-    photoName.textContent = photo?.original.name ?? 'Оригинал';
-    photoName.title = photo?.original.name ?? '';
-    dimensions.textContent = photo ? printOriginal(photo) : '';
+    mobileDock.hidden = !photo;
+    const isCollage = tool.id === 'collage';
+    photoName.textContent = isCollage && photos.length ? ws.collageHeader(photos.length) : (photo?.original.name ?? ws.originalTitle);
+    photoName.title = isCollage ? '' : (photo?.original.name ?? '');
+    dimensions.textContent = photo && !isCollage ? printOriginal(photo, lang) : '';
     message.textContent = '';
     message.hidden = true;
     queue.hidden = photos.length < 2 && !(compressing && limit > 1 && photos.length);
-    queueMeta.textContent = `${photos.length} из ${limit} · ${formatSize(photos.reduce((sum, item) => sum + item.original.size, 0))}`;
+    queueMeta.textContent = `${photos.length} / ${limit} · ${formatSize(photos.reduce((sum, item) => sum + item.original.size, 0), lang)}`;
     queueClear.hidden = photos.length < 2;
     queueClear.disabled = locked;
     queueTabs.replaceChildren(...photos.map((item, index) => {
@@ -222,7 +315,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
         const grip = document.createElement('span');
         grip.className = 'q-grip';
         grip.setAttribute('aria-hidden', 'true');
-        grip.title = 'Перетащить для изменения порядка';
+        grip.title = ws.dragReorderTitle;
         grip.textContent = '⋮⋮';
         grip.addEventListener('pointerdown', event => {
           if (event.pointerType === 'mouse' && event.button !== 0) return;
@@ -257,8 +350,8 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
       removeItem.type = 'button';
       removeItem.className = 'q-remove';
       removeItem.disabled = locked;
-      removeItem.setAttribute('aria-label', 'Удалить ' + item.original.name);
-      removeItem.title = 'Удалить ' + item.original.name;
+      removeItem.setAttribute('aria-label', ws.removeItemLabel(item.original.name));
+      removeItem.title = ws.removeItemLabel(item.original.name);
       removeItem.innerHTML = '<span aria-hidden="true">×</span>';
       removeItem.addEventListener('click', () => removeAt(index, 'queue'));
       group.append(button, removeItem);
@@ -267,27 +360,27 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
     compression?.render();
     if (!photo) return;
 
-    required('source-size').textContent = formatSize(photo.original.size);
+    required('source-size').textContent = formatSize(photo.original.size, lang);
     const resizeSource = document.getElementById('resize-source-dims');
-    if (resizeSource) resizeSource.textContent = printOriginal(photo) || '—';
+    if (resizeSource) resizeSource.textContent = printOriginal(photo, lang) || '—';
     if (tool.id === 'collage' || compression?.running) return;
     const reduced = compression?.originalPreview(photo);
     if (!reduced && (!photo.header || photo.header.width * photo.header.height > pixelLimit)) {
       message.hidden = false;
       message.textContent = photo.header
-        ? 'Для большого фото превью появится после обработки с ограничением ширины.'
-        : describeIssue({code: 'preview-unavailable'});
+        ? ws.largePreviewHint
+        : describeIssue({code: 'preview-unavailable'}, lang);
       return;
     }
     const image = new Image();
-    image.alt = 'Оригинал выбранного фото';
+    image.alt = ws.comparisonOriginalAlt;
     image.className = 'u-split__img';
     image.draggable = false;
     pending = image;
     url = reduced ? URL.createObjectURL(reduced) : previewUrl(photo);
     image.src = url;
     message.hidden = false;
-    message.textContent = 'Открываем превью…';
+    message.textContent = ws.openingPreview;
     void image.decode().then(() => {
       if (pending !== image) return;
       previewImage.replaceChildren(image);
@@ -298,7 +391,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
       if ((photo.mime === 'image/avif' || photo.mime === 'image/heic' || photo.mime === 'image/heif')
           && photo.header && photo.header.width * photo.header.height <= pixelLimit) {
         try {
-          message.textContent = photo.mime === 'image/avif' ? 'Открываем AVIF превью…' : 'Открываем HEIC/HEIF превью…';
+          message.textContent = photo.mime === 'image/avif' ? ws.openingAvifPreview : ws.openingHeifPreview;
           const previewBlob = photo.mime === 'image/avif'
             ? await (await import('../core/avif.ts')).renderAvifPreviewBlob(photo.original, photo.header.orientation)
             : await (await import('../core/heif.ts')).renderHeifPreviewBlob(photo.original);
@@ -321,7 +414,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
       }
       if (pending !== image) return;
       releasePreview();
-      message.textContent = describeIssue({ code: isHeif || photo.mime === 'image/avif' ? 'preview-unavailable' : 'decode-failed' });
+      message.textContent = describeIssue({ code: isHeif || photo.mime === 'image/avif' ? 'preview-unavailable' : 'decode-failed' }, lang);
     });
   }
 
@@ -414,7 +507,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
     busy = true;
     syncLockState();
     compression?.render();
-    if (compressing) required('compression-state').textContent = 'Проверка файлов…';
+    if (compressing) required('compression-state').textContent = ws.checkingFiles;
     alert.hidden = true;
     stage.setAttribute('aria-busy', 'true');
     const replacing = limit === 1 || Boolean(replacePhoto);
@@ -425,7 +518,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
     const list = document.createElement('ul');
     for (const issue of issues) {
       const item = document.createElement('li');
-      item.textContent = describeIssue(issue);
+      item.textContent = describeIssue(issue, lang);
       list.append(item);
     }
     alert.replaceChildren(list);

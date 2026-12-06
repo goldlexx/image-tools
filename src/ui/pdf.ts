@@ -1,48 +1,51 @@
 import { orientedSize } from '../core/headers.ts';
 import { resolvePdfPageSize } from '../core/pdf.ts';
 import type { LocalPhoto, PdfOptions, PdfOrientation, PdfPageFormat } from '../core/types.ts';
+import { getLocale, type Lang } from '../i18n.ts';
 import { required } from './dom.ts';
 
-export const pdfNote = 'PDF собирается локально на вашем устройстве в порядке очереди. Прозрачность PNG сохраняется.';
+export const pdfNote = getLocale('ru').tools['photo-to-pdf'].note;
 
 const MM_TO_PT = 72 / 25.4;
 
-export function pdfFields() {
+export function pdfFields(lang: Lang = 'ru') {
+  const p = getLocale(lang).subtools.pdf;
   return `
     <div class="u-field">
-      <span class="u-label">Формат страницы</span>
-      <div class="u-fmt-grid u-fmt-grid--2" role="group" aria-label="Формат страницы">
-        <button type="button" class="u-fmt-btn is-active" data-pdf-format="a4" aria-pressed="true">A4</button>
-        <button type="button" class="u-fmt-btn" data-pdf-format="fit" aria-pressed="false">По размеру фото</button>
+      <span class="u-label">${p.formatLabel}</span>
+      <div class="u-fmt-grid u-fmt-grid--2" role="group" aria-label="${p.formatAria}">
+        <button type="button" class="u-fmt-btn is-active" data-pdf-format="a4" aria-pressed="true">${p.a4}</button>
+        <button type="button" class="u-fmt-btn" data-pdf-format="fit" aria-pressed="false">${p.fit}</button>
       </div>
     </div>
     <div class="u-field" id="pdf-orientation-wrap">
-      <span class="u-label">Ориентация страницы</span>
-      <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="Ориентация страницы">
-        <button type="button" class="u-fmt-btn is-active" data-pdf-orient="auto" aria-pressed="true">Авто</button>
-        <button type="button" class="u-fmt-btn" data-pdf-orient="portrait" aria-pressed="false">Книжная</button>
-        <button type="button" class="u-fmt-btn" data-pdf-orient="landscape" aria-pressed="false">Альбомная</button>
+      <span class="u-label">${p.orientLabel}</span>
+      <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="${p.orientAria}">
+        <button type="button" class="u-fmt-btn is-active" data-pdf-orient="auto" aria-pressed="true">${p.auto}</button>
+        <button type="button" class="u-fmt-btn" data-pdf-orient="portrait" aria-pressed="false">${p.portrait}</button>
+        <button type="button" class="u-fmt-btn" data-pdf-orient="landscape" aria-pressed="false">${p.landscape}</button>
       </div>
     </div>
     <label class="u-field" id="pdf-margin-wrap">
-      <span class="u-label">Поля страницы, мм</span>
+      <span class="u-label">${p.marginLabel}</span>
       <input id="pdf-margin" type="number" class="input t-num" min="0" max="50" step="1" value="10">
     </label>
     <div class="u-field u-resize-preview-row">
-      <span class="u-label">Размер текущей страницы</span>
+      <span class="u-label">${p.currentPageSize}</span>
       <span class="t-num" id="pdf-page-preview">—</span>
     </div>`;
 }
 
-export function pdfBarMarkup() {
+export function pdfBarMarkup(lang: Lang = 'ru') {
+  const p = getLocale(lang).subtools.pdf;
   return `
     <div class="u-crop-bar" id="pdf-bar" hidden>
       <div class="u-crop-bar__left">
-        <span class="t-num u-pdf-counter" id="pdf-page-status">Страница 1 из 1</span>
+        <span class="t-num u-pdf-counter" id="pdf-page-status">${p.pageCounter(1, 1)}</span>
       </div>
       <div class="u-crop-bar__left">
-        <button type="button" class="btn btn--ghost btn--sm" id="pdf-move-prev">← Раньше</button>
-        <button type="button" class="btn btn--ghost btn--sm" id="pdf-move-next">Позже →</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="pdf-move-prev">${p.movePrev}</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="pdf-move-next">${p.moveNext}</button>
       </div>
     </div>`;
 }
@@ -55,7 +58,10 @@ export function mountPdfControls(
   getIndex: () => number,
   onMove: (delta: -1 | 1) => void,
   onChanged: () => void,
+  lang: Lang = 'ru',
 ) {
+  const t = getLocale(lang);
+  const p = t.subtools.pdf;
   const orientationWrap = required('pdf-orientation-wrap');
   const marginWrap = required('pdf-margin-wrap');
   const marginInput = required<HTMLInputElement>('pdf-margin');
@@ -82,7 +88,7 @@ export function mountPdfControls(
   function readOptions(): PdfOptions | { error: string } {
     const marginMm = pageFormat === 'fit' ? 0 : readMargin();
     if (marginMm === undefined) {
-      return { error: 'Укажите поля страницы целым числом от 0 до 50 мм.' };
+      return { error: p.errMargin };
     }
     return { pageFormat, orientation, marginMm };
   }
@@ -134,23 +140,23 @@ export function mountPdfControls(
     const count = getCount();
     const index = getIndex();
     pdfBar.hidden = count === 0;
-    pageStatus.textContent = count ? `Страница ${index + 1} из ${count}` : '';
+    pageStatus.textContent = count ? p.pageCounter(index + 1, count) : '';
     movePrev.disabled = locked || index <= 0;
     moveNext.disabled = locked || index >= count - 1;
 
     if (photo?.header) {
       const src = orientedSize(photo.header);
       if (pageFormat === 'fit') {
-        pagePreview.textContent = `${src.width} × ${src.height} px`;
+        pagePreview.textContent = `${src.width} × ${src.height} ${t.units.px}`;
       } else {
         const page = resolvePdfPageSize(src, { pageFormat, orientation, marginMm: 0 });
-        const label = page.width > page.height ? 'A4 альбомная (297 × 210 мм)' : 'A4 книжная (210 × 297 мм)';
+        const label = page.width > page.height ? p.a4LandscapeDesc : p.a4PortraitDesc;
         pagePreview.textContent = label;
       }
     } else {
       pagePreview.textContent = pageFormat === 'a4'
-        ? (orientation === 'landscape' ? 'A4 · 297 × 210 мм' : orientation === 'portrait' ? 'A4 · 210 × 297 мм' : 'A4')
-        : 'По размеру фото';
+        ? (orientation === 'landscape' ? `A4 · 297 × 210 ${t.units.mm}` : orientation === 'portrait' ? `A4 · 210 × 297 ${t.units.mm}` : p.a4)
+        : p.fitDesc;
     }
     layoutSheet(photo);
   }
@@ -192,9 +198,8 @@ export function mountPdfControls(
     syncPreview() { layoutSheet(); },
     focusInvalid() { marginInput.focus(); },
     describeFormat() {
-      if (pageFormat === 'fit') return 'По размеру фото';
-      const orientText = orientation === 'auto' ? 'авто' : orientation === 'portrait' ? 'книжная' : 'альбомная';
-      return `A4 (${orientText}) · поля ${readMargin() ?? 10} мм`;
+      if (pageFormat === 'fit') return p.fitDesc;
+      return p.describeA4(orientation, readMargin() ?? 10);
     },
     reset() {
       pageFormat = 'a4';

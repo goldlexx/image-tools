@@ -5,21 +5,33 @@ import { resolve, extname, sep } from 'node:path';
 import { chromium, firefox, webkit } from 'playwright';
 import axe from 'axe-core';
 import { tools, toolPath } from '../src/tools.ts';
+import { detectLangFromPath, getLocale, localizedToolPath, stripLangPrefix } from '../src/i18n.ts';
 import './headers.mjs';
 import { verifyAvif } from './avif.mjs';
 import { verifyCompression } from './compression.mjs';
 import { verifyHeif } from './heif.mjs';
+import { verifyI18nInteractive, verifySeoArtifacts } from './i18n-seo.mjs';
 import { verifyRegression } from './regression.mjs';
 import { verifyResize } from './resize.mjs';
 import { verifyStage8 } from './stage8.mjs';
 import { verifyTargetCompression } from './target.mjs';
+import { verifyToolsExtra } from './tools-extra.mjs';
 import { base } from '../scripts/base.mjs';
 import { inspectFiles, standardImages, heifImages, maxFileBytes } from '../src/core/files.ts';
 
 const resultDir = resolve(process.env.IMAGE_TOOLS_QA_DIR ?? 'qa-results');
 await mkdir(resultDir, { recursive: true });
 const dist = resolve('dist');
-const mime = { '.css': 'text/css', '.js': 'text/javascript', '.html': 'text/html; charset=utf-8', '.woff2': 'font/woff2', '.wasm': 'application/wasm' };
+const mime = {
+  '.css': 'text/css',
+  '.js': 'text/javascript',
+  '.html': 'text/html; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+  '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+};
 const server = createServer(async (req, res) => {
   const request = new URL(req.url, 'http://localhost');
   if (base !== '/' && request.pathname === base.slice(0, -1)) return res.writeHead(308,{Location:base}).end();
@@ -57,12 +69,16 @@ function observe(page) {
 async function assertLayout(page, path, width, dark) {
   const mode = dark ? 'dark' : 'light';
   assert.equal(await page.locator('html').getAttribute('data-theme'), mode, path);
+  const fullPath = base.slice(0, -1) + path;
+  const lang = detectLangFromPath(fullPath, base);
+  const slug = stripLangPrefix(fullPath, base);
+  const t = getLocale(lang);
+  assert.equal(await page.locator('html').getAttribute('lang'), lang, path);
   const title = page.getByRole('heading', { level: 1 });
   await title.waitFor();
-  const tool = tools.find(item => toolPath(item.id) === path);
-  const heading = tool && ('heading' in tool ? tool.heading : tool.title);
-  assert.equal(await title.innerText(), heading || 'Инструменты для фото в браузере');
-  assert.equal(await page.title(), (heading || 'Каталог') + ' · IMAGE TOOLS');
+  const tool = tools.find(item => item.id === slug);
+  assert.equal(await title.innerText(), tool ? t.tools[tool.id].heading : t.homeH1);
+  assert.equal(await page.title(), tool ? t.tools[tool.id].seoTitle : t.homeSeoTitle);
   const fonts = await page.evaluate(async () => {
     const loaded = await document.fonts.load('700 16px "Manrope Variable"', 'Фото IMAGE');
     return [getComputedStyle(document.body).fontFamily, loaded.length, loaded.every(face => face.status === 'loaded')];
@@ -90,14 +106,19 @@ const corrupt = { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from
 try {
   assert.equal(tools.length, 12);
   assert.equal(new Set(tools.map(tool => tool.id)).size, tools.length);
-  for (const path of ['/', ...tools.map(tool => toolPath(tool.id))]) {
+  const ruPaths = ['/', ...tools.map(tool => toolPath(tool.id))];
+  const enPaths = [localizedToolPath('home', 'en'), ...tools.map(tool => localizedToolPath(tool.id, 'en'))];
+  const allRoutePaths = [...ruPaths, ...enPaths];
+  for (const path of allRoutePaths) {
     const response = await fetch(url + path);
     assert.equal(response.status, 200, path);
     const html = await response.text();
     assert.match(html, /\/assets\/index-.*\.js/);
     report.staticRoutes++;
   }
-  for (const path of ['/unknown/', '/compare/', '/variant-a/', '/variant-c/']) {
+  await verifySeoArtifacts(dist, base, url);
+  report.flows.push('SEO artifacts verified: 26 RU/EN static HTML pages, canonical/hreflang, JSON-LD, sitemap.xml, robots.txt, LGPL-3.0 notices');
+  for (const path of ['/unknown/', '/en/unknown/', '/compare/', '/variant-a/', '/variant-c/']) {
     assert.equal((await fetch(url + path)).status, 404, path);
   }
 
@@ -123,7 +144,7 @@ try {
   await missing.getByRole('link',{name:'Все инструменты',exact:true}).click();
   await missing.waitForURL(url + '/');
   await missing.close();
-  const paths = ['/', ...tools.map(tool => toolPath(tool.id))];
+  const paths = ['/', ...tools.map(tool => toolPath(tool.id)), '/en/', '/en/compress/', '/en/crop/', '/en/heic-to-jpg/'];
   for (const dark of [false, true]) {
     const context = await chrome.newContext({ colorScheme: dark ? 'dark' : 'light', serviceWorkers: 'block' });
     const page = await context.newPage();
@@ -240,7 +261,11 @@ try {
   await verifyAvif(page, url, 'chromium', resultDir, axeCheck);
   await verifyHeif(page, url, 'chromium', resultDir, axeCheck);
   await verifyStage8(page, url, 'chromium', resultDir, axeCheck);
+  await verifyToolsExtra(page, url, resultDir);
+  await verifyI18nInteractive(page, url, axeCheck);
   report.regressions.push(await verifyRegression(page, url, 'chromium', resultDir));
+  report.flows.push('All remaining 5 tools (crop keyboard/drag, rotate, adjust, photo-to-pdf, watermark), batch ZIP download, dirty-settings guard and mobile sticky dock');
+  report.flows.push('RU/EN localization switching, tool preservation, English processing, error localization and mobile drawer resize close');
   report.flows.push('HEIC to JPG: ISOBMFF header/irot/msf1 checks, lazy libheif-js WASM codec, alpha white fill, exif-6 orientation, quality, batch/errors');
   report.flows.push('AVIF: ISOBMFF header/irot/animated checks, lazy WASM codec, AVIF<->JPG/PNG/WebP/AVIF, alpha, quality, batch/errors');
   report.flows.push('Remove EXIF: lossless JPEG/PNG/WebP metadata strip, ICC preservation/removal, EXIF orientation baking, alpha preservation');
@@ -259,7 +284,7 @@ try {
   await offlinePage.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   assert.equal(await offlinePage.evaluate(() => navigator.serviceWorker.ready.then(worker => worker.scope)),url + '/');
   await offline.setOffline(true);
-  for (const path of ['/', '/compress-target/', '/photo-to-pdf/', '/heic-to-jpg/']) {
+  for (const path of ['/', '/compress-target/', '/photo-to-pdf/', '/en/', '/en/compress/', '/heic-to-jpg/']) {
     await offlinePage.goto(url + path);
     await assertLayout(offlinePage, path, 1280, false);
   }
@@ -289,8 +314,9 @@ try {
     return (await cache.keys()).map(request => new URL(request.url).pathname);
   });
   assert.ok(cachePaths.every(path => path.startsWith(base)));
-  assert.deepEqual(cachePaths.map(path => path.slice(base.length - 1)).filter(path => !/^\/(assets|fonts)\//.test(path)).sort(), paths.sort());
-  report.flows.push('Service worker controls production build, four offline direct navigations, cache allowlist and offline HEIC→JPG');
+  const expectedOfflinePages = [...allRoutePaths, '/favicon.svg', '/THIRD-PARTY-NOTICES.txt'].sort();
+  assert.deepEqual(cachePaths.map(path => path.slice(base.length - 1)).filter(path => !/^\/(assets|fonts)\//.test(path)).sort(), expectedOfflinePages);
+  report.flows.push('Service worker controls production build, 6 offline direct navigations (RU+EN), 26-route cache allowlist and offline HEIC→JPG');
   await offline.close();
 
   const fallback = await chrome.newContext({serviceWorkers:'block'});
@@ -345,7 +371,7 @@ try {
     browsers.push(browser);
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'dark', serviceWorkers: 'block' });
     observe(page);
-    for (const path of ['/', '/crop/', '/convert/', '/heic-to-jpg/']) {
+    for (const path of ['/', '/en/', '/crop/', '/en/compress/', '/convert/', '/heic-to-jpg/']) {
       const response = await page.goto(url + path);
       assert.equal(response.status(), 200);
       await assertLayout(page, path, 390, true);

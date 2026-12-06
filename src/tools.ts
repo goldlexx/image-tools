@@ -10,8 +10,22 @@ export const categories = [
 export type Category = typeof categories[number][0];
 type Setting = readonly [label: string, control: 'number' | 'checkbox' | 'select' | 'range' | 'text', value: string];
 
+export type ToolId =
+  | 'compress'
+  | 'crop'
+  | 'compress-target'
+  | 'resize'
+  | 'convert'
+  | 'heic-to-jpg'
+  | 'photo-to-pdf'
+  | 'watermark'
+  | 'remove-exif'
+  | 'rotate'
+  | 'adjust'
+  | 'collage';
+
 export interface Tool {
-  id: string;
+  id: ToolId;
   title: string;
   heading?: string;
   category: Exclude<Category, 'all'>;
@@ -161,6 +175,5 @@ export const tools = [
   },
 ] as const satisfies readonly Tool[];
 
-export type ToolId = typeof tools[number]['id'];
 export const toolRegistry = new Map<string, Tool>(tools.map(tool => [tool.id, tool]));
 export const toolPath = (id: ToolId | 'home') => id === 'home' ? '/' : '/' + id + '/';

@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { DEFAULT_SITE_ORIGIN, SUPPORT_DONATE_URL, getLocale, localizedToolPath } from '../src/i18n.ts';
+import { tools } from '../src/tools.ts';
+
+export async function verifySeoArtifacts(distDir, base, originUrl) {
+  const siteOrigin = (process.env.SITE_ORIGIN || DEFAULT_SITE_ORIGIN).replace(/\/$/, '');
+  const baseNoSlash = base.slice(0, -1);
+
+  const robotsRes = await fetch(originUrl + '/robots.txt');
+  assert.equal(robotsRes.status, 200, 'robots.txt status');
+  const robotsTxt = await robotsRes.text();
+  assert.match(robotsTxt, /Allow:\s*\//);
+  assert.match(robotsTxt, new RegExp(`Sitemap:\\s*${siteOrigin.replaceAll('.', '\\.')}${base.replaceAll('/', '\\/')}sitemap\\.xml`));
+
+  const sitemapRes = await fetch(originUrl + '/sitemap.xml');
+  assert.equal(sitemapRes.status, 200, 'sitemap.xml status');
+  const sitemapXml = await sitemapRes.text();
+  const locCount = (sitemapXml.match(/<loc>/g) ?? []).length;
+  assert.equal(locCount, 26, 'sitemap should list all 26 RU + EN URLs');
+
+  const noticesRes = await fetch(originUrl + '/THIRD-PARTY-NOTICES.txt');
+  assert.equal(noticesRes.status, 200, 'THIRD-PARTY-NOTICES.txt status');
+  const noticesTxt = await noticesRes.text();
+  assert.match(noticesTxt, /libheif-js/);
+  assert.match(noticesTxt, /LGPL-3\.0|GNU LESSER GENERAL PUBLIC LICENSE/i);
+
+  const favRes = await fetch(originUrl + '/favicon.svg');
+  assert.equal(favRes.status, 200, 'favicon.svg status');
+
+  const notFoundHtml = await readFile(resolve(distDir, '404.html'), 'utf8');
+  assert.match(notFoundHtml, /name="robots"\s+content="noindex,nofollow"/);
+
+  for (const lang of ['ru', 'en']) {
+    const t = getLocale(lang);
+    const ids = ['home', ...tools.map(tool => tool.id)];
+    for (const id of ids) {
+      const urlPath = baseNoSlash + localizedToolPath(id, lang);
+      const rel = (lang === 'en' ? 'en/' : '') + (id === 'home' ? '' : `${id}/`) + 'index.html';
+      const html = await readFile(resolve(distDir, rel), 'utf8');
+      assert.match(html, new RegExp(`<html lang="${lang}"`), `${rel} html lang`);
+      const esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+      const expectedTitle = esc(id === 'home' ? t.homeSeoTitle : t.tools[id].seoTitle);
+      const expectedDesc = esc(id === 'home' ? t.homeSeoDescription : t.tools[id].seoDescription);
+      assert.ok(html.includes(`<title>${expectedTitle}</title>`), `${rel} title`);
+      assert.ok(html.includes(`content="${expectedDesc}"`), `${rel} meta description`);
+      const ruHref = siteOrigin + baseNoSlash + localizedToolPath(id, 'ru');
+      const enHref = siteOrigin + baseNoSlash + localizedToolPath(id, 'en');
+      const canonical = lang === 'en' ? enHref : ruHref;
+      assert.ok(html.includes(`<link rel="canonical" href="${canonical}">`), `${rel} canonical`);
+      assert.ok(html.includes(`<link rel="alternate" hreflang="ru" href="${ruHref}">`), `${rel} hreflang ru`);
+      assert.ok(html.includes(`<link rel="alternate" hreflang="en" href="${enHref}">`), `${rel} hreflang en`);
+      assert.ok(html.includes(`<link rel="alternate" hreflang="x-default" href="${ruHref}">`), `${rel} hreflang x-default`);
+      assert.ok(html.includes('application/ld+json'), `${rel} json-ld`);
+      assert.ok(html.includes(SUPPORT_DONATE_URL), `${rel} support url`);
+      assert.ok(sitemapXml.includes(`<loc>${canonical}</loc>`), `sitemap includes ${canonical}`);
+    }
+  }
+}
+
+export async function verifyI18nInteractive(page, url, axeCheck) {
+  await page.goto(url + '/en/');
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), getLocale('en').homeH1);
+  assert.equal(await page.locator('#u-featured-grid a').count(), 4);
+  assert.equal(await page.locator('#support-link').getAttribute('href'), SUPPORT_DONATE_URL);
+  await axeCheck(page, 'EN Home 1440');
+
+  // Switch EN -> RU and back on a tool while preserving current tool slug.
+  await page.goto(url + '/compress/');
+  assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
+  assert.equal(await page.locator('#support-link').getAttribute('href'), SUPPORT_DONATE_URL);
+  assert.equal(await page.locator('#support-link').isVisible(), true);
+  await page.locator('#lang-switch [data-lang-switch="en"]').click();
+  await page.waitForURL('**/en/compress/');
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert.equal(await page.locator('#support-link').getAttribute('href'), SUPPORT_DONATE_URL);
+  assert.equal(await page.locator('#support-link').isVisible(), true);
+  assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), getLocale('en').tools.compress.heading);
+  assert.equal(await page.locator('#compress-start').innerText(), getLocale('en').tools.compress.actionLabel);
+
+  // Localized error message check on EN route.
+  await page.locator('#tool-file-input').setInputFiles({
+    name: 'bad.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg/>'),
+  });
+  const errText = await page.getByRole('alert').innerText();
+  assert.match(errText, /bad\.svg/);
+  assert.match(errText, /File format is not supported by this tool/i);
+
+  // End-to-end English compression run.
+  await page.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/alpha.webp'));
+  await page.locator('#compress-start').click();
+  await page.locator('#compress-download').waitFor();
+  assert.match(await page.locator('#compression-state').innerText(), /Done 1 of 1/);
+  await axeCheck(page, 'EN Compress 1440');
+
+  // Language switch back to RU on crop.
+  await page.goto(url + '/en/crop/');
+  await page.locator('#lang-switch [data-lang-switch="ru"]').click();
+  await page.waitForURL(u => !u.pathname.includes('/en/') && u.pathname.endsWith('/crop/'));
+  assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
+
+  // Mobile drawer auto-closes when viewport widens past breakpoint (DEF-F7).
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#mobile-menu-toggle').click();
+  assert.equal(await page.locator('#mobile-drawer').isHidden(), false);
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('mobile-drawer')).display === 'none');
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
