@@ -2,7 +2,7 @@ import type { Category, ToolId } from './tools.ts';
 
 export type Lang = 'ru' | 'en';
 
-export const DEFAULT_SITE_ORIGIN = 'https://goldlexx.github.io';
+export const DEFAULT_SITE_ORIGIN = 'https://tools.goldlexx.ru';
 export const SUPPORT_DONATE_URL = 'https://yoomoney.ru/fundraise/1M015GU75OA.261205';
 
 export function detectLangFromPath(pathname: string, base: string): Lang {
