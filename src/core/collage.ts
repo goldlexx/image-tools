@@ -219,6 +219,14 @@ export function drawCollageCell(
   ctx.restore();
 }
 
+/** Reserve enough working memory for the largest decoded source and output. */
+export function collagePixelBudget(sources: readonly { width: number; height: number }[], fallback = false) {
+  const largest = sources.reduce((max, source) => Math.max(max, source.width * source.height), 0);
+  const budget = Math.floor((workingBytes - 4 * largest) / 4);
+  if (budget < 1) throw new ImageError('memory-limit');
+  return Math.min(fallback ? fallbackPixels : pixelLimit, budget);
+}
+
 export async function buildCollageArtifact(
   photos: readonly LocalPhoto[],
   options: CollageOptions,
@@ -235,7 +243,6 @@ export async function buildCollageArtifact(
   if (!canvas || !ctx) throw new ImageError('browser-unsupported');
 
   const inspected: { original: File; mime: 'image/jpeg' | 'image/png' | 'image/webp'; source: { width: number; height: number } }[] = [];
-  let maxSourcePixels = 0;
 
   for (const [index, photo] of photos.entries()) {
     signal?.throwIfAborted();
@@ -250,14 +257,10 @@ export async function buildCollageArtifact(
     }
     const header = await readHeader(original, mime);
     const source = orientedSize(header);
-    maxSourcePixels = Math.max(maxSourcePixels, source.width * source.height);
     inspected.push({ original, mime, source });
   }
 
-  const baseMaxPixels = fallback ? fallbackPixels : pixelLimit;
-  const budgetPixels = Math.floor((workingBytes - 4 * maxSourcePixels) / 4);
-  if (budgetPixels < 1) throw new ImageError('memory-limit');
-  const maxPixels = Math.min(baseMaxPixels, budgetPixels);
+  const maxPixels = collagePixelBudget(inspected.map(item => item.source), fallback);
   const plan = computeCollageLayout(inspected.map(item => item.source), options, maxPixels);
 
   try {

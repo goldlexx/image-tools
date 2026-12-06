@@ -163,6 +163,21 @@ export function framePlacement(cell: Rect, sourceW: number, sourceH: number, fit
   return { scale, overflowX, overflowY, x: cell.x + cell.width / 2 + overflowX * frame.x, y: cell.y + cell.height / 2 + overflowY * frame.y };
 }
 
+/** Keep the content beneath the gesture midpoint stable while pinching, unless
+ * the frame reaches its pan limits. Single-finger dragging uses the same math. */
+export function gestureFramePlacement(cell: Rect, sourceW: number, sourceH: number, fit: CollageFit, frame: CollageFrame, origin: Point, center: Point, scaleRatio: number): CollageFrame {
+  const zoom = clamp(frame.zoom * scaleRatio, 1, 4);
+  const before = framePlacement(cell, sourceW, sourceH, fit, frame);
+  const after = framePlacement(cell, sourceW, sourceH, fit, { ...frame, zoom });
+  const ratio = after.scale / before.scale;
+  const desiredX = center.x + (before.x - origin.x) * ratio;
+  const desiredY = center.y + (before.y - origin.y) * ratio;
+  return { ...frame, zoom,
+    x: after.overflowX > 0 ? clamp((desiredX - cell.x - cell.width / 2) / after.overflowX, -1, 1) : 0,
+    y: after.overflowY > 0 ? clamp((desiredY - cell.y - cell.height / 2) / after.overflowY, -1, 1) : 0,
+  };
+}
+
 export function isValidFrame(frame: CollageFrame) {
   return Boolean(frame) && Number.isFinite(frame.zoom) && frame.zoom >= 1 && frame.zoom <= 4
     && Number.isFinite(frame.x) && Math.abs(frame.x) <= 1

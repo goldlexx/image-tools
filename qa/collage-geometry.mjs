@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { COLLAGE_LAYOUTS, decoratedLayout, normalizedCells, framePlacement, isValidFrame, cellContains, shapeCell, COLLAGE_SHAPES } from '../src/core/collage-geometry.ts';
-import { isValidCollageOptions, computeCollageLayout } from '../src/core/collage.ts';
+import { COLLAGE_LAYOUTS, decoratedLayout, normalizedCells, framePlacement, isValidFrame, cellContains, shapeCell, COLLAGE_SHAPES, gestureFramePlacement } from '../src/core/collage-geometry.ts';
+import { isValidCollageOptions, computeCollageLayout, collagePixelBudget } from '../src/core/collage.ts';
 
 for (let count = 2; count <= 9; count++) {
   const sources = Array.from({ length: count }, (_, i) => ({ width: i % 2 ? 3000 : 2000, height: i % 2 ? 2000 : 3000 }));
@@ -36,6 +36,17 @@ for (let count = 2; count <= 9; count++) {
     }
   }
 }
+const gestureCell = {x:0,y:0,width:100,height:100};
+const baseFrame = {zoom:1,x:0,y:0,rotation:0};
+const anchored = gestureFramePlacement(gestureCell,100,100,'cover',baseFrame,{x:25,y:40},{x:30,y:45},2);
+assert.equal(anchored.zoom,2);
+const anchoredPlacement = framePlacement(gestureCell,100,100,'cover',anchored);
+assert.equal(anchoredPlacement.x,80);
+assert.equal(anchoredPlacement.y,65);
+assert.equal(gestureFramePlacement(gestureCell,100,100,'cover',baseFrame,{x:0,y:0},{x:999,y:999},10).x,1);
+assert.equal(collagePixelBudget([{width:6000,height:5000}]),3554432);
+assert.equal(collagePixelBudget([{width:1000,height:1000}],true),4000000);
+assert.throws(()=>collagePixelBudget([{width:8192,height:8192}]),error=>error.code==='memory-limit');
 const rect = { x:20, y:20, width:100, height:200 };
 const placement = framePlacement(rect, 800, 400, 'cover', { zoom:2, x:1, y:-1, rotation:90 });
 assert.equal(placement.scale, 0.5);

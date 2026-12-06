@@ -1,7 +1,7 @@
-import { COLLAGE_MAX_FILES, COLLAGE_MIN_FILES, computeCollageLayout, drawCollageBackground, drawCollageCell, traceCollageCell, type CollagePlan } from '../core/collage.ts';
-import { COLLAGE_ASPECTS, COLLAGE_LAYOUTS, COLLAGE_SHAPES, DEFAULT_FRAME, normalizedCells, framePlacement, cellContains, type CollageAspect } from '../core/collage-geometry.ts';
+import { COLLAGE_MAX_FILES, COLLAGE_MIN_FILES, computeCollageLayout, collagePixelBudget, drawCollageBackground, drawCollageCell, traceCollageCell, type CollagePlan } from '../core/collage.ts';
+import { COLLAGE_ASPECTS, COLLAGE_LAYOUTS, COLLAGE_SHAPES, DEFAULT_FRAME, normalizedCells, gestureFramePlacement, cellContains, type CollageAspect } from '../core/collage-geometry.ts';
 import { collageLocale } from './collage-locale.ts';
-import { orientedSize, pixelLimit } from '../core/headers.ts';
+import { orientedSize } from '../core/headers.ts';
 import type { CollageFit, CollageFrame, CollageLayout, CollageOptions, CollageShape, CollageTexture, LocalPhoto, RasterMime } from '../core/types.ts';
 import { getLocale, type Lang } from '../i18n.ts';
 import { required } from './dom.ts';
@@ -347,6 +347,13 @@ export function mountCollageControls(
     };
   }
 
+  function previewPlan(sources: readonly { width: number; height: number }[]) {
+    // Worker runtime failures can still trigger the existing DOM fallback;
+    // otherwise the editor and export use the same source-aware budget.
+    const fallback = typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function';
+    return computeCollageLayout(sources, readOptions(), collagePixelBudget(sources, fallback));
+  }
+
   function describeOutput() {
     const photos = getPhotos();
     const fmt = targetFormat === 'image/jpeg' ? 'JPG' : targetFormat === 'image/png' ? 'PNG' : 'WebP';
@@ -354,7 +361,7 @@ export function mountCollageControls(
     const sources = photos.map(p => p.header ? orientedSize(p.header) : undefined).filter((s): s is { width: number; height: number } => Boolean(s));
     if (sources.length >= COLLAGE_MIN_FILES && sources.length <= COLLAGE_MAX_FILES) {
       try {
-        const plan = computeCollageLayout(sources, readOptions(), pixelLimit);
+        const plan = previewPlan(sources);
         return `${plan.canvasWidth} × ${plan.canvasHeight} ${t.units.px} · ${fmt} (${qual})`;
       } catch { /* Fallback to format description. */ }
     }
@@ -379,7 +386,7 @@ export function mountCollageControls(
 
     let plan;
     try {
-      plan = computeCollageLayout(sources as { width: number; height: number }[], readOptions(), pixelLimit);
+      plan = previewPlan(sources as { width: number; height: number }[]);
     } catch {
       livePlan = undefined;
       liveCanvas.hidden = true;
@@ -580,7 +587,7 @@ export function mountCollageControls(
     const sources = photos.map(p => p.header ? orientedSize(p.header) : undefined).filter((s): s is { width: number; height: number } => Boolean(s));
     if (sources.length >= COLLAGE_MIN_FILES && sources.length <= COLLAGE_MAX_FILES) {
       try {
-        const plan = computeCollageLayout(sources, readOptions(), pixelLimit);
+        const plan = previewPlan(sources);
         sizePreview.textContent = `${plan.canvasWidth} × ${plan.canvasHeight} ${t.units.px}`;
       } catch {
         sizePreview.textContent = c.limitExceeded;
@@ -750,12 +757,7 @@ export function mountCollageControls(
     const cell = livePlan.cells[getPhotos().indexOf(gesturePhoto)];
     if (!center || !cell || !gesturePhoto.header) return;
     const source = orientedSize(gesturePhoto.header);
-    const zoom = origin.distance > 0 ? clamp(gestureFrame.zoom * center.distance / origin.distance, 1, 4) : gestureFrame.zoom;
-    const placement = framePlacement(cell, source.width, source.height, fit, { ...gestureFrame, zoom });
-    const basePlacement = framePlacement(cell, source.width, source.height, fit, gestureFrame);
-    const x = placement.overflowX > 0 ? clamp((gestureFrame.x * basePlacement.overflowX + center.x - origin.x) / placement.overflowX, -1, 1) : 0;
-    const y = placement.overflowY > 0 ? clamp((gestureFrame.y * basePlacement.overflowY + center.y - origin.y) / placement.overflowY, -1, 1) : 0;
-    frames.set(gesturePhoto, { ...gestureFrame, zoom, x, y });
+    frames.set(gesturePhoto, gestureFramePlacement(cell, source.width, source.height, fit, gestureFrame, origin, center, origin.distance > 0 ? center.distance / origin.distance : 1));
     gestureChanged = true;
     syncFrameControls();
     drawLivePreview();
