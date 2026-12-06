@@ -443,6 +443,26 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   assert.deepEqual(diagonalSample(.32,.80), [0,255,0,255]);
   await page.locator('[data-collage-layout="hero-left"]').click();
 
+  // Shape masking must affect the real exported PNG; compare center and corners.
+  await page.locator('[data-collage-layout="horizontal"]').click();
+  await page.locator('[data-collage-tab="borders"]').click();
+  await page.locator('#collage-padding').fill('0');
+  await page.locator('#collage-gap').fill('0');
+  await page.locator('#collage-radius').fill('0');
+  await page.locator('#collage-shape').selectOption('ellipse');
+  await page.locator('#compress-start').click();
+  await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
+  const shaped = await readDownloaded(await dl());
+  assert.ok(shaped);
+  const shapePixels = await decodeImagePixels(page, shaped.bytes, 'image/png');
+  assert.equal(shapePixels.pixels[3], 0, 'Ellipse corner must be transparent');
+  assert.equal(shapePixels.pixels[(Math.floor(shapePixels.height/2)*shapePixels.width + Math.floor(shapePixels.width/6))*4+3],255,'Ellipse center must retain photo');
+  await page.locator('#collage-shape').selectOption('rectangle');
+  await page.locator('#collage-padding').fill('20');
+  await page.locator('#collage-radius').fill('12');
+  await page.locator('[data-collage-tab="layout"]').click();
+  await page.locator('[data-collage-layout="hero-left"]').click();
+
   // Touch event sequence at a mobile viewport. These are synthetic browser
   // pointer events, not a physical-device test.
   const previousViewport = page.viewportSize();

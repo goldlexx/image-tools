@@ -1,8 +1,8 @@
-import type { CollageFrame, CollageLayout, CollageOptions, CollageFit } from './types.ts';
+import type { CollageFrame, CollageLayout, CollageOptions, CollageFit, CollageShape } from './types.ts';
 import { ImageError, pixelLimit, sideLimit } from './headers.ts';
 
 export interface Point { x: number; y: number }
-export interface Rect { x: number; y: number; width: number; height: number; polygon?: readonly Point[] }
+export interface Rect { x: number; y: number; width: number; height: number; polygon?: readonly Point[]; shape?: CollageShape }
 export const COLLAGE_LAYOUTS: readonly CollageLayout[] = ['grid', 'horizontal', 'vertical', 'hero-left', 'hero-right', 'hero-top', 'hero-bottom', 'diagonal', 'diagonal-reverse'];
 export const COLLAGE_ASPECTS = ['auto', '1:1', '4:5', '3:4', '4:3', '3:2', '16:9', '9:16', '2:3', 'custom'] as const;
 export type CollageAspect = typeof COLLAGE_ASPECTS[number];
@@ -25,8 +25,25 @@ function diagonalCells(count: number, bounds: Rect, gap: number, reverse: boolea
   });
 }
 
+export const COLLAGE_SHAPES: readonly CollageShape[] = ['rectangle', 'ellipse', 'diamond', 'hexagon'];
+
+/** A shape never changes the frame geometry or replaces diagonal cell boundaries. */
+export function shapeCell(cell: Rect, shape: CollageShape = 'rectangle'): Rect {
+  if (cell.polygon || shape === 'rectangle') return cell;
+  if (shape === 'ellipse') return { ...cell, shape };
+  const vertices = shape === 'diamond'
+    ? [[.5, 0], [1, .5], [.5, 1], [0, .5]]
+    : [[.25, 0], [.75, 0], [1, .5], [.75, 1], [.25, 1], [0, .5]];
+  return { ...cell, shape, polygon: vertices.map(([x, y]) => ({ x: cell.x + x * cell.width, y: cell.y + y * cell.height })) };
+}
+
 export function cellContains(cell: Rect, point: Point): boolean {
   if (point.x < cell.x || point.x > cell.x + cell.width || point.y < cell.y || point.y > cell.y + cell.height) return false;
+  if (cell.shape === 'ellipse') {
+    const dx = (point.x - cell.x) / cell.width * 2 - 1;
+    const dy = (point.y - cell.y) / cell.height * 2 - 1;
+    return dx * dx + dy * dy <= 1 + 1e-8;
+  }
   return !cell.polygon || cell.polygon.every((a, i, points) => {
     const b = points[(i + 1) % points.length];
     return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x) >= -1e-8;

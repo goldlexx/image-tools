@@ -85,12 +85,14 @@ export interface CollageFrame {
   y: number;
   rotation: 0 | 90 | 180 | 270;
 }
+export type CollageShape = 'rectangle' | 'ellipse' | 'diamond' | 'hexagon';
 export type CollageTexture = 'dots' | 'grid' | 'stripes';
 export interface CollageOptions {
   layout: CollageLayout;
   gap: number;
   padding?: number;
   radius?: number;
+  shape?: CollageShape;
   aspectRatio?: number;
   heroShare?: number;
   background: string;

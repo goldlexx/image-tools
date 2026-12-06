@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { COLLAGE_LAYOUTS, decoratedLayout, normalizedCells, framePlacement, isValidFrame, cellContains } from '../src/core/collage-geometry.ts';
-import { isValidCollageOptions } from '../src/core/collage.ts';
+import { COLLAGE_LAYOUTS, decoratedLayout, normalizedCells, framePlacement, isValidFrame, cellContains, shapeCell, COLLAGE_SHAPES } from '../src/core/collage-geometry.ts';
+import { isValidCollageOptions, computeCollageLayout } from '../src/core/collage.ts';
 
 for (let count = 2; count <= 9; count++) {
   const sources = Array.from({ length: count }, (_, i) => ({ width: i % 2 ? 3000 : 2000, height: i % 2 ? 2000 : 3000 }));
@@ -45,6 +45,17 @@ assert.equal(isValidFrame({zoom:Infinity,x:0,y:0,rotation:0}), false);
 assert.equal(isValidFrame({zoom:1,x:0,y:0,rotation:45}), false);
 const options = {layout:'hero-left',gap:12,background:'#ffffff',fit:'cover',targetFormat:'image/png',quality:90,aspectRatio:1};
 assert.ok(isValidCollageOptions(options));
+for (const shape of COLLAGE_SHAPES) {
+  const cell = shapeCell(rect, shape);
+  assert.ok(cellContains(cell, {x:70,y:120}));
+  assert.equal(cellContains(cell, {x:21,y:21}), shape === 'rectangle');
+  assert.ok(isValidCollageOptions({...options,shape}));
+  const plan = computeCollageLayout([{width:160,height:120},{width:120,height:160}], {...options,shape});
+  assert.equal(plan.cells[0].shape ?? 'rectangle', shape);
+}
+assert.equal(isValidCollageOptions({...options,shape:'unknown'}), false);
+const diagonalPlan = computeCollageLayout([{width:160,height:120},{width:120,height:160}], {...options,layout:'diagonal',shape:'ellipse'});
+assert.ok(diagonalPlan.cells.every(c => c.polygon && !c.shape));
 assert.ok(isValidCollageOptions({...options,backgroundMode:'photo',backgroundPhotoIndex:0}));
 assert.ok(isValidCollageOptions({...options,backgroundMode:'texture',texture:'dots',textureColor:'#cbd5e1'}));
 assert.equal(isValidCollageOptions({...options,backgroundMode:'texture',texture:'unknown',textureColor:'#cbd5e1'}),false);

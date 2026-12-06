@@ -2,7 +2,7 @@ import { encodeChecked, fallbackPixels, workingBytes } from './compress.ts';
 import { maxFileBytes, sniff } from './files.ts';
 import { ImageError, orientedSize, pixelLimit, readHeader, sideLimit } from './headers.ts';
 import type { Artifact, CollageFit, CollageFrame, CollageOptions, LocalPhoto, WorkEvent } from './types.ts';
-import { COLLAGE_LAYOUTS, DEFAULT_FRAME, decoratedLayout, framePlacement, isValidFrame, type Rect } from './collage-geometry.ts';
+import { COLLAGE_LAYOUTS, COLLAGE_SHAPES, shapeCell, DEFAULT_FRAME, decoratedLayout, framePlacement, isValidFrame, type Rect } from './collage-geometry.ts';
 
 type Canvas = OffscreenCanvas | HTMLCanvasElement;
 type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -29,6 +29,7 @@ export function isValidCollageOptions(options: CollageOptions) {
     && (options.fit === 'contain' || options.fit === 'cover')
     && Number.isInteger(options.gap) && options.gap >= 0 && options.gap <= 40
     && (options.padding === undefined || Number.isInteger(options.padding) && options.padding >= 0 && options.padding <= 80)
+    && (options.shape === undefined || COLLAGE_SHAPES.includes(options.shape))
     && (options.radius === undefined || Number.isInteger(options.radius) && options.radius >= 0 && options.radius <= 80)
     && (options.aspectRatio === undefined || Number.isFinite(options.aspectRatio) && options.aspectRatio >= 0.2 && options.aspectRatio <= 5)
     && (options.heroShare === undefined || Number.isFinite(options.heroShare) && options.heroShare >= 0.35 && options.heroShare <= 0.75)
@@ -57,13 +58,14 @@ function medianArea(sources: readonly { width: number; height: number }[]) {
 
 export function computeCollageLayout(
   sources: readonly { width: number; height: number }[],
-  options: Pick<CollageOptions, 'layout' | 'gap' | 'padding' | 'radius' | 'aspectRatio' | 'heroShare'>,
+  options: Pick<CollageOptions, 'layout' | 'gap' | 'padding' | 'radius' | 'aspectRatio' | 'heroShare' | 'shape'>,
   maxPixels = pixelLimit,
 ): CollagePlan {
   const n = sources.length;
   if (!n) throw new ImageError('collage-min-files');
   if (options.aspectRatio !== undefined || options.padding !== undefined || options.radius || (options.layout.startsWith('hero-') || options.layout.startsWith('diagonal'))) {
-    return decoratedLayout(sources, options, maxPixels);
+    const plan = decoratedLayout(sources, options, maxPixels);
+    return { ...plan, cells: plan.cells.map(cell => shapeCell(cell, options.shape)) };
   }
   const cols = options.layout === 'horizontal' ? n : options.layout === 'vertical' ? 1 : n <= 4 ? 2 : 3;
   const rows = Math.ceil(n / cols);
@@ -118,7 +120,7 @@ export function computeCollageLayout(
     });
   }
 
-  return { canvasWidth, canvasHeight, cols, rows, cellWidth, cellHeight, cells };
+  return { canvasWidth, canvasHeight, cols, rows, cellWidth, cellHeight, cells: cells.map(cell => shapeCell(cell, options.shape)) };
 }
 
 /** One rendering path for editor and exported pixels. */
@@ -167,7 +169,10 @@ export function drawCollageBackground(ctx: Context2D, width: number, height: num
 export function traceCollageCell(ctx: Context2D, cell: CollageCell, radius = 0) {
   ctx.beginPath();
   const r = Math.min(radius, cell.width / 2, cell.height / 2);
-  if (cell.polygon) {
+  if (cell.shape === 'ellipse') {
+    ctx.ellipse(cell.x + cell.width / 2, cell.y + cell.height / 2, cell.width / 2, cell.height / 2, 0, 0, Math.PI * 2);
+    ctx.closePath();
+  } else if (cell.polygon) {
     const points = cell.polygon;
     const toward = (from: typeof points[number], to: typeof points[number]) => {
       const distance = Math.hypot(to.x - from.x, to.y - from.y);

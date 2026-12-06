@@ -1,8 +1,8 @@
 import { COLLAGE_MAX_FILES, COLLAGE_MIN_FILES, computeCollageLayout, drawCollageBackground, drawCollageCell, traceCollageCell, type CollagePlan } from '../core/collage.ts';
-import { COLLAGE_ASPECTS, COLLAGE_LAYOUTS, DEFAULT_FRAME, normalizedCells, framePlacement, cellContains, type CollageAspect } from '../core/collage-geometry.ts';
+import { COLLAGE_ASPECTS, COLLAGE_LAYOUTS, COLLAGE_SHAPES, DEFAULT_FRAME, normalizedCells, framePlacement, cellContains, type CollageAspect } from '../core/collage-geometry.ts';
 import { collageLocale } from './collage-locale.ts';
 import { orientedSize, pixelLimit } from '../core/headers.ts';
-import type { CollageFit, CollageFrame, CollageLayout, CollageOptions, CollageTexture, LocalPhoto, RasterMime } from '../core/types.ts';
+import type { CollageFit, CollageFrame, CollageLayout, CollageOptions, CollageShape, CollageTexture, LocalPhoto, RasterMime } from '../core/types.ts';
 import { getLocale, type Lang } from '../i18n.ts';
 import { required } from './dom.ts';
 
@@ -60,6 +60,8 @@ export function collageFields(lang: Lang = 'ru') {
       ${slider('collage-gap', c.gapLabel, 0, 40, 12, ' ' + t.units.px)}
       <label class="u-field u-setting-check"><span>${l.autoPadding}</span><input type="checkbox" id="collage-auto-padding" checked></label>
       ${slider('collage-padding', l.padding, 0, 80, 12, ' ' + t.units.px)}
+      <label class="u-field"><span class="u-label">${l.shape}</span><select class="input" id="collage-shape">${COLLAGE_SHAPES.map(shape => `<option value="${shape}">${l[shape]}</option>`).join('')}</select></label>
+      <p class="u-note" id="collage-shape-hint" hidden>${l.shapeDiagonal}</p>
       ${slider('collage-radius', l.radius, 0, 80, 0, ' ' + t.units.px)}
     </div>
     <div class="u-collage-fields" id="collage-panel-background" hidden>
@@ -150,6 +152,7 @@ export function mountCollageControls(
   const gapInput = input('collage-gap');
   const paddingInput = input('collage-padding');
   const radiusInput = input('collage-radius');
+  const shapeSelect = required<HTMLSelectElement>('collage-shape');
   const autoPadding = input('collage-auto-padding');
   const ratioW = input('collage-ratio-w');
   const ratioH = input('collage-ratio-h');
@@ -208,7 +211,7 @@ export function mountCollageControls(
   const frameFor = (photo?: LocalPhoto): CollageFrame => photo ? frames.get(photo) ?? { ...DEFAULT_FRAME } : { ...DEFAULT_FRAME };
   const thumbs = new Map<LocalPhoto, ThumbEntry>();
   let thumbDecoding = false;
-  const historyInputs = [textureSelect, textureColor, gapInput, paddingInput, radiusInput, ratioW, ratioH, gradientEnd, gradientAngle, heroInput, bgInput, qualityInput];
+  const historyInputs = [shapeSelect, textureSelect, textureColor, gapInput, paddingInput, radiusInput, ratioW, ratioH, gradientEnd, gradientAngle, heroInput, bgInput, qualityInput];
   type Settings = { layout: CollageLayout; fit: CollageFit; targetFormat: RasterMime; aspect: CollageAspect; backgroundMode: NonNullable<CollageOptions['backgroundMode']>; autoPadding: boolean; backgroundPhotoIndex: number; values: string[]; frames: CollageFrame[] };
   const past: string[] = [];
   const future: string[] = [];
@@ -327,6 +330,7 @@ export function mountCollageControls(
       gap: Number(gapInput.value),
       padding: autoPadding.checked ? undefined : Number(paddingInput.value),
       radius: Number(radiusInput.value),
+      shape: layout.startsWith('diagonal') ? 'rectangle' : shapeSelect.value as CollageShape,
       aspectRatio: ratio,
       heroShare: Number(heroInput.value) / 100,
       background: bgInput.value,
@@ -428,7 +432,7 @@ export function mountCollageControls(
       if (selectedCell) {
         ctx.save();
         ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3 * unit;
-        if (selectedCell.polygon) {
+        if (selectedCell.polygon || selectedCell.shape === 'ellipse') {
           traceCollageCell(ctx, selectedCell, (options.radius ?? 0) * (plan.styleScale ?? 1)); ctx.stroke();
           ctx.strokeStyle = accent; ctx.lineWidth = 1.5 * unit; ctx.stroke();
         } else {
@@ -499,6 +503,9 @@ export function mountCollageControls(
     required('collage-hero-wrap').hidden = !layout.startsWith('hero-');
     if (autoPadding.checked) paddingInput.value = gapInput.value;
     paddingInput.disabled = locked || autoPadding.checked;
+    shapeSelect.disabled = locked || layout.startsWith('diagonal');
+    required('collage-shape-hint').hidden = !layout.startsWith('diagonal');
+    radiusInput.disabled = locked || !layout.startsWith('diagonal') && shapeSelect.value === 'ellipse';
     for (const el of [paddingInput, radiusInput]) required(el.id + '-value').textContent = el.value + ' ' + t.units.px;
     required('collage-hero-value').textContent = heroInput.value + '%';
     required('collage-angle-value').textContent = gradientAngle.value + '°';
@@ -637,6 +644,7 @@ export function mountCollageControls(
     syncUi(); commitSettings();
   });
 
+  shapeSelect.addEventListener('change', () => { syncUi(); commitSettings(); });
   textureSelect.addEventListener('change', () => { syncUi(); commitSettings(); });
   for (const el of [textureColor, gapInput, bgInput, qualityInput, paddingInput, radiusInput, autoPadding, ratioW, ratioH, gradientEnd, gradientAngle, heroInput]) {
     el.addEventListener('input', () => {
@@ -802,6 +810,7 @@ export function mountCollageControls(
       autoPadding.checked = true;
       paddingInput.value = '12';
       radiusInput.value = '0';
+      shapeSelect.value = 'rectangle';
       ratioW.value = '4'; ratioH.value = '5';
       gradientEnd.value = '#5435d9'; gradientAngle.value = '45'; heroInput.value = '62';
       frames.clear();
