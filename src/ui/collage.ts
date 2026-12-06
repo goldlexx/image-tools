@@ -197,7 +197,7 @@ export function mountCollageControls(
   const frameFor = (photo?: LocalPhoto): CollageFrame => photo ? frames.get(photo) ?? { ...DEFAULT_FRAME } : { ...DEFAULT_FRAME };
   const thumbs = new Map<LocalPhoto, ThumbEntry>();
   const historyInputs = [gapInput, paddingInput, radiusInput, ratioW, ratioH, gradientEnd, gradientAngle, heroInput, bgInput, qualityInput];
-  type Settings = { layout: CollageLayout; fit: CollageFit; targetFormat: RasterMime; aspect: CollageAspect; backgroundMode: typeof backgroundMode; autoPadding: boolean; values: string[]; frames: CollageFrame[] };
+  type Settings = { layout: CollageLayout; fit: CollageFit; targetFormat: RasterMime; aspect: CollageAspect; backgroundMode: NonNullable<CollageOptions['backgroundMode']>; autoPadding: boolean; values: string[]; frames: CollageFrame[] };
   const past: string[] = [];
   const future: string[] = [];
   let historyPhotos: readonly LocalPhoto[] = [];
