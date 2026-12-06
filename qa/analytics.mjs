@@ -107,12 +107,17 @@ export async function verifyAnalytics(browser, cleanDistUrl, base) {
     assert.equal(tagRequests, 0, 'Zero Yandex Metrica requests allowed before user consent');
     assert.equal(await page.evaluate(() => Boolean(window.ym)), false, 'window.ym must stay undefined before consent');
 
-    // Phase B: Grant consent -> script loads with strict privacy config
+    // Phase B: Grant consent -> script loads with strict privacy config AND sends first pageview hit for current page without duplicates
     await page.locator('#privacy-settings-btn').click();
     await page.locator('#privacy-allow-btn').click();
-    await page.waitForFunction(() => Array.isArray(window.__qaYmLog) && window.__qaYmLog.some(c => c[1] === 'init'));
+    await page.waitForFunction(() => Array.isArray(window.__qaYmLog) && window.__qaYmLog.some(c => c[1] === 'hit'));
     await page.locator('#privacy-close-btn').click();
+    await page.waitForTimeout(50);
     assert.equal(tagRequests, 1);
+    const phaseBLog = await page.evaluate(() => window.__qaYmLog);
+    const phaseBHits = phaseBLog.filter(c => c[1] === 'hit').map(c => c[2]);
+    assert.equal(phaseBHits.length, 1, `Expected single initial hit after consent, got: ${JSON.stringify(phaseBHits)}`);
+    assert.ok(phaseBHits[0].endsWith('/compress/'), `First hit should target /compress/, got ${phaseBHits[0]}`);
 
     // Phase C: Navigate, direct-open /resize/, upload a distinctly named sensitive file, process, download & support click
     const secretFile = await readFile(resolve('qa/fixtures/alpha.png'));
@@ -155,7 +160,7 @@ export async function verifyAnalytics(browser, cleanDistUrl, base) {
     const supportClick = goals.find(([g]) => g === 'support_click');
     assert.ok(toolOpen && toolProcess && toolDownload && supportClick, `Expected all 4 goals, got: ${JSON.stringify(goals)}`);
 
-    // Phase D: Revoke consent -> destruct called & zero subsequent goals sent
+    // Phase D: Revoke consent -> destruct called & zero subsequent hits/goals sent
     const countBeforeDeny = captured.length;
     await page.locator('#privacy-settings-btn').click();
     await page.locator('#privacy-deny-btn').click();
@@ -167,6 +172,19 @@ export async function verifyAnalytics(browser, cleanDistUrl, base) {
     const afterDeny = await page.evaluate(() => window.__qaYmLog);
     assert.equal(afterDeny[countBeforeDeny]?.[1], 'destruct');
     assert.equal(afterDeny.length, countBeforeDeny + 1, 'No hits or goals may fire after consent revocation');
+
+    // Phase E: Re-grant consent -> re-initializes and sends fresh hit for current route without duplicates
+    await page.locator('#privacy-settings-btn').click();
+    await page.locator('#privacy-allow-btn').click();
+    await page.waitForFunction(prevLen => Array.isArray(window.__qaYmLog) && window.__qaYmLog.filter(c => c[1] === 'hit').length > prevLen, afterDeny.filter(c => c[1] === 'hit').length);
+    await page.locator('#privacy-close-btn').click();
+    await page.waitForTimeout(50);
+    const afterReallow = await page.evaluate(startIdx => window.__qaYmLog.slice(startIdx), afterDeny.length);
+    assert.equal(afterReallow.filter(c => c[1] === 'init').length, 1, 'Should re-init counter on re-consent');
+    const reallowHits = afterReallow.filter(c => c[1] === 'hit').map(c => c[2]);
+    assert.equal(reallowHits.length, 1, `Expected single hit on re-consent, got ${JSON.stringify(reallowHits)}`);
+    assert.ok(reallowHits[0].endsWith('/compress/'), `Re-consent hit should target /compress/, got ${reallowHits[0]}`);
+    assert.equal(tagRequests, 2, 'Should reuse loaded tag.js without a third network fetch on re-consent');
   } finally {
     if (prevYm === undefined) delete process.env.VITE_YM_ID;
     else process.env.VITE_YM_ID = prevYm;
