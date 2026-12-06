@@ -3,9 +3,11 @@ const cacheName = prefix + version;
 const paths = new Set(precache);
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(
-    precache.map(path => new Request(path, { cache: 'reload' })),
-  )));
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    await cache.addAll(precache.map(path => new Request(path, { cache: 'reload' })));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {
@@ -24,5 +26,19 @@ self.addEventListener('fetch', event => {
   const path = url.pathname;
   const key = request.mode === 'navigate' && !paths.has(path) ? path + '/' : path;
   if (!paths.has(key)) return;
+  if (request.mode === 'navigate') {
+    event.respondWith((async () => {
+      const cache = await caches.open(cacheName);
+      try {
+        const fresh = await fetch(new Request(request, { cache: 'no-cache' }));
+        if (fresh.ok) {
+          void cache.put(key, fresh.clone());
+          return fresh;
+        }
+      } catch { /* Offline fallback handled via precache lookup below. */ }
+      return (await cache.match(key)) ?? fetch(request);
+    })());
+    return;
+  }
   event.respondWith(caches.open(cacheName).then(async cache => (await cache.match(key)) ?? fetch(request)));
 });

@@ -147,6 +147,25 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
     </div>`;
 }
 
+function dropzoneInnerHtml(tool: Tool, lang: Lang) {
+  const ws = getLocale(lang).ws;
+  const isHeif = tool.id === 'heic-to-jpg';
+  const label = isHeif ? 'HEIC, HEIF' : tool.id === 'convert' ? 'JPG, PNG, WebP, AVIF' : 'JPG, PNG, WebP';
+  const limit = tool.input === 'single' ? 1 : tool.id === 'collage' ? COLLAGE_MAX_FILES : maxFiles;
+  return `<div class="u-dropzone__head"><span class="u-dropzone__icon">${icon('upload', 20)}</span><h2>${ws.dropHeading}</h2></div>
+    <p>${label}${tool.id === 'collage' ? ws.collageRangeHint : ''}${ws.upTo50Mb}</p>
+    <div class="u-dropzone__btns"><button type="button" class="btn btn--primary" disabled>${limit === 1 ? ws.chooseOne : ws.chooseMany}</button></div>`;
+}
+
+export function renderCropSsr(tool: Tool, lang: Lang, basePath: string) {
+  const accepts = acceptedFormatsForTool(tool.id);
+  const markup = layout(tool, accepts, lang, basePath);
+  const dropHtml = `<div class="u-dropzone">${dropzoneInnerHtml(tool, lang)}</div>`;
+  return markup
+    .replace('<div id="standalone-drop" class="u-drop-panel"></div>', '<div id="standalone-drop" class="u-drop-panel" hidden></div>')
+    .replace('<div class="u-stage u-stage--crop" id="stage">', `<div class="u-stage u-stage--crop" id="stage">${dropHtml}`);
+}
+
 export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 'ru') {
   const t = getLocale(lang);
   const ws = t.ws;
@@ -156,7 +175,6 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
   const isHeif = tool.id === 'heic-to-jpg';
   const allowed = isHeif ? heifImages : tool.id === 'convert' ? standardImages : standardImages.slice(0, 3);
   const showEmptyWorkbench = tool.panel === 'crop';
-  const label = isHeif ? 'HEIC, HEIF' : tool.id === 'convert' ? 'JPG, PNG, WebP, AVIF' : 'JPG, PNG, WebP';
   const accepts = acceptedFormatsForTool(tool.id);
   const limit = tool.input === 'single' ? 1 : tool.id === 'collage' ? COLLAGE_MAX_FILES : maxFiles;
   container.innerHTML = layout(tool, accepts, lang, base);
@@ -167,10 +185,9 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
   const workbench = required('workbench');
   const dropzone = document.createElement('div');
   dropzone.className = 'u-dropzone';
-  dropzone.innerHTML = `<div class="u-dropzone__head"><span class="u-dropzone__icon">${icon('upload', 20)}</span><h2>${ws.dropHeading}</h2></div>
-    <p>${label}${tool.id === 'collage' ? ws.collageRangeHint : ''}${ws.upTo50Mb}</p>
-    <div class="u-dropzone__btns"><button type="button" class="btn btn--primary">${limit === 1 ? ws.chooseOne : ws.chooseMany}</button></div>`;
+  dropzone.innerHTML = dropzoneInnerHtml(tool, lang);
   const dropButton = dropzone.querySelector('button')!;
+  dropButton.disabled = false;
   const pickInPanel = required<HTMLButtonElement>('pick-in-panel');
   const remove = required<HTMLButtonElement>('remove-photo');
   const replace = document.querySelector<HTMLButtonElement>('#replace-photo');
@@ -578,6 +595,9 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
   render();
   return {
     add,
+    isBusy() {
+      return Boolean(busy || compression?.running || photos.length > 0);
+    },
     dispose() {
       alive = false;
       endTouchReorder();
