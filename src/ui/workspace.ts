@@ -22,7 +22,7 @@ const relatedMap: Record<ToolId, readonly ToolId[]> = {
   'heic-to-jpg': ['convert', 'compress', 'remove-exif', 'photo-to-pdf'],
   crop: ['resize', 'rotate', 'adjust', 'watermark'],
   rotate: ['crop', 'resize', 'adjust', 'remove-exif'],
-  adjust: ['crop', 'rotate', 'compress', 'watermark'],
+  adjust: ['crop', 'rotate', 'collage', 'watermark'],
   watermark: ['compress', 'resize', 'crop', 'convert'],
   'remove-exif': ['compress', 'heic-to-jpg', 'convert', 'watermark'],
   'photo-to-pdf': ['compress-target', 'collage', 'rotate', 'heic-to-jpg'],
@@ -33,6 +33,42 @@ export function acceptedFormatsForTool(id: ToolId) {
   const isHeif = id === 'heic-to-jpg';
   const allowed = isHeif ? heifImages : id === 'convert' ? standardImages : standardImages.slice(0, 3);
   return [...allowed, ...(isHeif ? ['.heic', '.heif'] : ['.jpg', '.jpeg', '.png', '.webp', ...(id === 'convert' ? ['.avif'] : [])])].join(',');
+}
+
+export function renderToolSeoSection(tool: Tool, lang: Lang, basePath: string = base) {
+  const t = getLocale(lang);
+  const toolLoc = t.tools[tool.id];
+  const prefix = basePath.slice(0, -1);
+  const related = relatedMap[tool.id]
+    .map(id => toolRegistry.get(id))
+    .filter((item): item is Tool => Boolean(item));
+  return `<section class="tool-seo" aria-label="${t.toolFaqTitle}">
+        <div class="u-howto">
+          <h2>${t.howToTitle}</h2>
+          <ol class="u-howto__list">
+            ${toolLoc.steps.map(step => `<li>${step}</li>`).join('')}
+          </ol>
+        </div>
+        <div class="u-faq">
+          <h2>${t.toolFaqTitle}</h2>
+          <div class="u-faq__list">
+            ${toolLoc.faq.map(([q, a]) => `<details class="u-faq__item"><summary>${q}</summary><p>${a}</p></details>`).join('')}
+          </div>
+        </div>
+        <nav class="u-related" aria-label="${t.relatedToolsTitle}">
+          <h2>${t.relatedToolsTitle}</h2>
+          <div class="u-related__grid">
+            ${related.map(rel => {
+              const rLoc = t.tools[rel.id];
+              const rHref = prefix + localizedToolPath(rel.id, lang);
+              return `<a class="u-related__link" href="${rHref}" data-nav="${rel.id}">
+                <span class="cat-icon cat-icon--${rel.category}">${icon(rel.icon, 16)}</span>
+                <span><strong>${rLoc.title}</strong><small>${rLoc.badge}</small></span>
+              </a>`;
+            }).join('')}
+          </div>
+        </nav>
+      </section>`;
 }
 
 export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath: string = base) {
@@ -49,9 +85,6 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
   const collage = tool.id === 'collage';
   const compare = !crop && !pdf && !collage;
   const cropBar = crop ? cropBarMarkup(lang) : pdf ? pdfBarMarkup(lang) : collage ? collageBarMarkup(lang) : '';
-  const related = relatedMap[tool.id]
-    .map(id => toolRegistry.get(id))
-    .filter((item): item is Tool => Boolean(item));
   return `
     <div class="subbar">
       <div class="container subbar__inner">
@@ -122,27 +155,7 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
           ${settingsPanel(tool, lang)}
         </div>
       </div>
-      <section class="tool-seo" aria-label="${t.toolFaqTitle}">
-        <div class="u-faq">
-          <h2>${t.toolFaqTitle}</h2>
-          <div class="u-faq__list">
-            ${toolLoc.faq.map(([q, a]) => `<details class="u-faq__item"><summary>${q}</summary><p>${a}</p></details>`).join('')}
-          </div>
-        </div>
-        <nav class="u-related" aria-label="${t.relatedToolsTitle}">
-          <h2>${t.relatedToolsTitle}</h2>
-          <div class="u-related__grid">
-            ${related.map(rel => {
-              const rLoc = t.tools[rel.id];
-              const rHref = prefix + localizedToolPath(rel.id, lang);
-              return `<a class="u-related__link" href="${rHref}" data-nav="${rel.id}">
-                <span class="cat-icon cat-icon--${rel.category}">${icon(rel.icon, 16)}</span>
-                <span><strong>${rLoc.title}</strong><small>${rLoc.badge}</small></span>
-              </a>`;
-            }).join('')}
-          </div>
-        </nav>
-      </section>
+      ${renderToolSeoSection(tool, lang, basePath)}
       <input id="tool-file-input" type="file" accept="${formats}" ${tool.input === 'single' ? '' : 'multiple'} hidden>
     </div>`;
 }

@@ -3,7 +3,7 @@ import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { DEFAULT_SITE_ORIGIN, SUPPORT_DONATE_URL, getLocale, localizedToolPath } from '../src/i18n.ts';
 import { categories, tools } from '../src/tools.ts';
 import { icon } from '../src/ui/icons.ts';
-import { renderCropSsr } from '../src/ui/workspace.ts';
+import { renderCropSsr, renderToolSeoSection } from '../src/ui/workspace.ts';
 import { base } from './base.mjs';
 
 const dist = new URL('../dist/', import.meta.url);
@@ -97,8 +97,6 @@ function renderToolSsr(tool, lang) {
   const t = getLocale(lang);
   const loc = t.tools[tool.id];
   const homeHref = base.slice(0, -1) + localizedToolPath('home', lang);
-  const otherLang = lang === 'en' ? 'ru' : 'en';
-  const altHref = base.slice(0, -1) + localizedToolPath(tool.id, otherLang);
   return `
     <div class="subbar">
       <div class="container subbar__inner">
@@ -116,15 +114,7 @@ function renderToolSsr(tool, lang) {
           <p class="u-note">${escapeHtml(loc.note)}</p>
         </div>
       </div>
-      <section class="tool-seo" aria-label="${escapeHtml(t.toolFaqTitle)}">
-        <div class="u-faq">
-          <h2>${escapeHtml(t.toolFaqTitle)}</h2>
-          <div class="u-faq__list">
-            ${loc.faq.map(([q, a]) => `<details class="u-faq__item"><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join('')}
-          </div>
-        </div>
-        <p class="u-note"><a href="${altHref}">${otherLang === 'en' ? 'English version' : 'Русская версия'}</a></p>
-      </section>
+      ${renderToolSeoSection(tool, lang, base)}
     </div>`;
 }
 
@@ -318,6 +308,7 @@ function buildSeoHead(lang, tool, isNotFound = false) {
     googleVerification ? `<meta name="google-site-verification" content="${escapeHtml(googleVerification)}">` : '',
     yandexVerification ? `<meta name="yandex-verification" content="${escapeHtml(yandexVerification)}">` : '',
   ].filter(Boolean);
+  const ogImage = `${origin}${base}og-${lang}.png`;
   const jsonLd = JSON.stringify(schemas).replaceAll('<', '\\u003c');
   return [
     `<title>${escapeHtml(title)}</title>`,
@@ -335,9 +326,16 @@ function buildSeoHead(lang, tool, isNotFound = false) {
     `<meta property="og:title" content="${escapeHtml(title)}">`,
     `<meta property="og:description" content="${escapeHtml(desc)}">`,
     `<meta property="og:url" content="${canonicalUrl}">`,
-    `<meta name="twitter:card" content="summary">`,
+    `<meta property="og:image" content="${ogImage}">`,
+    `<meta property="og:image:width" content="1200">`,
+    `<meta property="og:image:height" content="630">`,
+    `<meta property="og:image:type" content="image/png">`,
+    `<meta property="og:image:alt" content="${escapeHtml(t.ogImageAlt)}">`,
+    `<meta name="twitter:card" content="summary_large_image">`,
     `<meta name="twitter:title" content="${escapeHtml(title)}">`,
     `<meta name="twitter:description" content="${escapeHtml(desc)}">`,
+    `<meta name="twitter:image" content="${ogImage}">`,
+    `<meta name="twitter:image:alt" content="${escapeHtml(t.ogImageAlt)}">`,
     `<script type="application/ld+json">${jsonLd}</script>`,
   ].join('\n  ');
 }
@@ -351,7 +349,6 @@ function buildPageHtml(shellTemplate, lang, tool, isNotFound = false) {
 const cleanShell = stripBaseHeadMeta(rawHtml);
 const precache = new Map();
 const sitemapEntries = [];
-const today = new Date().toISOString().slice(0, 10);
 
 for (const lang of ['ru', 'en']) {
   const homeUrlPath = base.slice(0, -1) + localizedToolPath('home', lang);
@@ -383,7 +380,6 @@ const sitemapUrls = sitemapEntries.map(({ id, lang, urlPath }) => {
   const priority = id === 'home' ? (lang === 'ru' ? '1.0' : '0.9') : '0.8';
   return `  <url>
     <loc>${loc}</loc>
-    <lastmod>${today}</lastmod>
     <priority>${priority}</priority>
     <xhtml:link rel="alternate" hreflang="ru" href="${ruHref}"/>
     <xhtml:link rel="alternate" hreflang="en" href="${enHref}"/>

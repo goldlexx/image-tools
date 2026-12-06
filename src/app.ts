@@ -76,6 +76,16 @@ function upsertHeadLink(rel: string, href: string, hreflang?: string) {
   el.href = href;
 }
 
+function upsertHeadMeta(attr: 'name' | 'property', key: string, content: string) {
+  let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(attr, key);
+    document.head.append(el);
+  }
+  el.content = content;
+}
+
 function updateHeadMeta(lang: Lang, tool: Tool | undefined, viewKey: string) {
   const t = getLocale(lang);
   const seoTitle = tool
@@ -85,24 +95,31 @@ function updateHeadMeta(lang: Lang, tool: Tool | undefined, viewKey: string) {
       : t.homeSeoTitle;
   const seoDesc = tool ? t.tools[tool.id].seoDescription : t.homeSeoDescription;
   document.title = seoTitle;
-
-  let descMeta = document.head.querySelector<HTMLMetaElement>('meta[name="description"]');
-  if (!descMeta) {
-    descMeta = document.createElement('meta');
-    descMeta.name = 'description';
-    document.head.append(descMeta);
-  }
-  descMeta.content = seoDesc;
+  upsertHeadMeta('name', 'description', seoDesc);
 
   const targetId: ToolId | 'home' = tool ? tool.id : 'home';
   const origin = location.protocol.startsWith('http') ? location.origin : DEFAULT_SITE_ORIGIN;
   const ruHref = origin + base.slice(0, -1) + localizedToolPath(targetId, 'ru');
   const enHref = origin + base.slice(0, -1) + localizedToolPath(targetId, 'en');
+  const canonicalUrl = lang === 'en' ? enHref : ruHref;
+  const ogImage = `${origin}${base}og-${lang}.png`;
   if (viewKey !== 'not-found') {
-    upsertHeadLink('canonical', lang === 'en' ? enHref : ruHref);
+    upsertHeadLink('canonical', canonicalUrl);
     upsertHeadLink('alternate', ruHref, 'ru');
     upsertHeadLink('alternate', enHref, 'en');
     upsertHeadLink('alternate', ruHref, 'x-default');
+    upsertHeadMeta('property', 'og:locale', lang === 'ru' ? 'ru_RU' : 'en_US');
+    upsertHeadMeta('property', 'og:locale:alternate', lang === 'ru' ? 'en_US' : 'ru_RU');
+    upsertHeadMeta('property', 'og:title', seoTitle);
+    upsertHeadMeta('property', 'og:description', seoDesc);
+    upsertHeadMeta('property', 'og:url', canonicalUrl);
+    upsertHeadMeta('property', 'og:image', ogImage);
+    upsertHeadMeta('property', 'og:image:alt', t.ogImageAlt);
+    upsertHeadMeta('name', 'twitter:card', 'summary_large_image');
+    upsertHeadMeta('name', 'twitter:title', seoTitle);
+    upsertHeadMeta('name', 'twitter:description', seoDesc);
+    upsertHeadMeta('name', 'twitter:image', ogImage);
+    upsertHeadMeta('name', 'twitter:image:alt', t.ogImageAlt);
   }
 }
 
@@ -281,6 +298,8 @@ function applyRenderedView(
     else link.removeAttribute('aria-current');
   });
 
+  trackPageView(location.pathname);
+
   if (tool && wsMod) {
     current = wsMod.mountWorkspace(workspace, tool, nextLang);
     trackGoal('tool_open', { tool: tool.id, lang: nextLang });
@@ -293,7 +312,6 @@ function applyRenderedView(
     window.scrollTo(0, 0);
     required(next === 'home' ? 'utility-title' : tool ? 'tool-title' : 'not-found-title').focus({ preventScroll: true });
   }
-  trackPageView(location.pathname);
 }
 
 async function render(focus = false, preloadedWs?: WorkspaceModule) {
