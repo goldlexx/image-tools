@@ -520,6 +520,8 @@ button { cursor: pointer; }
   .mobile-drawer, .u-mobile-dock { display: none !important; }
 }
 @media (max-width: 1120px) {
+  .cmd-search__kbd { display: none; }
+  .cmd-search__input { padding-right: 8px; }
   .action-ribbon { grid-template-columns: 1fr; }
   .ribbon-drop { border-left: 0; border-top: 1.5px dashed var(--border-strong); padding: 14px 4px 4px; }
   .featured-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -533,7 +535,7 @@ button { cursor: pointer; }
   .cmd-search, .quick-header-nav, .local-pill { display: none; }
   .mobile-menu-btn { display: inline-flex; width: 44px; height: 44px; }
   .icon-btn { width: 44px; height: 44px; }
-  .lang-switch__btn { min-width: 36px; min-height: 36px; }
+  .lang-switch__btn { min-width: 44px; min-height: 44px; }
   .mobile-search-wrap { display: block; width: 100%; }
   .directory-toolbar__right { width: 100%; flex-direction: column; align-items: stretch; }
   .ribbon-drop { flex-direction: column; align-items: flex-start; }
@@ -574,7 +576,11 @@ body { min-width: 0; }
 .utility-h1 { font-size: 1.75rem; }
 .u-section-title { font-size: 1.125rem; font-weight: 700; color: var(--ink-primary); }
 .action-ribbon__intro, .cmd-search, .cat-tabs, .top-4-chips, .u-ws-grid > *, .queue-ribbon__tabs { min-width: 0; }
-.cat-tabs { max-width: 100%; padding: 3px; margin: -3px; }
+.cat-tabs { max-width: 100%; padding: 3px; margin: -3px; scrollbar-width: thin; }
+@media (max-width: 767px) {
+  .cat-tabs { scrollbar-width: none; }
+  .cat-tabs::-webkit-scrollbar { display: none; }
+}
 .cat-tab[aria-pressed="true"] { background: var(--ink-primary); color: var(--bg-surface); border-color: var(--ink-primary); }
 .feat-card h3 { line-height: 1.35; }
 .feat-card { min-height: 142px; }
@@ -602,9 +608,13 @@ input[type=checkbox], input[type=range] { accent-color: var(--accent); }
   .site-header__inner { gap: 8px; }
   .brand__name { font-size: 0.84rem; }
   .header-right { gap: 4px; }
-  .lang-switch__btn { min-width: 28px; min-height: 36px; padding: 2px 5px; font-size: 0.7rem; }
+  .lang-switch__btn { padding: 2px 5px; font-size: 0.7rem; }
+  .brand { min-width: 0; flex-shrink: 1; }
+  .brand svg { flex-shrink: 0; }
+  .brand__name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 @media (max-width: 355px) {
+  .lang-switch__btn { min-width: 40px; }
   .brand { gap: 6px; }
   .brand svg { width: 24px; height: 24px; }
   .brand__name { font-size: 0.78rem; }
@@ -651,6 +661,22 @@ a.btn--primary, .fast-chip--accent { color: var(--accent-ink); }
 .comparison-controls .range-input { flex: 1 1 100%; }
 .u-result { clip-path: inset(0 0 0 var(--comparison, 50%)); }
 .has-comparison #preview-image img { clip-path: inset(0 calc(100% - var(--comparison, 50%)) 0 0); }
+/* Quarter turns use independent frames instead of a geometrically misleading split. */
+.has-side-comparison #preview-image,
+.has-side-comparison #comparison-image { position: absolute; inset-block: 0; width: 50%; }
+.has-side-comparison #preview-image { left: 0; border-right: 1px solid var(--border-strong); }
+.has-side-comparison #comparison-image { right: 0; }
+.has-side-comparison .u-result { clip-path: none; }
+/* Preview-only background, never part of exported pixels. */
+.u-split:not(.u-pdf-stage):has(img.is-alpha-preview) {
+  background-color: #e4e8ec;
+  background-image: repeating-conic-gradient(#bfc5cd 0% 25%, #e4e8ec 0% 50%);
+  background-size: 16px 16px;
+}
+html[data-theme="dark"] .u-split:not(.u-pdf-stage):has(img.is-alpha-preview) {
+  background-color: #39424b;
+  background-image: repeating-conic-gradient(#56606a 0% 25%, #39424b 0% 50%);
+}
 .u-split__divider {
   position: absolute; inset-block: 0; left: var(--comparison, 50%);
   width: 36px; transform: translateX(-50%); z-index: 2;

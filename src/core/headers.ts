@@ -1,12 +1,12 @@
 import type { ErrorCode, ImageHeader, ImageMime } from './types.ts';
 
 export const pixelLimit = 12_000_000;
-const sourceLimit = 24_000_000;
+export const sourceLimit = 24_000_000;
 export const sideLimit = 8192;
 
 export class ImageError extends Error {
   readonly code: ErrorCode;
-  constructor(code: ErrorCode) {
+  constructor(code: ErrorCode, readonly dimensions?: { width: number; height: number }) {
     super(code);
     this.code = code;
   }
@@ -325,7 +325,7 @@ export async function readHeader(blob: Blob, mime: ImageMime): Promise<ImageHead
         : await isobmff(blob, mime === 'image/avif' ? 'avif' : 'heif');
   const {width, height} = header;
   if (!width || !height) invalid();
-  if (width > sideLimit || height > sideLimit || width > sourceLimit / height) throw new ImageError('image-too-large');
+  if (width > sideLimit || height > sideLimit || width > sourceLimit / height) throw new ImageError('image-too-large', { width, height });
   return header;
 }
 

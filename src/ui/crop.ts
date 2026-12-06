@@ -45,8 +45,9 @@ export function cropFields(lang: Lang = 'ru') {
     </div>
     <label class="u-field u-setting-check">
       <span class="u-label">${c.keepAspect}</span>
-      <input type="checkbox" id="crop-keep-aspect">
+      <input type="checkbox" id="crop-keep-aspect" aria-describedby="crop-aspect-hint">
     </label>
+    <p class="u-note" id="crop-aspect-hint" hidden>${lang === 'en' ? 'The selected aspect ratio already locks the proportions.' : 'Выбранное соотношение сторон уже фиксирует пропорции.'}</p>
     <div class="u-field">
       <span class="u-label">${c.areaPx}</span>
       <div class="u-px-row">
@@ -328,6 +329,7 @@ export function mountCropControls(
       button.setAttribute('aria-pressed', String(active));
     });
     keepAspect.disabled = preset !== 'free';
+    required('crop-aspect-hint').hidden = !keepAspect.disabled;
     qualityWrap.hidden = targetFormat === 'image/png';
     qualityValue.textContent = qualityInput.value + '%';
     formatNote.textContent = formatDescriptions[targetFormat];

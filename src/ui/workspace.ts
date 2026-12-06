@@ -143,7 +143,7 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
               <div class="u-metric"><span>${ws.metricCollageOut}</span><strong class="t-num" id="result-resolution">—</strong></div><span id="source-size" hidden></span>` : `<div class="u-metric"><span>${ws.metricSource}</span><strong class="t-num" id="source-size"></strong></div>
               ${target ? `<div class="u-metric"><span>${ws.metricTarget}</span><strong class="t-num" id="target-goal">—</strong></div>` : ''}
               <div class="u-metric"><span>${ws.metricResult}</span><strong class="t-num" id="result-size">—</strong></div>
-              <div class="u-metric"><span>${removeExif ? ws.metricRemoved : ws.metricSavings}</span><strong class="t-num" id="savings">—</strong></div>
+              <div class="u-metric"><span id="savings-label">${removeExif ? ws.metricRemoved : ws.metricSavings}</span><strong class="t-num" id="savings">—</strong></div>
               ${target ? `<div class="u-metric"><span>${ws.metricResolution}</span><strong class="t-num" id="result-resolution">—</strong></div><div class="u-metric"><span>${ws.metricQualityFormat}</span><strong class="t-num" id="result-quality">—</strong></div>` : removeExif ? `<div class="u-metric"><span>${ws.metricResolution}</span><strong class="t-num" id="result-resolution">—</strong></div><div class="u-metric"><span>${ws.metricProcessing}</span><strong class="t-num" id="result-quality">—</strong></div>` : ''}`}
             </div>
             <p class="size-warning" id="size-warning" hidden></p>
@@ -405,6 +405,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
     const image = new Image();
     image.alt = ws.comparisonOriginalAlt;
     image.className = 'u-split__img';
+    if (photo.mime !== 'image/jpeg') image.classList.add('is-alpha-preview');
     image.draggable = false;
     pending = image;
     url = reduced ? URL.createObjectURL(reduced) : previewUrl(photo);

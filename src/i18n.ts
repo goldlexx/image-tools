@@ -137,6 +137,7 @@ export interface LocalePack {
     metricResult: string;
     metricRemoved: string;
     metricSavings: string;
+    metricSizeIncrease: string;
     metricResolution: string;
     metricQualityFormat: string;
     metricProcessing: string;
@@ -474,7 +475,7 @@ export const locales: Record<Lang, LocalePack> = {
     foundCount: n => `Найдено: ${n}`,
     emptySearch: 'Инструмент не найден. Попробуйте другой запрос (например: «HEIC», «PDF», «EXIF»).',
     resetFilters: 'Сбросить фильтры',
-    openWorkspace: 'Открыть рабочий стол →',
+    openWorkspace: 'Открыть инструмент →',
     privacyStrong: 'Фото остаются в браузере.',
     privacyBody: 'Файлы не отправляются на сервер, работают даже без интернета после первой загрузки.',
     faqTitle: 'Частые вопросы',
@@ -613,8 +614,8 @@ export const locales: Record<Lang, LocalePack> = {
         note: 'Подбирает максимально возможное качество в пределах лимита байтов. Разрешение не уменьшается без вашего согласия.',
         steps: [
           'Загрузите одно или несколько изображений (до 20 файлов) с превышением нужного веса.',
-          'Выберите готовый лимит (100 КБ, 300 КБ, 500 КБ, 1 МБ, 2 МБ) или введите свой порог в КБ или МБ.',
-          'Запустите подбор; если файл в полном разрешении не помещается даже на минимальном качестве, инструмент предложит разрешить уменьшение ширины.',
+          'Выберите готовый лимит (500, 300, 200, 100 или 50 КБ) или введите свой порог в КБ или МБ.',
+          'Нажмите «Подобрать и сжать»; если файл в полном разрешении не помещается даже на минимальном качестве, инструмент предложит разрешить уменьшение разрешения.',
         ],
         faq: [
           ['Как считается килобайт и мегабайт?', 'Используются двоичные значения: 1 КБ = 1024 байта, 1 МБ = 1024 × 1024 байта, поэтому файл гарантированно проходит строгую проверку лимита.'],
@@ -722,7 +723,7 @@ export const locales: Record<Lang, LocalePack> = {
         downloadLabel: 'Скачать результат',
         note: 'При стандартной ориентации (1) метаданные вырезаются из структуры JPEG, PNG и WebP без перекодирования. Если кадр повёрнут EXIF-тегом, выполняется перекодирование для закрепления правильной ориентации.',
         steps: [
-          'Выберите до 20 фотографий JPG, PNG или WebP — панель сразу покажет, какие метаданные (EXIF, GPS, XMP/IPTC, ICC) найдены в текущем снимке.',
+          'Выберите до 20 фотографий JPG, PNG или WebP. Панель покажет категории удаляемых метаданных и предупреждение, если ориентацию снимка нужно сохранить при перекодировании.',
           'При необходимости отметьте сохранение цветового профиля ICC.',
           'Нажмите «Очистить метаданные» и скачайте очищенный файл или пакетный ZIP.',
         ],
@@ -808,6 +809,7 @@ export const locales: Record<Lang, LocalePack> = {
       metricResult: 'Результат',
       metricRemoved: 'Удалено данных',
       metricSavings: 'Экономия',
+      metricSizeIncrease: 'Увеличение веса',
       metricResolution: 'Разрешение',
       metricQualityFormat: 'Качество и формат',
       metricProcessing: 'Обработка',
@@ -1161,7 +1163,7 @@ export const locales: Record<Lang, LocalePack> = {
     foundCount: n => `Found: ${n}`,
     emptySearch: 'No matching tools. Try another query (e.g., "HEIC", "PDF", "EXIF").',
     resetFilters: 'Reset filters',
-    openWorkspace: 'Open workspace →',
+    openWorkspace: 'Open tool →',
     privacyStrong: 'Photos stay in your browser.',
     privacyBody: 'Zero server uploads. Works offline once loaded.',
     faqTitle: 'Frequently asked questions',
@@ -1299,9 +1301,9 @@ export const locales: Record<Lang, LocalePack> = {
         downloadLabel: 'Download result',
         note: 'Finds the highest quality under your byte limit. Resolution is never reduced without your permission.',
         steps: [
-          'Upload up to 20 oversized photos that need to meet a portal byte cap.',
-          'Select a preset limit (100 KB, 300 KB, 500 KB, 1 MB, 2 MB) or enter any custom KB/MB ceiling.',
-          'Run the search; if full-resolution output still exceeds the limit at minimum quality, choose whether to permit proportional downscaling.',
+          'Upload up to 20 photos that need to meet a file size limit.',
+          'Select a preset limit (500, 300, 200, 100 or 50 KB) or enter your own limit in KB or MB.',
+          'Click "Fit & compress". If the file is still too large at minimum quality, choose whether to allow proportional downscaling.',
         ],
         faq: [
           ['How are KB and MB calculated?', 'Binary units are used (1 KB = 1024 bytes, 1 MB = 1024 × 1024 bytes) so your file stays strictly below portal limits.'],
@@ -1409,7 +1411,7 @@ export const locales: Record<Lang, LocalePack> = {
         downloadLabel: 'Download result',
         note: 'For standard orientation (1), metadata segments are removed directly without re-encoding. Photos with rotated EXIF orientation are baked visually to keep upright framing.',
         steps: [
-          'Select up to 20 JPG, PNG, or WebP images — detected metadata blocks (EXIF, GPS, XMP/IPTC, ICC) appear on the right.',
+          'Select up to 20 JPG, PNG, or WebP images. The panel lists the metadata categories to remove and warns when preserving orientation requires re-encoding.',
           'Choose whether to keep or strip the embedded ICC color profile.',
           'Click "Strip metadata" and download cleaned images individually or in a ZIP archive.',
         ],
@@ -1495,6 +1497,7 @@ export const locales: Record<Lang, LocalePack> = {
       metricResult: 'Result',
       metricRemoved: 'Data removed',
       metricSavings: 'Saved',
+      metricSizeIncrease: 'Size increase',
       metricResolution: 'Resolution',
       metricQualityFormat: 'Quality & format',
       metricProcessing: 'Processing',

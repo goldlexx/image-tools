@@ -55,6 +55,11 @@ export async function verifyToolsExtra(page, url, resultDir) {
   await page.locator('#compress-start').click();
   await page.locator('#compress-download').waitFor();
 
+  assert.equal(await page.locator('#preview').evaluate(el => el.classList.contains('has-side-comparison')), true);
+  assert.equal(await page.locator('#comparison-controls').isHidden(), true);
+  assert.equal(await page.locator('#comparison-divider').isHidden(), true);
+  assert.notEqual(await page.locator('#preview').evaluate(el => getComputedStyle(el).backgroundImage), 'none');
+
   // 4. Adjust tool
   await page.goto(url + '/adjust/');
   await page.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/alpha.webp'));
@@ -90,6 +95,10 @@ export async function verifyToolsExtra(page, url, resultDir) {
 
   // 7. DEF-F4 Mobile sticky dock on <= 767px
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url + '/');
+  const languageButton = await page.locator('#lang-switch [data-lang-switch="en"]').boundingBox();
+  assert.ok(languageButton && languageButton.height >= 44 && languageButton.width >= 44);
+  assert.equal(await page.locator('#u-cat-tabs').evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
   await page.goto(url + '/compress/');
   await page.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/alpha.png'));
   await page.waitForFunction(() => getComputedStyle(document.getElementById('mobile-dock')).display === 'flex');

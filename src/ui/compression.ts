@@ -248,7 +248,7 @@ export function mountCompression(
   function releaseResult() {
     endDrag();
     if (divider) divider.hidden = true;
-    preview.classList.remove('has-comparison');
+    preview.classList.remove('has-comparison', 'has-side-comparison');
     document.getElementById('comparison-image')?.replaceChildren();
     cropControls?.setResultImage(undefined);
     if (resultUrl) URL.revokeObjectURL(resultUrl);
@@ -357,7 +357,9 @@ export function mountCompression(
       }
     }
     document.querySelectorAll<HTMLElement>('#queue-tabs [data-file-state]').forEach((item, index) => {
-      item.textContent = states.get(photos[index]) ?? c.loaded;
+      const detail = errors.get(photos[index]);
+      item.textContent = detail ? c.errorWord : (states.get(photos[index]) ?? c.loaded);
+      item.title = detail ?? '';
     });
 
     const activeResult = aggregateMode ? aggregateResult : (dirty ? undefined : result);
@@ -383,6 +385,8 @@ export function mountCompression(
     const warning = required('size-warning');
     const resultSize = required('result-size');
     const savings = document.getElementById('savings');
+    const savingsLabel = document.getElementById('savings-label');
+    if (convertMode && savingsLabel) savingsLabel.textContent = t.ws.metricSavings;
     const targetGoal = document.getElementById('target-goal');
     const resultRes = document.getElementById('result-resolution');
     const resultQual = document.getElementById('result-quality');
@@ -451,8 +455,14 @@ export function mountCompression(
           savings.textContent = difference > 0 ? formatSize(difference, lang) : c.cleaned;
         }
       } else if (savings) {
-        savings.textContent = `${difference < 0 ? '−' : ''}${formatSize(Math.abs(difference), lang)} (${percent}%)`;
-        savings.title = bytes.format(difference) + ' ' + t.units.B;
+        if (convertMode && difference < 0) {
+          if (savingsLabel) savingsLabel.textContent = t.ws.metricSizeIncrease;
+          savings.textContent = `+${formatSize(-difference, lang)} (+${new Intl.NumberFormat(lang, { maximumFractionDigits: 2 }).format(-100 * difference / photo.original.size)}%)`;
+          savings.title = '+' + bytes.format(-difference) + ' ' + t.units.B;
+        } else {
+          savings.textContent = `${difference < 0 ? '−' : ''}${formatSize(Math.abs(difference), lang)} (${percent}%)`;
+          savings.title = bytes.format(difference) + ' ' + t.units.B;
+        }
       }
       if (resultRes) resultRes.textContent = `${result.width} × ${result.height} ${t.units.px}`;
       if (resultQual) {
@@ -511,8 +521,10 @@ export function mountCompression(
     }
 
     const visible = pdfMode || running || dirty ? undefined : (collageMode ? aggregateResult : result);
-    if (comparison) comparison.hidden = !visible;
-    if (divider) divider.hidden = !visible;
+    const angle = rotateControls?.readOptions().angle;
+    const sideBySide = Boolean(visible && (angle === 90 || angle === 270));
+    if (comparison) comparison.hidden = !visible || sideBySide;
+    if (divider) divider.hidden = !visible || sideBySide;
     rotateControls?.applyPreview(!visible);
     adjustControls?.applyPreview(!visible);
     watermarkControls?.applyPreview(!visible);
@@ -548,12 +560,14 @@ export function mountCompression(
     }
     if (cropControls) {
       image.className = 'u-split__img';
+      if (visible.blob.type !== 'image/jpeg') image.classList.add('is-alpha-preview');
       cropControls.setResultImage(image);
       return;
     }
-    if (divider) divider.hidden = false;
-    preview.classList.add('has-comparison');
+    if (divider) divider.hidden = sideBySide;
+    preview.classList.add(sideBySide ? 'has-side-comparison' : 'has-comparison');
     image.className = 'u-split__img u-result';
+    if (visible.blob.type !== 'image/jpeg') image.classList.add('is-alpha-preview');
     const label = document.createElement('span');
     label.className = 'u-tag u-tag-result';
     label.textContent = t.ws.tagResult;
