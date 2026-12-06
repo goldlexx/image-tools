@@ -1,12 +1,37 @@
 import type { CollageFrame, CollageLayout, CollageOptions, CollageFit } from './types.ts';
 import { ImageError, pixelLimit, sideLimit } from './headers.ts';
 
-export interface Rect { x: number; y: number; width: number; height: number }
-export const COLLAGE_LAYOUTS: readonly CollageLayout[] = ['grid', 'horizontal', 'vertical', 'hero-left', 'hero-right', 'hero-top', 'hero-bottom'];
+export interface Point { x: number; y: number }
+export interface Rect { x: number; y: number; width: number; height: number; polygon?: readonly Point[] }
+export const COLLAGE_LAYOUTS: readonly CollageLayout[] = ['grid', 'horizontal', 'vertical', 'hero-left', 'hero-right', 'hero-top', 'hero-bottom', 'diagonal', 'diagonal-reverse'];
 export const COLLAGE_ASPECTS = ['auto', '1:1', '4:5', '3:4', '4:3', '3:2', '16:9', '9:16', '2:3', 'custom'] as const;
 export type CollageAspect = typeof COLLAGE_ASPECTS[number];
 export const DEFAULT_FRAME: Readonly<CollageFrame> = Object.freeze({ zoom: 1, x: 0, y: 0, rotation: 0 });
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+/** Parallel diagonal cells tile the inner rectangle. The gap is measured perpendicular
+ * to the divider, and capped for extreme aspect ratios to keep every cell usable. */
+function diagonalCells(count: number, bounds: Rect, gap: number, reverse: boolean): Rect[] {
+  const { x, y, width, height } = bounds;
+  const slope = (reverse ? -1 : 1) * 1.25 / count;
+  const inset = Math.min(gap * Math.hypot(1, slope * width / height) / 2, width / (8 * count));
+  const boundary = (i: number, bottom: boolean) => x + width * (i / count + slope * (bottom ? 0.5 : -0.5));
+  return Array.from({ length: count }, (_, i) => {
+    const left = (bottom: boolean) => i === 0 ? x : boundary(i, bottom) + inset;
+    const right = (bottom: boolean) => i === count - 1 ? x + width : boundary(i + 1, bottom) - inset;
+    const polygon = [{ x: left(false), y }, { x: right(false), y }, { x: right(true), y: y + height }, { x: left(true), y: y + height }];
+    const minX = Math.min(polygon[0].x, polygon[3].x), maxX = Math.max(polygon[1].x, polygon[2].x);
+    return { x: minX, y, width: maxX - minX, height, polygon };
+  });
+}
+
+export function cellContains(cell: Rect, point: Point): boolean {
+  if (point.x < cell.x || point.x > cell.x + cell.width || point.y < cell.y || point.y > cell.y + cell.height) return false;
+  return !cell.polygon || cell.polygon.every((a, i, points) => {
+    const b = points[(i + 1) % points.length];
+    return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x) >= -1e-8;
+  });
+}
 
 /** A small, deterministic layout vocabulary, shared by thumbnails and output. */
 export function normalizedCells(layout: CollageLayout, count: number, heroShare = 0.62): Rect[] {
@@ -17,6 +42,7 @@ export function normalizedCells(layout: CollageLayout, count: number, heroShare 
       : { x: bounds.x + bounds.width * i / n, y: bounds.y, width: bounds.width / n, height: bounds.height });
   const whole = { x: 0, y: 0, width: 1, height: 1 };
   if (count === 1) return [whole];
+  if (layout === 'diagonal' || layout === 'diagonal-reverse') return diagonalCells(count, whole, 0, layout === 'diagonal-reverse');
   if (layout === 'horizontal' || layout === 'vertical') return strip(count, whole, layout === 'vertical');
   if (layout === 'grid') {
     const cols = count <= 4 ? 2 : 3;
@@ -58,6 +84,7 @@ export function decoratedLayout(sources: readonly { width: number; height: numbe
   const autoRatio = options.layout === 'horizontal' ? natural * count
     : options.layout === 'vertical' ? natural / count
       : options.layout === 'grid' ? natural * (count <= 4 ? 2 : 3) / Math.ceil(count / (count <= 4 ? 2 : 3))
+        : options.layout.startsWith('diagonal') ? natural * Math.min(count, 2)
         : options.layout === 'hero-top' || options.layout === 'hero-bottom' ? natural / 1.4 : natural * 1.4;
   const aspect = options.aspectRatio ?? clamp(autoRatio, 0.15, 6);
   if (!Number.isFinite(aspect) || aspect <= 0 || options.aspectRatio !== undefined && (aspect < 0.2 || aspect > 5)) throw new ImageError('collage-invalid');
@@ -92,7 +119,9 @@ export function decoratedLayout(sources: readonly { width: number; height: numbe
   const innerW = width - 2 * padding;
   const innerH = height - 2 * padding;
   const eps = 1e-8;
-  const cells = rects.map(rect => {
+  const cells = options.layout.startsWith('diagonal') && count > 1
+    ? diagonalCells(count, { x: padding, y: padding, width: innerW, height: innerH }, gap, options.layout === 'diagonal-reverse')
+    : rects.map(rect => {
     const left = rect.x > eps ? gap / 2 : 0;
     const right = rect.x + rect.width < 1 - eps ? gap / 2 : 0;
     const top = rect.y > eps ? gap / 2 : 0;

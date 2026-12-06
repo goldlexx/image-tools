@@ -415,6 +415,22 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
     await page.screenshot({ path: resolve(resultDir, 'collage-1440.png') });
   }
 
+  // The same x coordinate crosses a diagonal boundary at different heights.
+  await page.locator('[data-collage-tab="layout"]').click();
+  await page.locator('[data-collage-layout="diagonal"]').click();
+  await page.locator('#compress-start').click();
+  await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
+  const diagonal = await readDownloaded(await dl());
+  assert.ok(diagonal);
+  const diagonalPixels = await decodeImagePixels(page, diagonal.bytes, 'image/png');
+  const diagonalSample = (x,y) => {
+    const i = (Math.floor(y*diagonalPixels.height)*diagonalPixels.width + Math.floor(x*diagonalPixels.width))*4;
+    return diagonalPixels.pixels.slice(i,i+4);
+  };
+  assert.deepEqual(diagonalSample(.32,.20), [255,0,0,255]);
+  assert.deepEqual(diagonalSample(.32,.80), [0,255,0,255]);
+  await page.locator('[data-collage-layout="hero-left"]').click();
+
   // Touch event sequence at a mobile viewport. These are synthetic browser
   // pointer events, not a physical-device test.
   const previousViewport = page.viewportSize();

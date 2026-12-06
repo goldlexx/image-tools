@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { COLLAGE_LAYOUTS, decoratedLayout, normalizedCells, framePlacement, isValidFrame } from '../src/core/collage-geometry.ts';
+import { COLLAGE_LAYOUTS, decoratedLayout, normalizedCells, framePlacement, isValidFrame, cellContains } from '../src/core/collage-geometry.ts';
 import { isValidCollageOptions } from '../src/core/collage.ts';
 
 for (let count = 2; count <= 9; count++) {
@@ -19,7 +19,16 @@ for (let count = 2; count <= 9; count++) {
             assert.ok(c.x >= 0 && c.y >= 0 && c.width > 0 && c.height > 0);
             assert.ok(c.x + c.width <= plan.canvasWidth + 1e-6 && c.y + c.height <= plan.canvasHeight + 1e-6);
             for (const d of plan.cells.slice(i + 1)) {
-              assert.ok(c.x + c.width <= d.x + 1e-6 || d.x + d.width <= c.x + 1e-6 || c.y + c.height <= d.y + 1e-6 || d.y + d.height <= c.y + 1e-6, 'No overlapping cells');
+              if (c.polygon && d.polygon) {
+                // Adjacent slanted polygons may have overlapping bounding boxes,
+                // but their left/right edges must remain separated at both ends.
+                assert.ok(c.polygon[1].x <= d.polygon[0].x + 1e-6);
+                assert.ok(c.polygon[2].x <= d.polygon[3].x + 1e-6);
+                assert.ok(c.polygon.every(p => p.x >= 0 && p.x <= plan.canvasWidth && p.y >= 0 && p.y <= plan.canvasHeight));
+                const center = { x: c.polygon.reduce((s,p)=>s+p.x,0)/4, y:c.y+c.height/2 };
+                assert.ok(cellContains(c, center));
+                assert.ok(!cellContains(d, center));
+              } else assert.ok(c.x + c.width <= d.x + 1e-6 || d.x + d.width <= c.x + 1e-6 || c.y + c.height <= d.y + 1e-6 || d.y + d.height <= c.y + 1e-6, 'No overlapping cells');
             }
           }
         }

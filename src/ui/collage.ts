@@ -1,5 +1,5 @@
-import { COLLAGE_MAX_FILES, COLLAGE_MIN_FILES, computeCollageLayout, drawCollageBackground, drawCollageCell, type CollagePlan } from '../core/collage.ts';
-import { COLLAGE_ASPECTS, COLLAGE_LAYOUTS, DEFAULT_FRAME, normalizedCells, framePlacement, type CollageAspect } from '../core/collage-geometry.ts';
+import { COLLAGE_MAX_FILES, COLLAGE_MIN_FILES, computeCollageLayout, drawCollageBackground, drawCollageCell, traceCollageCell, type CollagePlan } from '../core/collage.ts';
+import { COLLAGE_ASPECTS, COLLAGE_LAYOUTS, DEFAULT_FRAME, normalizedCells, framePlacement, cellContains, type CollageAspect } from '../core/collage-geometry.ts';
 import { collageLocale } from './collage-locale.ts';
 import { orientedSize, pixelLimit } from '../core/headers.ts';
 import type { CollageFit, CollageFrame, CollageLayout, CollageOptions, LocalPhoto, RasterMime } from '../core/types.ts';
@@ -16,8 +16,9 @@ type Section = typeof sections[number];
 
 function layoutIcon(layout: CollageLayout, count: number, share = 0.62) {
   return '<svg viewBox="0 0 64 48" aria-hidden="true" focusable="false">' +
-    normalizedCells(layout, count, share).map(cell =>
-      '<rect x="' + (2 + cell.x * 60) + '" y="' + (2 + cell.y * 44) + '" width="' + Math.max(1, cell.width * 60 - 2) + '" height="' + Math.max(1, cell.height * 44 - 2) + '" rx="1.5" fill="currentColor" opacity=".65"/>'
+    normalizedCells(layout, count, share).map(cell => cell.polygon
+      ? '<polygon points="' + cell.polygon.map(p => (2 + (cell.x + cell.width / 2 + (p.x - cell.x - cell.width / 2) * 0.91) * 60) + ',' + (2 + (0.5 + (p.y - 0.5) * 0.91) * 44)).join(' ') + '" fill="currentColor" opacity=".65"/>'
+      : '<rect x="' + (2 + cell.x * 60) + '" y="' + (2 + cell.y * 44) + '" width="' + Math.max(1, cell.width * 60 - 2) + '" height="' + Math.max(1, cell.height * 44 - 2) + '" rx="1.5" fill="currentColor" opacity=".65"/>'
     ).join('') + '</svg>';
 }
 
@@ -25,7 +26,7 @@ export function collageFields(lang: Lang = 'ru') {
   const t = getLocale(lang);
   const c = t.subtools.collage;
   const l = collageLocale(lang);
-  const layoutLabels: Record<CollageLayout, string> = { grid: c.grid, horizontal: c.horizontal, vertical: c.vertical, 'hero-left': l.heroLeft, 'hero-right': l.heroRight, 'hero-top': l.heroTop, 'hero-bottom': l.heroBottom };
+  const layoutLabels: Record<CollageLayout, string> = { grid: c.grid, horizontal: c.horizontal, vertical: c.vertical, 'hero-left': l.heroLeft, 'hero-right': l.heroRight, 'hero-top': l.heroTop, 'hero-bottom': l.heroBottom, diagonal: l.diagonal, 'diagonal-reverse': l.diagonalReverse };
   const slider = (id: string, label: string, min: number, max: number, value: number, suffix: string, step = 1) =>
     '<div class="u-field"><label class="u-row-between u-label" for="' + id + '">' + label + ' <output class="u-badge t-num" id="' + id + '-value" for="' + id + '">' + value + suffix + '</output></label><input id="' + id + '" type="range" min="' + min + '" max="' + max + '" value="' + value + '" step="' + step + '" class="range-input"></div>';
   return `
@@ -407,7 +408,8 @@ export function mountCollageControls(
         drawCollageCell(ctx, entry.bitmap, entry.bitmap.width, entry.bitmap.height, cell, fit, frameFor(photo), (options.radius ?? 0) * (plan.styleScale ?? 1));
       } else {
         ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
-        ctx.fillRect(cell.x, cell.y, cell.width, cell.height);
+        traceCollageCell(ctx, cell, (options.radius ?? 0) * (plan.styleScale ?? 1));
+        ctx.fill();
       }
     }
     if (!lockedUi) {
@@ -418,9 +420,14 @@ export function mountCollageControls(
       if (selectedCell) {
         ctx.save();
         ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3 * unit;
-        ctx.strokeRect(selectedCell.x + unit, selectedCell.y + unit, Math.max(0, selectedCell.width - 2 * unit), Math.max(0, selectedCell.height - 2 * unit));
-        ctx.strokeStyle = accent; ctx.lineWidth = 1.5 * unit;
-        ctx.strokeRect(selectedCell.x + unit, selectedCell.y + unit, Math.max(0, selectedCell.width - 2 * unit), Math.max(0, selectedCell.height - 2 * unit));
+        if (selectedCell.polygon) {
+          traceCollageCell(ctx, selectedCell, (options.radius ?? 0) * (plan.styleScale ?? 1)); ctx.stroke();
+          ctx.strokeStyle = accent; ctx.lineWidth = 1.5 * unit; ctx.stroke();
+        } else {
+          ctx.strokeRect(selectedCell.x + unit, selectedCell.y + unit, Math.max(0, selectedCell.width - 2 * unit), Math.max(0, selectedCell.height - 2 * unit));
+          ctx.strokeStyle = accent; ctx.lineWidth = 1.5 * unit;
+          ctx.strokeRect(selectedCell.x + unit, selectedCell.y + unit, Math.max(0, selectedCell.width - 2 * unit), Math.max(0, selectedCell.height - 2 * unit));
+        }
         ctx.restore();
       }
       const divider = featuredDivider(plan);
@@ -689,7 +696,7 @@ export function mountCollageControls(
           return;
         }
       }
-      const index = livePlan.cells.findIndex(cell => pos.x >= cell.x && pos.x <= cell.x + cell.width && pos.y >= cell.y && pos.y <= cell.y + cell.height);
+      const index = livePlan.cells.findIndex(cell => cellContains(cell, pos));
       if (index < 0) return;
       onSelect(index);
       gesturePhoto = getPhotos()[index];

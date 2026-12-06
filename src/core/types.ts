@@ -77,7 +77,7 @@ export interface RemoveExifOptions {
 export interface HeifOptions {
   quality: number;
 }
-export type CollageLayout = 'horizontal' | 'vertical' | 'grid' | 'hero-left' | 'hero-right' | 'hero-top' | 'hero-bottom';
+export type CollageLayout = 'horizontal' | 'vertical' | 'grid' | 'hero-left' | 'hero-right' | 'hero-top' | 'hero-bottom' | 'diagonal' | 'diagonal-reverse';
 export type CollageFit = 'contain' | 'cover';
 export interface CollageFrame {
   zoom: number;

@@ -2,7 +2,7 @@ import { encodeChecked, fallbackPixels, workingBytes } from './compress.ts';
 import { maxFileBytes, sniff } from './files.ts';
 import { ImageError, orientedSize, pixelLimit, readHeader, sideLimit } from './headers.ts';
 import type { Artifact, CollageFit, CollageFrame, CollageOptions, LocalPhoto, WorkEvent } from './types.ts';
-import { COLLAGE_LAYOUTS, DEFAULT_FRAME, decoratedLayout, framePlacement, isValidFrame } from './collage-geometry.ts';
+import { COLLAGE_LAYOUTS, DEFAULT_FRAME, decoratedLayout, framePlacement, isValidFrame, type Rect } from './collage-geometry.ts';
 
 type Canvas = OffscreenCanvas | HTMLCanvasElement;
 type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -11,12 +11,7 @@ type Progress = (stage: Extract<WorkEvent, { type: 'running' }>['stage'], comple
 export const COLLAGE_MIN_FILES = 2;
 export const COLLAGE_MAX_FILES = 9;
 
-export interface CollageCell {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+export type CollageCell = Rect;
 
 export interface CollagePlan {
   canvasWidth: number;
@@ -66,7 +61,7 @@ export function computeCollageLayout(
 ): CollagePlan {
   const n = sources.length;
   if (!n) throw new ImageError('collage-min-files');
-  if (options.aspectRatio !== undefined || options.padding !== undefined || options.radius || options.layout.startsWith('hero-')) {
+  if (options.aspectRatio !== undefined || options.padding !== undefined || options.radius || (options.layout.startsWith('hero-') || options.layout.startsWith('diagonal'))) {
     return decoratedLayout(sources, options, maxPixels);
   }
   const cols = options.layout === 'horizontal' ? n : options.layout === 'vertical' ? 1 : n <= 4 ? 2 : 3;
@@ -143,6 +138,35 @@ export function drawCollageBackground(ctx: Context2D, width: number, height: num
   }
 }
 
+/** Shared clipping/outline path for both rectangular and polygonal cells. */
+export function traceCollageCell(ctx: Context2D, cell: CollageCell, radius = 0) {
+  ctx.beginPath();
+  const r = Math.min(radius, cell.width / 2, cell.height / 2);
+  if (cell.polygon) {
+    const points = cell.polygon;
+    const toward = (from: typeof points[number], to: typeof points[number]) => {
+      const distance = Math.hypot(to.x - from.x, to.y - from.y);
+      const t = distance ? Math.min(0.45, r / distance) : 0;
+      return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
+    };
+    points.forEach((point, i) => {
+      const entry = toward(point, points[(i + points.length - 1) % points.length]);
+      const exit = toward(point, points[(i + 1) % points.length]);
+      if (i === 0) ctx.moveTo(entry.x, entry.y); else ctx.lineTo(entry.x, entry.y);
+      ctx.quadraticCurveTo(point.x, point.y, exit.x, exit.y);
+    });
+    ctx.closePath();
+  } else if (r > 0) {
+    const { x, y, width: w, height: h } = cell;
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  } else ctx.rect(cell.x, cell.y, cell.width, cell.height);
+}
+
 export function drawCollageCell(
   ctx: Context2D,
   source: CanvasImageSource,
@@ -155,19 +179,8 @@ export function drawCollageCell(
 ) {
   if (!sourceW || !sourceH) return;
   const placement = framePlacement(cell, sourceW, sourceH, fit, frame);
-  const r = Math.min(radius, cell.width / 2, cell.height / 2);
   ctx.save();
-  ctx.beginPath();
-  if (r > 0) {
-    // quadratic curves work on older Canvas implementations as well.
-    const { x, y, width: w, height: h } = cell;
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
-  } else ctx.rect(cell.x, cell.y, cell.width, cell.height);
+  traceCollageCell(ctx, cell, radius);
   ctx.clip();
   ctx.translate(placement.x, placement.y);
   ctx.rotate(frame.rotation * Math.PI / 180);
