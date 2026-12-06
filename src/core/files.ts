@@ -45,8 +45,7 @@ export async function inspectFiles(files: readonly File[], allowed: readonly Ima
     try {
       const mime = sniff(new Uint8Array(await original.slice(0, 4096).arrayBuffer()));
       if (mime && allowed.includes(mime)) {
-        const header = mime === 'image/jpeg' || mime === 'image/png' || mime === 'image/webp' || mime === 'image/avif'
-          ? await readHeader(original, mime) : undefined;
+        const header = await readHeader(original, mime);
         photos.push({ original, mime, header });
       }
       else issues.push({ code: 'unsupported-format', fileName });

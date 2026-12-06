@@ -74,6 +74,9 @@ export interface RemoveExifOptions {
   keepColorProfile: boolean;
   quality: number;
 }
+export interface HeifOptions {
+  quality: number;
+}
 export type CollageLayout = 'horizontal' | 'vertical' | 'grid';
 export type CollageFit = 'contain' | 'cover';
 export interface CollageOptions {
@@ -119,6 +122,7 @@ export type ErrorCode =
   | 'pdf-empty' | 'pdf-invalid' | 'pdf-limit' | 'pdf-failed'
   | 'watermark-invalid' | 'watermark-logo-missing' | 'watermark-limit' | 'watermark-worker-limit'
   | 'metadata-failed' | 'metadata-limit' | 'metadata-worker-limit'
+  | 'heic-limit' | 'heic-worker-limit'
   | 'collage-min-files' | 'collage-max-files' | 'collage-invalid' | 'collage-limit' | 'collage-failed'
   | 'memory-limit' | 'export-failed' | 'invalid-header'
   | 'animated-image' | 'png-depth' | 'browser-unsupported' | 'width-required' | 'result-limit' | 'worker-resize-required';
@@ -150,7 +154,8 @@ export type WorkRequest =
   | { id: string; tool: 'photo-to-pdf'; files: readonly LocalPhoto[]; options: PdfOptions }
   | { id: string; tool: 'watermark'; files: readonly LocalPhoto[]; options: WatermarkOptions }
   | { id: string; tool: 'remove-exif'; files: readonly LocalPhoto[]; options: RemoveExifOptions }
-  | { id: string; tool: 'collage'; files: readonly LocalPhoto[]; options: CollageOptions };
+  | { id: string; tool: 'collage'; files: readonly LocalPhoto[]; options: CollageOptions }
+  | { id: string; tool: 'heic-to-jpg'; files: readonly LocalPhoto[]; options: HeifOptions };
 
 export type WorkerCommand = { type: 'run'; job: WorkRequest } | { type: 'cancel'; id: string };
 

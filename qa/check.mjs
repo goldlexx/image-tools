@@ -8,6 +8,7 @@ import { tools, toolPath } from '../src/tools.ts';
 import './headers.mjs';
 import { verifyAvif } from './avif.mjs';
 import { verifyCompression } from './compression.mjs';
+import { verifyHeif } from './heif.mjs';
 import { verifyRegression } from './regression.mjs';
 import { verifyResize } from './resize.mjs';
 import { verifyStage8 } from './stage8.mjs';
@@ -237,8 +238,10 @@ try {
   await verifyTargetCompression(page, url, 'chromium', resultDir, axeCheck);
   await verifyResize(page, url, 'chromium', resultDir, axeCheck);
   await verifyAvif(page, url, 'chromium', resultDir, axeCheck);
+  await verifyHeif(page, url, 'chromium', resultDir, axeCheck);
   await verifyStage8(page, url, 'chromium', resultDir, axeCheck);
   report.regressions.push(await verifyRegression(page, url, 'chromium', resultDir));
+  report.flows.push('HEIC to JPG: ISOBMFF header/irot/msf1 checks, lazy libheif-js WASM codec, alpha white fill, exif-6 orientation, quality, batch/errors');
   report.flows.push('AVIF: ISOBMFF header/irot/animated checks, lazy WASM codec, AVIF<->JPG/PNG/WebP/AVIF, alpha, quality, batch/errors');
   report.flows.push('Remove EXIF: lossless JPEG/PNG/WebP metadata strip, ICC preservation/removal, EXIF orientation baking, alpha preservation');
   report.flows.push('Collage: 2-9 limits, reorder/clear, horizontal/vertical/grid, gap 0-40px, background color, contain/cover, JPG/PNG/WebP export');
@@ -260,11 +263,14 @@ try {
     await offlinePage.goto(url + path);
     await assertLayout(offlinePage, path, 1280, false);
   }
+  await offlinePage.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/sample.heic'));
+  await offlinePage.locator('#compress-start').click();
+  await offlinePage.locator('#compress-download').waitFor();
   await offlinePage.locator('#tool-file-input').setInputFiles({
     name: 'preview.heif', mimeType: 'image/heif',
-    buffer: Buffer.from('00000018667479706d696631000000006d6966316d736631', 'hex'),
+    buffer: Buffer.from('00000018667479706d696631000000006d69663168656963', 'hex'),
   });
-  await offlinePage.getByText('Браузер не смог открыть превью в этом формате.').waitFor();
+  await offlinePage.getByText('Заголовок изображения повреждён', { exact: false }).waitFor();
   await offlinePage.goto(url + '/compress/');
   await offlinePage.locator('#tool-file-input').setInputFiles(photo);
   await offlinePage.locator('#compress-start').click();
@@ -284,7 +290,7 @@ try {
   });
   assert.ok(cachePaths.every(path => path.startsWith(base)));
   assert.deepEqual(cachePaths.map(path => path.slice(base.length - 1)).filter(path => !/^\/(assets|fonts)\//.test(path)).sort(), paths.sort());
-  report.flows.push('Service worker controls production build, four offline direct navigations, cache allowlist and explicit HEIF preview limitation');
+  report.flows.push('Service worker controls production build, four offline direct navigations, cache allowlist and offline HEIC→JPG');
   await offline.close();
 
   const fallback = await chrome.newContext({serviceWorkers:'block'});
@@ -321,6 +327,11 @@ try {
   await fallbackPage.locator('#compress-start').click();
   await fallbackPage.waitForFunction(() => /Готово 1 из 1/.test(document.querySelector('#compression-state').textContent));
   await fallbackPage.locator('#compress-download').waitFor();
+  await fallbackPage.goto(url + '/heic-to-jpg/');
+  await fallbackPage.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/alpha.heic'));
+  await fallbackPage.locator('#compress-start').click();
+  await fallbackPage.waitForFunction(() => /Готово 1 из 1/.test(document.querySelector('#compression-state').textContent));
+  await fallbackPage.locator('#compress-download').waitFor();
   report.flows.push('Forced DOM Canvas fallback up to 4 MP; large source refused');
   await fallback.close();
 
@@ -334,7 +345,7 @@ try {
     browsers.push(browser);
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'dark', serviceWorkers: 'block' });
     observe(page);
-    for (const path of ['/', '/crop/', '/convert/']) {
+    for (const path of ['/', '/crop/', '/convert/', '/heic-to-jpg/']) {
       const response = await page.goto(url + path);
       assert.equal(response.status(), 200);
       await assertLayout(page, path, 390, true);
@@ -343,6 +354,7 @@ try {
     await verifyTargetCompression(page, url, engine.name());
     await verifyResize(page, url, engine.name());
     await verifyAvif(page, url, engine.name());
+    await verifyHeif(page, url, engine.name());
     report.regressions.push(await verifyRegression(page, url, engine.name(), resultDir));
     report.browserSmoke.push(engine.name() + ' ' + browser.version());
   }

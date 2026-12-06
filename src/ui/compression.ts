@@ -3,12 +3,13 @@ import { runFile } from '../core/engine.ts';
 import { describeIssue } from '../core/errors.ts';
 import { formatSize, maxFileBytes } from '../core/files.ts';
 import { ImageError, orientedSize } from '../core/headers.ts';
-import type { AdjustOptions, Artifact, CollageOptions, ConvertOptions, CropOptions, LocalPhoto, PdfOptions, RemoveExifOptions, ResizeOptions, RotateOptions, WatermarkOptions, WorkRequest } from '../core/types.ts';
+import type { AdjustOptions, Artifact, CollageOptions, ConvertOptions, CropOptions, HeifOptions, LocalPhoto, PdfOptions, RemoveExifOptions, ResizeOptions, RotateOptions, WatermarkOptions, WorkRequest } from '../core/types.ts';
 import { mountAdjustControls } from './adjust.ts';
 import { mountCollageControls } from './collage.ts';
 import { required } from './dom.ts';
 import { mountConvertControls } from './convert.ts';
 import { mountCropControls } from './crop.ts';
+import { mountHeifControls } from './heif.ts';
 import { mountPdfControls } from './pdf.ts';
 import { mountRemoveExifControls } from './removeExif.ts';
 import { mountResizeControls } from './resize.ts';
@@ -65,14 +66,20 @@ export function targetFields() {
 }
 
 const bytes = new Intl.NumberFormat('ru');
-const format = (mime: string) => mime === 'image/jpeg' ? 'JPEG' : mime === 'image/png' ? 'PNG' : mime === 'image/avif' ? 'AVIF' : 'WebP';
+const format = (mime: string) =>
+  mime === 'image/jpeg' ? 'JPEG'
+    : mime === 'image/png' ? 'PNG'
+      : mime === 'image/avif' ? 'AVIF'
+        : mime === 'image/heic' ? 'HEIC'
+          : mime === 'image/heif' ? 'HEIF'
+            : 'WebP';
 
 export function mountCompression(
   photos: LocalPhoto[],
   selected: () => LocalPhoto | undefined,
   redraw: () => void,
   checking: () => boolean,
-  mode: 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' | 'rotate' | 'adjust' | 'photo-to-pdf' | 'watermark' | 'remove-exif' | 'collage' = 'compress',
+  mode: 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' | 'rotate' | 'adjust' | 'photo-to-pdf' | 'watermark' | 'remove-exif' | 'collage' | 'heic-to-jpg' = 'compress',
   pdfNav?: { getIndex: () => number; moveBy: (delta: -1 | 1) => void },
 ) {
   const targetMode = mode === 'compress-target';
@@ -85,6 +92,7 @@ export function mountCompression(
   const watermarkMode = mode === 'watermark';
   const removeExifMode = mode === 'remove-exif';
   const collageMode = mode === 'collage';
+  const heicMode = mode === 'heic-to-jpg';
   const aggregateMode = pdfMode || collageMode;
   const stages = {
     read: targetMode || pdfMode || collageMode ? 'Подготовка' : 'Проверка файла',
@@ -156,6 +164,7 @@ export function mountCompression(
   }
   const resizeControls = resizeMode ? mountResizeControls(panel, selected, () => { inputError = ''; render(); }) : undefined;
   const convertControls = convertMode ? mountConvertControls(panel, () => { inputError = ''; render(); }) : undefined;
+  const heifControls = heicMode ? mountHeifControls(panel, () => { inputError = ''; render(); }) : undefined;
   const cropControls = cropMode ? mountCropControls(panel, preview, selected, () => { inputError = ''; render(); }) : undefined;
   const rotateControls = rotateMode ? mountRotateControls(panel, preview, selected, () => { inputError = ''; if (results.size) dirty = true; render(); }) : undefined;
   const adjustControls = adjustMode ? mountAdjustControls(panel, preview, selected, () => { inputError = ''; if (results.size) dirty = true; render(); }) : undefined;
@@ -405,11 +414,13 @@ export function mountCompression(
         warning.textContent = result.passthrough
           ? 'Размеры и параметры не изменились — исходный файл возвращён без перекодирования.'
           : 'Файл сохранён в выбранном разрешении; вес больше оригинала из-за параметров кодирования или увеличения.';
-      } else if (convertMode) {
+      } else if (convertMode || heicMode) {
         warning.hidden = !result.passthrough && difference >= 0;
-        warning.textContent = result.passthrough
-          ? 'Файл уже в формате PNG — исходный файл возвращён без перекодирования.'
-          : 'Размер после конвертации больше исходного из-за особенностей выбранного формата.';
+        warning.textContent = heicMode
+          ? 'Размер JPG больше исходного HEIC/HEIF из-за особенностей сжатия форматов.'
+          : result.passthrough
+            ? 'Файл уже в формате PNG — исходный файл возвращён без перекодирования.'
+            : 'Размер после конвертации больше исходного из-за особенностей выбранного формата.';
       } else if (rotateMode || adjustMode) {
         warning.hidden = !result.passthrough;
         warning.textContent = 'Параметры не изменились — исходный файл возвращён без перекодирования.';
@@ -595,6 +606,8 @@ export function mountCompression(
       resizeControls?.reset();
     } else if (convertMode) {
       convertControls?.reset();
+    } else if (heicMode) {
+      heifControls?.reset();
     } else if (cropMode) {
       cropControls?.reset();
     } else if (rotateMode) {
@@ -699,6 +712,7 @@ export function mountCompression(
     const compressOptions = {quality: Number(quality?.value ?? 80), maxWidth: Number(width?.value ?? 0)};
     const targetOptions = {targetBytes, allowResize: Boolean(allowResize?.checked)};
     const convertOptions: ConvertOptions | undefined = convertControls?.readOptions();
+    const heifOptions: HeifOptions | undefined = heifControls?.readOptions();
     const rotateOptions: RotateOptions | undefined = rotateControls?.readOptions();
     const adjustOptions: AdjustOptions | undefined = adjustControls?.readOptions();
     const removeExifOptions: RemoveExifOptions | undefined = removeExifControls?.readOptions();
@@ -781,7 +795,9 @@ export function mountCompression(
                     ? {id, tool: 'adjust', files: [photo], options: adjustOptions!}
                     : removeExifMode
                       ? {id, tool: 'remove-exif', files: [photo], options: removeExifOptions!}
-                      : watermarkMode
+                      : heicMode
+                        ? {id, tool: 'heic-to-jpg', files: [photo], options: heifOptions!}
+                        : watermarkMode
                         ? {id, tool: 'watermark', files: [photo], options: watermarkOptions!}
                         : {id, tool: 'compress', files: [photo], options: compressOptions};
         const result = await runFile(job, controller.signal, event => {

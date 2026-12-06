@@ -1,7 +1,7 @@
 import { maxFileBytes, sniff } from './files.ts';
 import { ImageError, orientedSize, pixelLimit, readHeader, sideLimit } from './headers.ts';
 import { stripMetadataLossless } from './metadata.ts';
-import type { AdjustOptions, AdjustTransform, Artifact, CompressOptions, ConvertMime, ConvertOptions, CropOptions, CropRect, DecodedPhoto, ImageHeader, LocalPhoto, RasterMime, RemoveExifOptions, ResizeOptions, RotateOptions, RotateTransform, TargetOptions, WatermarkOptions, WorkEvent } from './types.ts';
+import type { AdjustOptions, AdjustTransform, Artifact, CompressOptions, ConvertMime, ConvertOptions, CropOptions, CropRect, DecodedPhoto, HeifOptions, ImageHeader, LocalPhoto, RasterMime, RemoveExifOptions, ResizeOptions, RotateOptions, RotateTransform, TargetOptions, WatermarkOptions, WorkEvent } from './types.ts';
 import { renderWatermarkLayer } from './watermark.ts';
 
 type Canvas = OffscreenCanvas | HTMLCanvasElement;
@@ -174,6 +174,15 @@ async function inspectConvertSource(original: File, progress: Progress) {
   if (mime !== 'image/png' && mime !== 'image/jpeg' && mime !== 'image/webp' && mime !== 'image/avif') {
     throw new ImageError('unsupported-format');
   }
+  const header = await readHeader(original, mime);
+  return {mime, header, source: orientedSize(header)};
+}
+
+async function inspectHeifSource(original: File, progress: Progress) {
+  if (!original.size || original.size > maxFileBytes) throw new ImageError(original.size ? 'file-too-large' : 'empty-file');
+  progress('read');
+  const mime = sniff(new Uint8Array(await original.slice(0, 4096).arrayBuffer()));
+  if (mime !== 'image/heic' && mime !== 'image/heif') throw new ImageError('unsupported-format');
   const header = await readHeader(original, mime);
   return {mime, header, source: orientedSize(header)};
 }
@@ -418,6 +427,39 @@ export async function decodeConvertPhoto(photo: LocalPhoto, options: ConvertOpti
     bitmap = await openBitmap(original, mime, source, source, false, signal);
   }
   return {bitmap, mime: options.targetFormat, source, out: {...source}, preview: false, orientation: header.orientation, orient, suffix: 'converted'};
+}
+
+export async function decodeHeifPhoto(photo: LocalPhoto, options: HeifOptions, progress: Progress,
+  mode: 'worker' | 'transfer' | 'dom', signal?: AbortSignal): Promise<DecodedPhoto> {
+  const original = photo.original;
+  const {header, source} = await inspectHeifSource(original, progress);
+  if (!Number.isInteger(options.quality) || options.quality < 15 || options.quality > 100) {
+    throw new ImageError('encode-failed');
+  }
+  const pixels = source.width * source.height;
+  if (pixels > pixelLimit) throw new ImageError('heic-limit');
+  if (mode === 'dom' && pixels > fallbackPixels) throw new ImageError('browser-unsupported');
+  if (mode === 'transfer' && pixels > fallbackPixels) throw new ImageError('heic-worker-limit');
+  if (!fitBudget(pixels, pixels, false)) throw new ImageError('memory-limit');
+  signal?.throwIfAborted();
+  progress('decode');
+  const { decodeHeifToBitmap } = await import('./heif.ts');
+  const { bitmap } = await decodeHeifToBitmap(original, signal);
+  const actualPixels = bitmap.width * bitmap.height;
+  if (actualPixels > pixelLimit || bitmap.width > sideLimit || bitmap.height > sideLimit) {
+    bitmap.close();
+    throw new ImageError('heic-limit');
+  }
+  if (mode === 'dom' && actualPixels > fallbackPixels) {
+    bitmap.close();
+    throw new ImageError('browser-unsupported');
+  }
+  if (mode === 'transfer' && actualPixels > fallbackPixels) {
+    bitmap.close();
+    throw new ImageError('heic-worker-limit');
+  }
+  const out = { width: bitmap.width, height: bitmap.height };
+  return { bitmap, mime: 'image/jpeg', source: out, out: { ...out }, preview: false, orientation: header.orientation, suffix: 'converted' };
 }
 
 export async function decodeCropPhoto(photo: LocalPhoto, options: CropOptions, progress: Progress,
@@ -923,5 +965,12 @@ export async function removeExifPhoto(photo: LocalPhoto, options: RemoveExifOpti
   }
   if (!canvas.getContext('2d')) throw new ImageError('browser-unsupported');
   const decoded = await decodeRemoveExifPhoto(photo, options, progress, fallback ? 'dom' : 'worker', signal);
+  return encodePhoto(decoded, photo.original, options, canvas, progress, signal);
+}
+
+export async function heifPhoto(photo: LocalPhoto, options: HeifOptions, canvas: Canvas,
+  progress: Progress, fallback = false, signal?: AbortSignal): Promise<Artifact> {
+  if (!canvas.getContext('2d')) throw new ImageError('browser-unsupported');
+  const decoded = await decodeHeifPhoto(photo, options, progress, fallback ? 'dom' : 'worker', signal);
   return encodePhoto(decoded, photo.original, options, canvas, progress, signal);
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { crc32, deflateSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
-import { readHeader, pixelLimit } from '../src/core/headers.ts';
+import { readHeader, orientedSize, pixelLimit } from '../src/core/headers.ts';
 
 const header = (w,h) => {
   const blob = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000000000000000000049444154000000000000000049454e4400000000','hex');
@@ -50,3 +50,17 @@ assert.equal((await readHeader(new Blob([jpeg.subarray(0,2), ...Array(11).fill(m
 await assert.rejects(() => readHeader(header(8000,6000),'image/png'), {code:'image-too-large'});
 await assert.rejects(() => readHeader(header(100000,1),'image/png'), {code:'image-too-large'});
 await assert.rejects(() => readHeader(header(0,1),'image/png'), {code:'invalid-header'});
+const heicSample = await readFile(new URL('fixtures/sample.heic', import.meta.url));
+const heifSample = await readFile(new URL('fixtures/sample.heif', import.meta.url));
+const heicExif6 = await readFile(new URL('fixtures/exif-6.heic', import.meta.url));
+assert.deepEqual(await readHeader(new Blob([heicSample]), 'image/heic'), { width: 160, height: 100, orientation: 1 });
+assert.deepEqual(await readHeader(new Blob([heifSample]), 'image/heif'), { width: 80, height: 60, orientation: 1 });
+assert.deepEqual(orientedSize(await readHeader(new Blob([heicExif6]), 'image/heic')), { width: 40, height: 60 });
+await assert.rejects(
+  () => readHeader(new Blob([Buffer.from('00000018667479706d736631000000006d7366316d696631', 'hex')]), 'image/heif'),
+  { code: 'animated-image' },
+);
+await assert.rejects(
+  () => readHeader(new Blob([Buffer.from('00000018667479706d696631000000006d69663168656963', 'hex')]), 'image/heic'),
+  { code: 'invalid-header' },
+);

@@ -14,7 +14,7 @@ import { pixelLimit } from '../core/headers.ts';
 import { route } from './routes.ts';
 
 function layout(tool: Tool, formats: string) {
-  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust' || tool.id === 'photo-to-pdf' || tool.id === 'watermark' || tool.id === 'remove-exif' || tool.id === 'collage';
+  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust' || tool.id === 'photo-to-pdf' || tool.id === 'watermark' || tool.id === 'remove-exif' || tool.id === 'collage' || tool.id === 'heic-to-jpg';
   const target = tool.id === 'compress-target';
   const resize = tool.id === 'resize';
   const crop = tool.id === 'crop';
@@ -98,7 +98,7 @@ function layout(tool: Tool, formats: string) {
 }
 
 export function mountWorkspace(container: HTMLElement, tool: Tool) {
-  const compressing = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust' || tool.id === 'photo-to-pdf' || tool.id === 'watermark' || tool.id === 'remove-exif' || tool.id === 'collage';
+  const compressing = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust' || tool.id === 'photo-to-pdf' || tool.id === 'watermark' || tool.id === 'remove-exif' || tool.id === 'collage' || tool.id === 'heic-to-jpg';
   const reorderable = tool.id === 'photo-to-pdf' || tool.id === 'collage';
   const isHeif = tool.id === 'heic-to-jpg';
   const allowed = isHeif ? heifImages : tool.id === 'convert' ? standardImages : compressing ? standardImages.slice(0, 3) : standardImages;
@@ -147,7 +147,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
       () => photos[active],
       render,
       () => busy,
-      tool.id as 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' | 'rotate' | 'adjust' | 'photo-to-pdf' | 'watermark' | 'remove-exif' | 'collage',
+      tool.id as 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' | 'rotate' | 'adjust' | 'photo-to-pdf' | 'watermark' | 'remove-exif' | 'collage' | 'heic-to-jpg',
       { getIndex: () => active, moveBy: delta => movePhoto(active, active + delta) },
     )
     : undefined;
@@ -295,18 +295,25 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
       compression?.syncPreview();
     }).catch(async () => {
       if (pending !== image) return;
-      if (photo.mime === 'image/avif' && photo.header && photo.header.width * photo.header.height <= pixelLimit) {
+      if ((photo.mime === 'image/avif' || photo.mime === 'image/heic' || photo.mime === 'image/heif')
+          && photo.header && photo.header.width * photo.header.height <= pixelLimit) {
         try {
-          message.textContent = 'Открываем AVIF превью…';
-          const { renderAvifPreviewBlob } = await import('../core/avif.ts');
-          const pngBlob = await renderAvifPreviewBlob(photo.original, photo.header.orientation);
+          message.textContent = photo.mime === 'image/avif' ? 'Открываем AVIF превью…' : 'Открываем HEIC/HEIF превью…';
+          const previewBlob = photo.mime === 'image/avif'
+            ? await (await import('../core/avif.ts')).renderAvifPreviewBlob(photo.original, photo.header.orientation)
+            : await (await import('../core/heif.ts')).renderHeifPreviewBlob(photo.original);
           if (pending !== image || !alive) return;
           if (url) URL.revokeObjectURL(url);
-          url = URL.createObjectURL(pngBlob);
-          image.src = url;
-          await image.decode();
-          if (pending !== image) return;
-          previewImage.replaceChildren(image);
+          url = URL.createObjectURL(previewBlob);
+          const fallbackImage = new Image();
+          fallbackImage.alt = image.alt;
+          fallbackImage.className = image.className;
+          fallbackImage.draggable = false;
+          fallbackImage.src = url;
+          await fallbackImage.decode();
+          if (pending !== image || !alive) return;
+          pending = fallbackImage;
+          previewImage.replaceChildren(fallbackImage);
           message.hidden = true;
           compression?.syncPreview();
           return;

@@ -5,6 +5,7 @@ import { collageFields, collageNote } from './collage.ts';
 import { compressionFields, compressionNote, targetFields, targetNote } from './compression.ts';
 import { convertFields, convertNote } from './convert.ts';
 import { cropFields, cropNote } from './crop.ts';
+import { heifFields, heifNote } from './heif.ts';
 import { pdfFields, pdfNote } from './pdf.ts';
 import { removeExifFields, removeExifNote } from './removeExif.ts';
 import { resizeFields, resizeNote } from './resize.ts';
@@ -25,6 +26,7 @@ function settings(tool: Tool) {
   if (tool.id === 'watermark') return watermarkFields();
   if (tool.id === 'remove-exif') return removeExifFields();
   if (tool.id === 'collage') return collageFields();
+  if (tool.id === 'heic-to-jpg') return heifFields();
   if (tool.panel === 'web' || tool.panel === 'target') {
     const target = tool.panel === 'target';
     return `
@@ -86,7 +88,7 @@ function settings(tool: Tool) {
 }
 
 export function settingsPanel(tool: Tool) {
-  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust' || tool.id === 'photo-to-pdf' || tool.id === 'watermark' || tool.id === 'remove-exif' || tool.id === 'collage';
+  const active = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust' || tool.id === 'photo-to-pdf' || tool.id === 'watermark' || tool.id === 'remove-exif' || tool.id === 'collage' || tool.id === 'heic-to-jpg';
   const target = tool.id === 'compress-target';
   const resize = tool.id === 'resize';
   const convert = tool.id === 'convert';
@@ -97,9 +99,10 @@ export function settingsPanel(tool: Tool) {
   const watermark = tool.id === 'watermark';
   const removeExif = tool.id === 'remove-exif';
   const collage = tool.id === 'collage';
+  const heif = tool.id === 'heic-to-jpg';
   const startLabel = resize ? 'Изменить размер'
     : target ? 'Подобрать и сжать'
-      : convert ? 'Конвертировать'
+      : convert || heif ? 'Конвертировать'
         : crop ? 'Обрезать фото'
           : rotate ? 'Повернуть фото'
             : adjust ? 'Применить коррекцию'
@@ -111,7 +114,8 @@ export function settingsPanel(tool: Tool) {
   const note = resize ? resizeNote
     : target ? targetNote
       : convert ? convertNote
-        : crop ? cropNote
+        : heif ? heifNote
+          : crop ? cropNote
           : rotate ? rotateNote
             : adjust ? adjustNote
               : pdf ? pdfNote

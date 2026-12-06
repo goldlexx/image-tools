@@ -190,7 +190,7 @@ async function readBoxHeader(blob: Blob, at: number, limit: number) {
   return { type, start: at + headerSize, end: at + size };
 }
 
-async function avif(blob: Blob): Promise<ImageHeader> {
+async function isobmff(blob: Blob, kind: 'avif' | 'heif'): Promise<ImageHeader> {
   if (blob.size < 16) invalid();
   const ftyp = await readBoxHeader(blob, 0, blob.size);
   if (ftyp.type !== 'ftyp' || ftyp.end - ftyp.start < 8 || ftyp.end - ftyp.start > 4096) invalid();
@@ -198,13 +198,18 @@ async function avif(blob: Blob): Promise<ImageHeader> {
   const major = tag(ftypView, 0, 4);
   const brands = [major];
   for (let i = 8; i + 4 <= ftypView.byteLength; i += 4) brands.push(tag(ftypView, i, 4));
-  if (major === 'avis') throw new ImageError('animated-image');
-  if (!brands.includes('avif') && !brands.includes('avis')) invalid();
+  if (kind === 'avif') {
+    if (major === 'avis') throw new ImageError('animated-image');
+    if (!brands.includes('avif') && !brands.includes('avis')) invalid();
+  } else {
+    if (['msf1', 'hevc', 'hevx'].includes(major)) throw new ImageError('animated-image');
+    if (!brands.some(brand => ['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1'].includes(brand))) invalid();
+  }
 
   let primaryId: number | undefined;
   let ispe: { width: number; height: number } | undefined;
-  type AvifProp = { kind: 'ispe'; width: number; height: number } | { kind: 'irot'; angle: number } | { kind: 'imir'; axis: number } | { kind: 'other' };
-  const props: AvifProp[] = [];
+  type IsoProp = { kind: 'ispe' | 'clap'; width: number; height: number } | { kind: 'irot'; angle: number } | { kind: 'imir'; axis: number } | { kind: 'other' };
+  const props: IsoProp[] = [];
   const associations = new Map<number, number[]>();
   let firstAssocId: number | undefined;
 
@@ -233,6 +238,13 @@ async function avif(blob: Blob): Promise<ImageHeader> {
                 if (prop.type === 'ispe' && len >= 12) {
                   const v = await bytes(blob, prop.start, 12);
                   props.push({ kind: 'ispe', width: v.getUint32(4), height: v.getUint32(8) });
+                } else if (prop.type === 'clap' && len >= 32) {
+                  const v = await bytes(blob, prop.start, 16);
+                  const wN = v.getUint32(0), wD = v.getUint32(4);
+                  const hN = v.getUint32(8), hD = v.getUint32(12);
+                  const cw = wD ? Math.round(wN / wD) : 0;
+                  const ch = hD ? Math.round(hN / hD) : 0;
+                  props.push(cw > 0 && ch > 0 ? { kind: 'clap', width: cw, height: ch } : { kind: 'other' });
                 } else if (prop.type === 'irot' && len >= 1) {
                   const v = await bytes(blob, prop.start, 1);
                   props.push({ kind: 'irot', angle: v.getUint8(0) & 3 });
@@ -279,6 +291,7 @@ async function avif(blob: Blob): Promise<ImageHeader> {
     at = box.end;
   }
 
+  let clap: { width: number; height: number } | undefined;
   const targetId = primaryId ?? firstAssocId;
   const itemProps = targetId !== undefined ? associations.get(targetId) : undefined;
   const transforms: ({ kind: 'irot'; angle: number } | { kind: 'imir'; axis: number })[] = [];
@@ -287,19 +300,29 @@ async function avif(blob: Blob): Promise<ImageHeader> {
       const prop = props[index - 1];
       if (!prop) continue;
       if (prop.kind === 'ispe' && !ispe) ispe = { width: prop.width, height: prop.height };
+      else if (prop.kind === 'clap' && !clap) clap = { width: prop.width, height: prop.height };
       else if (prop.kind === 'irot' || prop.kind === 'imir') transforms.push(prop);
     }
   } else {
     for (const prop of props) {
       if (prop.kind === 'ispe' && !ispe) ispe = { width: prop.width, height: prop.height };
+      else if (prop.kind === 'clap' && !clap) clap = { width: prop.width, height: prop.height };
     }
   }
   if (!ispe || !ispe.width || !ispe.height) invalid();
-  return { width: ispe.width, height: ispe.height, orientation: composeOrientationMatrix(transforms) };
+  const width = clap ? Math.min(ispe.width, clap.width) : ispe.width;
+  const height = clap ? Math.min(ispe.height, clap.height) : ispe.height;
+  return { width, height, orientation: composeOrientationMatrix(transforms) };
 }
 
-export async function readHeader(blob: Blob, mime: Extract<ImageMime, 'image/jpeg' | 'image/png' | 'image/webp' | 'image/avif'>): Promise<ImageHeader> {
-  const header = await ({'image/jpeg': jpeg, 'image/png': png, 'image/webp': webp, 'image/avif': avif}[mime])(blob);
+export async function readHeader(blob: Blob, mime: ImageMime): Promise<ImageHeader> {
+  const header = mime === 'image/jpeg'
+    ? await jpeg(blob)
+    : mime === 'image/png'
+      ? await png(blob)
+      : mime === 'image/webp'
+        ? await webp(blob)
+        : await isobmff(blob, mime === 'image/avif' ? 'avif' : 'heif');
   const {width, height} = header;
   if (!width || !height) invalid();
   if (width > sideLimit || height > sideLimit || width > sourceLimit / height) throw new ImageError('image-too-large');

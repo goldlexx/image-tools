@@ -1,5 +1,5 @@
 import { buildCollageArtifact } from './collage.ts';
-import { adjustPhoto, compress, compressTarget, convertPhoto, cropPhoto, encodePassthroughPreview, encodePhoto, encodeTargetPhoto, fallbackPixels, removeExifPhoto, resizePhoto, rotatePhoto, watermarkPhoto } from './compress.ts';
+import { adjustPhoto, compress, compressTarget, convertPhoto, cropPhoto, encodePassthroughPreview, encodePhoto, encodeTargetPhoto, fallbackPixels, heifPhoto, removeExifPhoto, resizePhoto, rotatePhoto, watermarkPhoto } from './compress.ts';
 import { ImageError, pixelLimit } from './headers.ts';
 import { buildPdfArtifact } from './pdf.ts';
 import type { Artifact, WorkEvent, WorkRequest, WorkerCommand } from './types.ts';
@@ -105,6 +105,8 @@ export async function runFile(job: WorkRequest, signal: AbortSignal, onEvent: (e
                   ? adjustPhoto(photo, job.options, canvas, progress, true, signal)
                   : job.tool === 'remove-exif'
                     ? removeExifPhoto(photo, job.options, canvas, progress, true, signal)
-                    : watermarkPhoto(photo, job.options, canvas, progress, true, signal);
+                    : job.tool === 'heic-to-jpg'
+                      ? heifPhoto(photo, job.options, canvas, progress, true, signal)
+                      : watermarkPhoto(photo, job.options, canvas, progress, true, signal);
   }
 }
