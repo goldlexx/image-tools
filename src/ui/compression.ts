@@ -515,7 +515,7 @@ export function mountCompression(
             ? c.warnTargetLargerFits
             : c.warnTargetAlreadySmaller;
         } else {
-          warning.textContent = difference < 0 ? c.warnResultLarger : c.warnResultEqual;
+          warning.textContent = result.passthrough ? c.warnCompressionKeptOriginal : difference < 0 ? c.warnResultLarger : c.warnResultEqual;
         }
       }
     }
