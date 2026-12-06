@@ -29,6 +29,7 @@ let loaded = false;
 let active = false;
 let storageFailed = false;
 let lastHitUrl = '';
+const pendingGoals: Array<{ goal: AnalyticsGoal; params?: Record<string, unknown> }> = [];
 
 export function isCounterConfigured(): boolean {
   return counterId !== undefined;
@@ -51,6 +52,7 @@ function canTrack(): boolean {
 function syncMetrica(pathname?: string) {
   if (!counterId) return;
   if (!canTrack()) {
+    pendingGoals.length = 0;
     if (active) {
       window.ym?.(counterId, 'destruct');
       active = false;
@@ -106,6 +108,10 @@ function syncMetrica(pathname?: string) {
     window.ym(counterId, 'hit', location.origin + target, { referer });
     lastHitUrl = target;
   }
+  while (pendingGoals.length) {
+    const item = pendingGoals.shift()!;
+    window.ym(counterId, 'reachGoal', item.goal, item.params);
+  }
 }
 
 export function setAnalyticsConsent(value: AnalyticsConsentState): AnalyticsConsentState {
@@ -129,6 +135,11 @@ export function trackGoal(
   goal: AnalyticsGoal,
   params?: { tool?: ToolId | 'home'; lang?: 'ru' | 'en'; files?: number; batch?: 'zip' },
 ) {
-  if (!counterId || !active || !canTrack()) return;
-  window.ym?.(counterId, 'reachGoal', goal, params);
+  if (!counterId || !canTrack()) return;
+  if (!active || !loaded || !window.ym) {
+    pendingGoals.push({ goal, params });
+    syncMetrica(location.pathname + location.search);
+    return;
+  }
+  window.ym(counterId, 'reachGoal', goal, params);
 }

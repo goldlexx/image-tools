@@ -19,6 +19,16 @@ export async function verifySeoArtifacts(distDir, base, originUrl) {
   const sitemapXml = await sitemapRes.text();
   const locCount = (sitemapXml.match(/<loc>/g) ?? []).length;
   assert.equal(locCount, 26, 'sitemap should list all 26 RU + EN URLs');
+  assert.ok(!sitemapXml.includes('<lastmod>'), 'sitemap must omit synthetic per-build lastmod tags');
+
+  for (const ogLang of ['ru', 'en']) {
+    const ogRes = await fetch(`${originUrl}/og-${ogLang}.png`);
+    assert.equal(ogRes.status, 200, `og-${ogLang}.png status`);
+    assert.match(ogRes.headers.get('content-type') ?? '', /image\/png/);
+    const buf = Buffer.from(await ogRes.arrayBuffer());
+    assert.equal(buf.readUInt32BE(16), 1200, `og-${ogLang}.png width must be 1200`);
+    assert.equal(buf.readUInt32BE(20), 630, `og-${ogLang}.png height must be 630`);
+  }
 
   const noticesRes = await fetch(originUrl + '/THIRD-PARTY-NOTICES.txt');
   assert.equal(noticesRes.status, 200, 'THIRD-PARTY-NOTICES.txt status');
@@ -52,7 +62,19 @@ export async function verifySeoArtifacts(distDir, base, originUrl) {
       assert.ok(html.includes(`<link rel="alternate" hreflang="ru" href="${ruHref}">`), `${rel} hreflang ru`);
       assert.ok(html.includes(`<link rel="alternate" hreflang="en" href="${enHref}">`), `${rel} hreflang en`);
       assert.ok(html.includes(`<link rel="alternate" hreflang="x-default" href="${ruHref}">`), `${rel} hreflang x-default`);
+      assert.ok(html.includes('<meta name="robots" content="index,follow">'), `${rel} robots index,follow`);
+      const ogImage = `${siteOrigin}${base}og-${lang}.png`;
+      assert.ok(html.includes(`<meta property="og:image" content="${ogImage}">`), `${rel} og:image`);
+      assert.ok(html.includes('<meta property="og:image:width" content="1200">'), `${rel} og:image:width`);
+      assert.ok(html.includes('<meta property="og:image:height" content="630">'), `${rel} og:image:height`);
+      assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image">'), `${rel} twitter summary_large_image`);
+      assert.ok(html.includes(`<meta name="twitter:image" content="${ogImage}">`), `${rel} twitter:image`);
       assert.ok(html.includes('application/ld+json'), `${rel} json-ld`);
+      if (id !== 'home') {
+        assert.ok(html.includes('<div class="u-howto">'), `${rel} SSR how-to instructions`);
+        assert.ok(html.includes('<div class="u-faq">'), `${rel} SSR FAQ`);
+        assert.ok(html.includes('<nav class="u-related"'), `${rel} SSR related internal links`);
+      }
       assert.ok(html.includes(SUPPORT_DONATE_URL), `${rel} support url`);
       assert.ok(sitemapXml.includes(`<loc>${canonical}</loc>`), `sitemap includes ${canonical}`);
     }
