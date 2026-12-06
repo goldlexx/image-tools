@@ -720,6 +720,11 @@ export async function encodePhoto(decoded: DecodedPhoto, original: File, options
     }
     signal?.throwIfAborted();
     progress('export');
+    // Ordinary compression should not replace a smaller original with a larger
+    // re-encode. A requested size change still takes precedence over byte size.
+    if (!suffix && out.width === decoded.source.width && out.height === decoded.source.height && blob.size >= original.size) {
+      return buildArtifact(original, mime, out, original.slice(0, original.size, mime), undefined, originalPreview, true);
+    }
     return buildArtifact(original, mime, out, blob, mime === 'image/png' ? undefined : options.quality, originalPreview, false, suffix, metadata);
   } catch (error) {
     if (error instanceof ImageError || signal?.aborted) throw error;

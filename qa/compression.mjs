@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 
 const fixture = file => resolve('qa/fixtures', file);
 export async function verifyCompression(page, url, evidence, audit) {
@@ -102,6 +103,36 @@ export async function verifyCompression(page, url, evidence, audit) {
     assert.deepEqual(actual, i===1 ? ['image/png',255,255,255] : [i===2 ? 'image/webp' : 'image/png',0,128,255]);
   }
   assert.match(await tabs.nth(3).locator('[data-file-state]').getAttribute('title'), /Не удалось открыть изображение/);
+
+  // A highly optimized, valid 1-bit grayscale PNG must be returned byte-for-byte
+  // if re-encoding cannot reduce it. Exercise the same worker/fallback path as normal uploads.
+  const chunk = (type, payload) => {
+    const body = Buffer.concat([Buffer.from(type), payload]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(payload.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), out.length - 4);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(256, 0);
+  ihdr.writeUInt32BE(256, 4);
+  ihdr[8] = 1; // 1-bit grayscale, no interlace.
+  const original = Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(Buffer.alloc(256 * (1 + 256 / 8)), {level: 9})),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+  await page.goto(url + '/compress/');
+  await picker.setInputFiles({name:'optimized.png', mimeType:'image/png', buffer:original});
+  await run.click();
+  await page.locator('#compress-download').waitFor();
+  const downloadedOriginal = page.waitForEvent('download');
+  await page.locator('#compress-download').click();
+  const output = await downloadedOriginal;
+  assert.deepEqual(await readFile(await output.path()), original, 'Optimized PNG must remain byte-identical');
+  assert.match(await page.locator('#size-warning').innerText(), /Возвращён исходный файл без изменений/);
 
   if (evidence) {
     await page.goto(url + '/compress/');

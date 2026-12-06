@@ -252,6 +252,7 @@ export interface LocalePack {
     warnTargetLargerFits: string;
     warnTargetAlreadySmaller: string;
     warnResultLarger: string;
+    warnCompressionKeptOriginal: string;
     warnResultEqual: string;
     invalidTargetRange: string;
     zipPacking: string;
@@ -523,7 +524,7 @@ export const locales: Record<Lang, LocalePack> = {
         seoDescription: 'Сжатие фотографий JPG, PNG и WebP локально в браузере. Регулируйте качество и максимальную ширину, сравнивайте до/после и скачивайте до 20 фото одним ZIP-архивом.',
         actionLabel: 'Сжать фото',
         downloadLabel: 'Скачать результат',
-        note: 'Перекодирование JPEG/WebP уменьшает размер файла с учётом выбранного качества и может удалить метаданные.',
+        note: 'Перекодирование JPEG/WebP с учётом выбранного качества может уменьшить вес и удалить метаданные. Если при том же разрешении файл не стал меньше, возвращается оригинал без изменений.',
         steps: [
           'Добавьте от 1 до 20 снимков JPG, PNG или WebP перетаскиванием или через кнопку выбора.',
           'Выберите быстрый пресет («Для сайта», «Для мессенджера») или задайте качество JPEG/WebP и ограничение по ширине.',
@@ -932,6 +933,7 @@ export const locales: Record<Lang, LocalePack> = {
       warnTargetLargerFits: 'Результат больше оригинала, но укладывается в целевой размер.',
       warnTargetAlreadySmaller: 'Исходный файл уже не превышает целевой размер и возвращён без перекодирования.',
       warnResultLarger: 'Результат больше оригинала.',
+      warnCompressionKeptOriginal: 'Уменьшить вес при выбранных настройках не удалось. Возвращён исходный файл без изменений, включая метаданные.',
       warnResultEqual: 'Размер результата равен оригиналу.',
       invalidTargetRange: 'Укажите целевой размер от 1 КБ до 50 МБ.',
       zipPacking: 'Упаковка ZIP…',
@@ -1211,7 +1213,7 @@ export const locales: Record<Lang, LocalePack> = {
         seoDescription: 'Client-side compression for JPG, PNG, and WebP images. Tune quality or max width, compare before/after, and download up to 20 photos in one ZIP archive.',
         actionLabel: 'Compress photos',
         downloadLabel: 'Download result',
-        note: 'JPEG and WebP re-encoding reduces byte weight at your chosen quality and may strip metadata.',
+        note: 'Re-encoding JPEG and WebP at your chosen quality can reduce file size and remove metadata. If the file does not get smaller at the same dimensions, the original is returned unchanged.',
         steps: [
           'Drop or select between 1 and 20 JPG, PNG, or WebP files.',
           'Pick a quick preset ("For web", "For messenger") or tune JPEG/WebP quality and maximum width.',
@@ -1620,6 +1622,7 @@ export const locales: Record<Lang, LocalePack> = {
       warnTargetLargerFits: 'Output is larger than original, but within the requested target size.',
       warnTargetAlreadySmaller: 'Original file already fits under the target size and was returned untouched.',
       warnResultLarger: 'Output is larger than original.',
+      warnCompressionKeptOriginal: 'The file could not be made smaller at the current settings. The original, including its metadata, is returned unchanged.',
       warnResultEqual: 'Output size equals original.',
       invalidTargetRange: 'Enter a target size between 1 KB and 50 MB.',
       zipPacking: 'Packing ZIP…',
