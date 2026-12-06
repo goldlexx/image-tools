@@ -33,8 +33,9 @@ export function isValidCollageOptions(options: CollageOptions) {
     && (options.aspectRatio === undefined || Number.isFinite(options.aspectRatio) && options.aspectRatio >= 0.2 && options.aspectRatio <= 5)
     && (options.heroShare === undefined || Number.isFinite(options.heroShare) && options.heroShare >= 0.35 && options.heroShare <= 0.75)
     && /^#[0-9a-f]{6}$/i.test(options.background)
-    && (options.backgroundMode === undefined || ['solid', 'gradient', 'transparent', 'photo'].includes(options.backgroundMode))
+    && (options.backgroundMode === undefined || ['solid', 'gradient', 'transparent', 'photo', 'texture'].includes(options.backgroundMode))
     && (options.backgroundMode !== 'gradient' || /^#[0-9a-f]{6}$/i.test(options.gradientEnd ?? '') && Number.isFinite(options.gradientAngle) && options.gradientAngle! >= 0 && options.gradientAngle! <= 360)
+    && (options.backgroundMode !== 'texture' || ['dots', 'grid', 'stripes'].includes(options.texture ?? '') && /^#[0-9a-f]{6}$/i.test(options.textureColor ?? ''))
     && (options.backgroundMode !== 'photo' || Number.isInteger(options.backgroundPhotoIndex) && options.backgroundPhotoIndex! >= 0 && options.backgroundPhotoIndex! < COLLAGE_MAX_FILES)
     && (options.backgroundMode !== 'transparent' || options.targetFormat !== 'image/jpeg')
     && (options.frames === undefined || Array.isArray(options.frames) && options.frames.length <= COLLAGE_MAX_FILES && options.frames.every(isValidFrame))
@@ -133,6 +134,30 @@ export function drawCollageBackground(ctx: Context2D, width: number, height: num
     ctx.fillStyle = gradient;
   } else ctx.fillStyle = options.background;
   ctx.fillRect(0, 0, width, height);
+  if (options.backgroundMode === 'texture') {
+    // Resolution-independent procedural patterns, bounded work even at 8192px.
+    const step = Math.max(4, Math.min(width, height) / 20);
+    ctx.save();
+    ctx.fillStyle = ctx.strokeStyle = options.textureColor ?? '#cbd5e1';
+    if (options.texture === 'dots') {
+      ctx.beginPath();
+      for (let y = step / 2; y < height; y += step) for (let x = step / 2; x < width; x += step) {
+        ctx.moveTo(x + step * 0.13, y); ctx.arc(x, y, step * 0.13, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    } else {
+      ctx.lineWidth = Math.max(1, step * 0.11);
+      ctx.beginPath();
+      if (options.texture === 'grid') {
+        for (let x = step / 2; x < width; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, height); }
+        for (let y = step / 2; y < height; y += step) { ctx.moveTo(0, y); ctx.lineTo(width, y); }
+      } else {
+        for (let x = -height; x < width; x += step) { ctx.moveTo(x, height); ctx.lineTo(x + height, 0); }
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   if (options.backgroundMode === 'photo' && photo) {
     drawCollageCell(ctx, photo, photo.width, photo.height, { x: 0, y: 0, width, height }, 'cover');
   }

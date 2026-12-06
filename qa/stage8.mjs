@@ -386,6 +386,18 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   const top = featuredPixels.pixels.slice(0, 3);
   const bottom = featuredPixels.pixels.slice((featuredPixels.width * featuredPixels.height - 1) * 4, (featuredPixels.width * featuredPixels.height - 1) * 4 + 3);
   assert.notDeepEqual(top, bottom, 'Gradient must be rendered into exported image');
+  // Procedural texture must appear in the downloaded margin, not only in UI.
+  await page.locator('[data-collage-bg-mode="texture"]').click();
+  await page.locator('#collage-bg').fill('#ffffff');
+  await page.locator('#collage-texture').selectOption('grid');
+  await page.locator('#collage-texture-color').fill('#000000');
+  await page.locator('#compress-start').click();
+  await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
+  const texture = await readDownloaded(await dl());
+  assert.ok(texture);
+  const texturePixels = await decodeImagePixels(page, texture.bytes, 'image/png');
+  const firstRow = Array.from({length: texturePixels.width}, (_,x)=>texturePixels.pixels[x*4]);
+  assert.ok(Math.min(...firstRow) < 150 && Math.max(...firstRow) === 255, 'Grid lines must be present in the exported margin');
   // Use any loaded photo as the background, and verify history and actual pixels.
   await page.locator('[data-collage-bg-mode="photo"]').click();
   const initialBackgroundPhoto = await page.locator('#collage-bg-photo').inputValue();

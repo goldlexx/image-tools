@@ -2,7 +2,7 @@ import { COLLAGE_MAX_FILES, COLLAGE_MIN_FILES, computeCollageLayout, drawCollage
 import { COLLAGE_ASPECTS, COLLAGE_LAYOUTS, DEFAULT_FRAME, normalizedCells, framePlacement, cellContains, type CollageAspect } from '../core/collage-geometry.ts';
 import { collageLocale } from './collage-locale.ts';
 import { orientedSize, pixelLimit } from '../core/headers.ts';
-import type { CollageFit, CollageFrame, CollageLayout, CollageOptions, LocalPhoto, RasterMime } from '../core/types.ts';
+import type { CollageFit, CollageFrame, CollageLayout, CollageOptions, CollageTexture, LocalPhoto, RasterMime } from '../core/types.ts';
 import { getLocale, type Lang } from '../i18n.ts';
 import { required } from './dom.ts';
 
@@ -64,7 +64,7 @@ export function collageFields(lang: Lang = 'ru') {
     </div>
     <div class="u-collage-fields" id="collage-panel-background" hidden>
       <div class="u-fmt-grid u-fmt-grid--2" role="group" aria-label="${l.background}">
-        ${(['solid', 'gradient', 'transparent', 'photo'] as const).map(mode => `<button type="button" class="u-fmt-btn ${mode === 'solid' ? 'is-active' : ''}" data-collage-bg-mode="${mode}" aria-pressed="${mode === 'solid'}">${l[mode]}</button>`).join('')}
+        ${(['solid', 'gradient', 'transparent', 'photo', 'texture'] as const).map(mode => `<button type="button" class="u-fmt-btn ${mode === 'solid' ? 'is-active' : ''}" data-collage-bg-mode="${mode}" aria-pressed="${mode === 'solid'}">${l[mode]}</button>`).join('')}
       </div>
       <div class="u-field" id="collage-solid-controls">
         <span class="u-label">${c.bgLabel}</span>
@@ -80,6 +80,10 @@ export function collageFields(lang: Lang = 'ru') {
         ${slider('collage-angle', l.gradientAngle, 0, 360, 45, '°')}
       </div>
       <label class="u-row-between u-label" id="collage-color-label"><span id="collage-color-title">${c.customBgLabel}</span><input id="collage-bg" type="color" value="#ffffff"></label>
+      <div class="u-collage-fields" id="collage-texture-controls" hidden>
+        <label class="u-field"><span class="u-label">${l.textureStyle}</span><select class="input" id="collage-texture"><option value="dots">${l.dots}</option><option value="grid">${l.gridTexture}</option><option value="stripes">${l.stripes}</option></select></label>
+        <label class="u-row-between u-label">${l.textureColor}<input type="color" id="collage-texture-color" value="#cbd5e1"></label>
+      </div>
       <label class="u-field" id="collage-photo-controls" hidden><span class="u-label">${l.backgroundPhoto}</span><select class="input" id="collage-bg-photo"></select></label>
       <p class="u-note" id="collage-transparent-hint" hidden>${l.pngNotice}</p>
     </div>
@@ -150,6 +154,8 @@ export function mountCollageControls(
   const ratioW = input('collage-ratio-w');
   const ratioH = input('collage-ratio-h');
   const backgroundSelect = required<HTMLSelectElement>('collage-bg-photo');
+  const textureSelect = required<HTMLSelectElement>('collage-texture');
+  const textureColor = input('collage-texture-color');
   const gradientEnd = input('collage-gradient-end');
   const gradientAngle = input('collage-angle');
   const heroInput = input('collage-hero');
@@ -202,7 +208,7 @@ export function mountCollageControls(
   const frameFor = (photo?: LocalPhoto): CollageFrame => photo ? frames.get(photo) ?? { ...DEFAULT_FRAME } : { ...DEFAULT_FRAME };
   const thumbs = new Map<LocalPhoto, ThumbEntry>();
   let thumbDecoding = false;
-  const historyInputs = [gapInput, paddingInput, radiusInput, ratioW, ratioH, gradientEnd, gradientAngle, heroInput, bgInput, qualityInput];
+  const historyInputs = [textureSelect, textureColor, gapInput, paddingInput, radiusInput, ratioW, ratioH, gradientEnd, gradientAngle, heroInput, bgInput, qualityInput];
   type Settings = { layout: CollageLayout; fit: CollageFit; targetFormat: RasterMime; aspect: CollageAspect; backgroundMode: NonNullable<CollageOptions['backgroundMode']>; autoPadding: boolean; backgroundPhotoIndex: number; values: string[]; frames: CollageFrame[] };
   const past: string[] = [];
   const future: string[] = [];
@@ -325,6 +331,8 @@ export function mountCollageControls(
       heroShare: Number(heroInput.value) / 100,
       background: bgInput.value,
       backgroundMode,
+      texture: textureSelect.value as CollageTexture,
+      textureColor: textureColor.value,
       backgroundPhotoIndex: backgroundMode === 'photo' ? Math.max(0, backgroundPhoto ? getPhotos().indexOf(backgroundPhoto) : 0) : undefined,
       gradientEnd: gradientEnd.value,
       gradientAngle: Number(gradientAngle.value),
@@ -503,6 +511,8 @@ export function mountCollageControls(
     required('collage-gradient-controls').hidden = backgroundMode !== 'gradient';
     required('collage-color-label').hidden = backgroundMode === 'transparent' || backgroundMode === 'photo';
     required('collage-photo-controls').hidden = backgroundMode !== 'photo';
+    required('collage-texture-controls').hidden = backgroundMode !== 'texture';
+    textureSelect.disabled = textureColor.disabled = locked;
     const choices = getPhotos();
     if (choices.length !== backgroundChoices.length || choices.some((photo, i) => photo !== backgroundChoices[i])) {
       backgroundChoices = [...choices];
@@ -627,7 +637,8 @@ export function mountCollageControls(
     syncUi(); commitSettings();
   });
 
-  for (const el of [gapInput, bgInput, qualityInput, paddingInput, radiusInput, autoPadding, ratioW, ratioH, gradientEnd, gradientAngle, heroInput]) {
+  textureSelect.addEventListener('change', () => { syncUi(); commitSettings(); });
+  for (const el of [textureColor, gapInput, bgInput, qualityInput, paddingInput, radiusInput, autoPadding, ratioW, ratioH, gradientEnd, gradientAngle, heroInput]) {
     el.addEventListener('input', () => {
       syncUi();
       onChanged();
@@ -786,6 +797,7 @@ export function mountCollageControls(
       aspect = 'auto';
       backgroundMode = 'solid';
       backgroundPhoto = getPhotos()[0];
+      textureSelect.value = 'dots'; textureColor.value = '#cbd5e1';
       section = 'layout';
       autoPadding.checked = true;
       paddingInput.value = '12';

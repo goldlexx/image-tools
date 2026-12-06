@@ -85,6 +85,7 @@ export interface CollageFrame {
   y: number;
   rotation: 0 | 90 | 180 | 270;
 }
+export type CollageTexture = 'dots' | 'grid' | 'stripes';
 export interface CollageOptions {
   layout: CollageLayout;
   gap: number;
@@ -93,7 +94,9 @@ export interface CollageOptions {
   aspectRatio?: number;
   heroShare?: number;
   background: string;
-  backgroundMode?: 'solid' | 'gradient' | 'transparent' | 'photo';
+  backgroundMode?: 'solid' | 'gradient' | 'transparent' | 'photo' | 'texture';
+  texture?: CollageTexture;
+  textureColor?: string;
   backgroundPhotoIndex?: number;
   gradientEnd?: string;
   gradientAngle?: number;
