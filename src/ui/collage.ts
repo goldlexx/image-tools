@@ -1,5 +1,5 @@
 import { COLLAGE_MAX_FILES, COLLAGE_MIN_FILES, computeCollageLayout, collagePixelBudget, drawCollageBackground, drawCollageCell, traceCollageCell, type CollagePlan } from '../core/collage.ts';
-import { COLLAGE_ASPECTS, COLLAGE_LAYOUTS, COLLAGE_SHAPES, DEFAULT_FRAME, normalizedCells, gestureFramePlacement, cellContains, type CollageAspect } from '../core/collage-geometry.ts';
+import { COLLAGE_ASPECTS, COLLAGE_LAYOUTS, COLLAGE_SHAPES, DEFAULT_FRAME, normalizedCells, gestureFramePlacement, framePlacement, cellContains, type CollageAspect } from '../core/collage-geometry.ts';
 import { collageLocale } from './collage-locale.ts';
 import { orientedSize } from '../core/headers.ts';
 import type { CollageFit, CollageFrame, CollageLayout, CollageOptions, CollageShape, CollageTexture, LocalPhoto, RasterMime } from '../core/types.ts';
@@ -74,6 +74,7 @@ export function collageFields(lang: Lang = 'ru') {
           ${bgPresets.map(hex => `<button type="button" class="u-wm-swatch ${hex === '#ffffff' ? 'is-active' : ''}" data-collage-bg="${hex}" aria-label="${c.colorNames[hex] ?? hex}" aria-pressed="${hex === '#ffffff'}" style="background:${hex}"></button>`).join('')}
         </div>
       </div>
+      <label class="u-row-between u-label" id="collage-color-label"><span id="collage-color-title">${c.customBgLabel}</span><input id="collage-bg" type="color" value="#ffffff"></label>
       <div class="u-field" id="collage-gradient-controls" hidden>
         <div class="u-wm-colors" role="group" aria-label="${l.gradient}">
           ${gradientPresets.map(([a,b], i) => `<button type="button" class="u-wm-swatch" data-collage-gradient="${i}" aria-label="${l.gradient} ${i+1}" aria-pressed="false" style="background:linear-gradient(135deg,${a},${b})"></button>`).join('')}
@@ -81,7 +82,6 @@ export function collageFields(lang: Lang = 'ru') {
         <label class="u-row-between u-label">${l.gradientEnd}<input type="color" id="collage-gradient-end" value="#5435d9"></label>
         ${slider('collage-angle', l.gradientAngle, 0, 360, 45, '°')}
       </div>
-      <label class="u-row-between u-label" id="collage-color-label"><span id="collage-color-title">${c.customBgLabel}</span><input id="collage-bg" type="color" value="#ffffff"></label>
       <div class="u-collage-fields" id="collage-texture-controls" hidden>
         <label class="u-field"><span class="u-label">${l.textureStyle}</span><select class="input" id="collage-texture"><option value="dots">${l.dots}</option><option value="grid">${l.gridTexture}</option><option value="stripes">${l.stripes}</option></select></label>
         <label class="u-row-between u-label">${l.textureColor}<input type="color" id="collage-texture-color" value="#cbd5e1"></label>
@@ -226,10 +226,25 @@ export function mountCollageControls(
   }
   function syncHistory() {
     const photos = getPhotos();
-    if (!historyCurrent || photos.length !== historyPhotos.length || photos.some((photo, i) => photo !== historyPhotos[i])) {
-      // A file-list change is a new history boundary. No removed File is kept in an undo stack.
-      historyPhotos = [...photos];
+    if (!historyCurrent || !photos.length || !historyPhotos.length) {
       past.length = future.length = 0;
+      historyPhotos = [...photos];
+      historyCurrent = snapshot();
+    } else if (photos.length !== historyPhotos.length || photos.some((photo, i) => photo !== historyPhotos[i])) {
+      // Preserve settings history for surviving photos without retaining removed Files.
+      // File-list edits themselves are deliberately not undoable.
+      const previous = historyPhotos;
+      const remap = (value: string) => {
+        const state = JSON.parse(value) as Settings;
+        const oldBackground = previous[state.backgroundPhotoIndex];
+        state.backgroundPhotoIndex = Math.max(0, photos.indexOf(oldBackground));
+        state.frames = photos.map(photo => state.frames[previous.indexOf(photo)] ?? { ...DEFAULT_FRAME });
+        return JSON.stringify(state);
+      };
+      for (const stack of [past, future]) {
+        for (let i = 0; i < stack.length; i++) stack[i] = remap(stack[i]);
+      }
+      historyPhotos = [...photos];
       historyCurrent = snapshot();
     }
     undo.disabled = lockedUi || !past.length;
@@ -321,6 +336,7 @@ export function mountCollageControls(
     const ratio = Number(ratioW.value) / Number(ratioH.value);
     return ratioW.value && ratioH.value && ratioW.checkValidity() && ratioH.checkValidity() && ratio >= 0.2 && ratio <= 5 ? ratio : NaN;
   }
+  function hasInvalidRatio() { return aspect === 'custom' && !Number.isFinite(customRatio()); }
   function readOptions(): CollageOptions {
     const ratio = aspect === 'auto' ? undefined : aspect === 'custom'
       ? customRatio()
@@ -482,6 +498,19 @@ export function mountCollageControls(
       required(control.id + '-value').textContent = control.value + '%';
       control.disabled = lockedUi || !selectedPhoto();
     }
+    const photo = selectedPhoto();
+    const sources = getPhotos().map(p => p.header ? orientedSize(p.header) : undefined);
+    if (!lockedUi && photo?.header && sources.every(s => s !== undefined)) {
+      try {
+        const cell = previewPlan(sources as {width:number;height:number}[]).cells[getIndex()];
+        if (cell) {
+          const source = orientedSize(photo.header);
+          const placement = framePlacement(cell, source.width, source.height, fit, frame);
+          panX.disabled = placement.overflowX < 0.01;
+          panY.disabled = placement.overflowY < 0.01;
+        }
+      } catch { panX.disabled = panY.disabled = true; }
+    }
     required<HTMLButtonElement>('collage-rotate').disabled = lockedUi || !selectedPhoto();
     required<HTMLButtonElement>('collage-frame-reset').disabled = lockedUi || !selectedPhoto();
   }
@@ -504,7 +533,7 @@ export function mountCollageControls(
       button.setAttribute('aria-pressed', String(active));
     }
     required('collage-custom-ratio').hidden = aspect !== 'custom';
-    const invalidRatio = aspect === 'custom' && !Number.isFinite(customRatio());
+    const invalidRatio = hasInvalidRatio();
     required('collage-ratio-error').hidden = !invalidRatio;
     for (const el of [ratioW, ratioH]) { if (invalidRatio) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid'); }
     required('collage-hero-wrap').hidden = !layout.startsWith('hero-');
@@ -585,7 +614,9 @@ export function mountCollageControls(
     moveNext.disabled = locked || index >= count - 1;
 
     const sources = photos.map(p => p.header ? orientedSize(p.header) : undefined).filter((s): s is { width: number; height: number } => Boolean(s));
-    if (sources.length >= COLLAGE_MIN_FILES && sources.length <= COLLAGE_MAX_FILES) {
+    if (invalidRatio) {
+      sizePreview.textContent = l.invalidRatio;
+    } else if (sources.length >= COLLAGE_MIN_FILES && sources.length <= COLLAGE_MAX_FILES) {
       try {
         const plan = previewPlan(sources);
         sizePreview.textContent = `${plan.canvasWidth} × ${plan.canvasHeight} ${t.units.px}`;
@@ -795,6 +826,7 @@ export function mountCollageControls(
 
   return {
     readOptions,
+    hasInvalidRatio,
     syncUi,
     syncPreview: drawLivePreview,
     setResultImage,

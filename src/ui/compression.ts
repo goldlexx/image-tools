@@ -292,7 +292,7 @@ export function mountCompression(
   function render() {
     const photo = selected();
     const result = photo && results.get(photo);
-    start.disabled = !photo || Boolean(running) || checking() || (collageMode && photos.length < COLLAGE_MIN_FILES);
+    start.disabled = !photo || Boolean(running) || checking() || (collageMode && (photos.length < COLLAGE_MIN_FILES || Boolean(collageControls?.hasInvalidRatio())));
     cancel.hidden = !running;
     cancel.disabled = Boolean(running?.signal.aborted);
     panel.disabled = reset.disabled = !photo || Boolean(running);
@@ -752,7 +752,7 @@ export function mountCompression(
     start.click();
   });
   start.addEventListener('click', async () => {
-    if (running || checking() || !photos.length) return;
+    if (running || checking() || !photos.length || collageControls?.hasInvalidRatio()) return;
     const targetBytes = targetMode ? parseTargetBytes() : 0;
     if (targetMode && !targetBytes) {
       inputError = c.invalidTargetRange;

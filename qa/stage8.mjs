@@ -286,6 +286,19 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   await page.locator('#collage-preview-canvas').waitFor({ state: 'visible' });
   if (axeCheck) await axeCheck(page, 'collage loaded');
 
+  // Active layout icon must contrast with its button background.
+  const iconColors = await page.locator('[data-collage-layout="grid"]').evaluate(el => ({bg:getComputedStyle(el).backgroundColor,icon:getComputedStyle(el.querySelector('.u-collage-icon')).color}));
+  assert.notEqual(iconColors.bg,iconColors.icon);
+  await page.locator('[data-collage-tab="format"]').click();
+  await page.locator('[data-collage-aspect="custom"]').click();
+  await page.locator('#collage-ratio-w').fill('99');
+  await page.locator('#collage-ratio-h').fill('1');
+  assert.ok(await page.locator('#compress-start').isDisabled());
+  assert.equal(await page.locator('#collage-size-preview').innerText(),await page.locator('#collage-ratio-error').innerText());
+  await page.locator('#collage-aspect-label').waitFor({state:'visible'});
+  await page.locator('[data-collage-aspect="auto"]').click();
+  assert.ok(await page.locator('#compress-start').isEnabled());
+  await page.locator('[data-collage-tab="layout"]').click();
   // Reorder: move 'red.png' (index 0) after 'green.png' -> order becomes green, red, blue
   await page.locator('#collage-move-next').click();
   const orderAfterMove = await page.locator('#queue-tabs .q-tab').allInnerTexts();
@@ -368,6 +381,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   await page.locator('#collage-radius').fill('12');
   await page.locator('[data-collage-tab="background"]').click();
   await page.locator('[data-collage-bg-mode="gradient"]').click();
+  assert.ok(await page.locator('#collage-bg').evaluate(el => Boolean(el.compareDocumentPosition(document.querySelector('#collage-gradient-end')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'First color precedes second color');
   await page.locator('[data-collage-gradient="0"]').click();
   await page.locator('[data-collage-format="image/png"]').click();
   await page.locator('#collage-frame-settings summary').click();

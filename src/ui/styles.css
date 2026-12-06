@@ -862,7 +862,7 @@ html[data-theme="dark"] .u-alert--warn { background: #2b1e08; color: #fde68a; bo
 .u-collage-layout { display:flex; flex-direction:column; gap:4px; align-items:center; justify-content:center; min-width:0; min-height:72px; padding:6px 3px; white-space:normal; font-size:.72rem; line-height:1.2; }
 .u-collage-icon { display:block; width:100%; max-width:64px; color:var(--ink-secondary); }
 .u-collage-icon svg { display:block; width:100%; height:40px; }
-.u-collage-layout.is-active .u-collage-icon { color:var(--accent); }
+.u-collage-layout.is-active .u-collage-icon { color:var(--accent-ink); }
 .u-collage-ratios { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
 .u-collage-ratios .u-chip { min-width:0; min-height:36px; }
 .u-collage-canvas { pointer-events:auto; touch-action:none; cursor:grab; }
@@ -880,3 +880,26 @@ html[data-theme="dark"] .u-alert--warn { background: #2b1e08; color: #fde68a; bo
 .u-collage-history .btn { white-space:normal; min-width:0; }
 #collage-ratio-error { color:var(--error); }
 #collage-hero-wrap .u-note { margin-top:6px; }
+/* Scoped to collage: keep the label outside the image and the action near the top. */
+.u-ws-grid--collage #preview-tag { display:none; }
+.u-ws-grid--collage .u-controls-card { gap:10px; }
+.u-ws-grid--collage .u-compress-actions { border-top:0; padding-top:0; }
+.u-ws-grid--collage #collage-size-preview { overflow-wrap:anywhere; }
+@media (min-width:768px) and (max-width:1120px) {
+  .u-ws-grid--collage { grid-template-columns:minmax(0,1fr) minmax(280px,336px); }
+}
+@media (min-width:768px) and (min-height:650px) {
+  .u-ws-grid--collage > .u-canvas-panel { position:sticky; top:64px; }
+}
+@media (max-width:767px) and (min-height:650px) {
+  .u-ws-grid--collage > .u-canvas-panel { position:sticky; top:55px; z-index:5; }
+  .u-ws-grid--collage .u-split { max-height:clamp(100px,22vh,210px); }
+  .u-ws-grid--collage .u-panel-head { padding-block:4px; min-height:0; }
+  .u-ws-grid--collage .u-stage { padding:6px; }
+  .u-ws-grid--collage .u-controls-panel :focus-visible { scroll-margin-top: min(60vh,450px); }
+}
+@media (max-width:355px) {
+  body:has(.u-ws-grid--collage) .brand__name { font-size:.72rem; }
+  body:has(.u-ws-grid--collage) .site-header__inner { gap:4px; }
+  body:has(.u-ws-grid--collage) .brand { gap:4px; }
+}
