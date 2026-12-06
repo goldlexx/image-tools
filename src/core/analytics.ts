@@ -28,7 +28,8 @@ let scriptEl: HTMLScriptElement | undefined;
 let loaded = false;
 let active = false;
 let storageFailed = false;
-let lastHitUrl = '';
+let pendingPath = '';
+let sentHitUrl = '';
 const pendingGoals: Array<{ goal: AnalyticsGoal; params?: Record<string, unknown> }> = [];
 
 export function isCounterConfigured(): boolean {
@@ -53,12 +54,15 @@ function syncMetrica(pathname?: string) {
   if (!counterId) return;
   if (!canTrack()) {
     pendingGoals.length = 0;
+    sentHitUrl = '';
     if (active) {
       window.ym?.(counterId, 'destruct');
       active = false;
     }
     return;
   }
+
+  if (pathname) pendingPath = pathname;
 
   if (!scriptEl) {
     if (!window.ym) {
@@ -76,7 +80,7 @@ function syncMetrica(pathname?: string) {
     scriptEl.src = 'https://mc.yandex.ru/metrika/tag.js';
     scriptEl.onload = () => {
       loaded = true;
-      syncMetrica(lastHitUrl || (location.pathname + location.search));
+      syncMetrica(pendingPath || (location.pathname + location.search));
     };
     scriptEl.onerror = () => {
       scriptEl?.remove();
@@ -102,11 +106,11 @@ function syncMetrica(pathname?: string) {
     active = true;
   }
 
-  const target = pathname ?? (location.pathname + location.search);
-  if (target && target !== lastHitUrl) {
-    const referer = lastHitUrl ? location.origin + lastHitUrl : initialReferrer;
+  const target = pathname ?? (pendingPath || (location.pathname + location.search));
+  if (target && target !== sentHitUrl) {
+    const referer = sentHitUrl ? location.origin + sentHitUrl : initialReferrer;
     window.ym(counterId, 'hit', location.origin + target, { referer });
-    lastHitUrl = target;
+    sentHitUrl = target;
   }
   while (pendingGoals.length) {
     const item = pendingGoals.shift()!;
@@ -126,9 +130,9 @@ export function setAnalyticsConsent(value: AnalyticsConsentState): AnalyticsCons
 }
 
 export function trackPageView(pathname: string) {
+  pendingPath = pathname;
   if (!counterId) return;
   if (canTrack()) syncMetrica(pathname);
-  else lastHitUrl = pathname;
 }
 
 export function trackGoal(
