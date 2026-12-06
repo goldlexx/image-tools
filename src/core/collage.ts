@@ -38,8 +38,9 @@ export function isValidCollageOptions(options: CollageOptions) {
     && (options.aspectRatio === undefined || Number.isFinite(options.aspectRatio) && options.aspectRatio >= 0.2 && options.aspectRatio <= 5)
     && (options.heroShare === undefined || Number.isFinite(options.heroShare) && options.heroShare >= 0.35 && options.heroShare <= 0.75)
     && /^#[0-9a-f]{6}$/i.test(options.background)
-    && (options.backgroundMode === undefined || ['solid', 'gradient', 'transparent'].includes(options.backgroundMode))
+    && (options.backgroundMode === undefined || ['solid', 'gradient', 'transparent', 'photo'].includes(options.backgroundMode))
     && (options.backgroundMode !== 'gradient' || /^#[0-9a-f]{6}$/i.test(options.gradientEnd ?? '') && Number.isFinite(options.gradientAngle) && options.gradientAngle! >= 0 && options.gradientAngle! <= 360)
+    && (options.backgroundMode !== 'photo' || Number.isInteger(options.backgroundPhotoIndex) && options.backgroundPhotoIndex! >= 0 && options.backgroundPhotoIndex! < COLLAGE_MAX_FILES)
     && (options.backgroundMode !== 'transparent' || options.targetFormat !== 'image/jpeg')
     && (options.frames === undefined || Array.isArray(options.frames) && options.frames.length <= COLLAGE_MAX_FILES && options.frames.every(isValidFrame))
     && (options.targetFormat === 'image/jpeg' || options.targetFormat === 'image/png' || options.targetFormat === 'image/webp')
@@ -125,7 +126,7 @@ export function computeCollageLayout(
 }
 
 /** One rendering path for editor and exported pixels. */
-export function drawCollageBackground(ctx: Context2D, width: number, height: number, options: CollageOptions) {
+export function drawCollageBackground(ctx: Context2D, width: number, height: number, options: CollageOptions, photo?: ImageBitmap) {
   if (options.backgroundMode === 'transparent') return;
   if (options.backgroundMode === 'gradient') {
     const rad = (options.gradientAngle ?? 45) * Math.PI / 180;
@@ -137,6 +138,9 @@ export function drawCollageBackground(ctx: Context2D, width: number, height: num
     ctx.fillStyle = gradient;
   } else ctx.fillStyle = options.background;
   ctx.fillRect(0, 0, width, height);
+  if (options.backgroundMode === 'photo' && photo) {
+    drawCollageCell(ctx, photo, photo.width, photo.height, { x: 0, y: 0, width, height }, 'cover');
+  }
 }
 
 export function drawCollageCell(
@@ -182,7 +186,7 @@ export async function buildCollageArtifact(
 ): Promise<Artifact> {
   if (photos.length < COLLAGE_MIN_FILES) throw new ImageError('collage-min-files');
   if (photos.length > COLLAGE_MAX_FILES) throw new ImageError('collage-max-files');
-  if (!isValidCollageOptions(options) || options.frames && options.frames.length !== photos.length) throw new ImageError('collage-invalid');
+  if (!isValidCollageOptions(options) || options.frames && options.frames.length !== photos.length || options.backgroundMode === 'photo' && options.backgroundPhotoIndex! >= photos.length) throw new ImageError('collage-invalid');
   if (typeof createImageBitmap !== 'function') throw new ImageError('browser-unsupported');
   const ctx = canvas?.getContext('2d') as Context2D | null | undefined;
   if (!canvas || !ctx) throw new ImageError('browser-unsupported');
@@ -217,7 +221,22 @@ export async function buildCollageArtifact(
     canvas.width = plan.canvasWidth;
     canvas.height = plan.canvasHeight;
     ctx.imageSmoothingQuality = 'high';
-    drawCollageBackground(ctx, plan.canvasWidth, plan.canvasHeight, options);
+    if (options.backgroundMode === 'photo') {
+      const item = inspected[options.backgroundPhotoIndex!];
+      const scale = Math.min(1, Math.max(plan.canvasWidth / item.source.width, plan.canvasHeight / item.source.height));
+      let background: ImageBitmap | undefined;
+      try {
+        background = await createImageBitmap(item.original.slice(0, item.original.size, item.mime), {
+          imageOrientation: 'from-image',
+          ...(scale < 1 ? { resizeWidth: Math.max(1, Math.round(item.source.width * scale)), resizeHeight: Math.max(1, Math.round(item.source.height * scale)), resizeQuality: 'high' as const } : {}),
+        });
+        signal?.throwIfAborted();
+        drawCollageBackground(ctx, plan.canvasWidth, plan.canvasHeight, options, background);
+      } catch (error) {
+        if (error instanceof ImageError || signal?.aborted || error instanceof RangeError || error instanceof DOMException && error.name === 'QuotaExceededError') throw error;
+        throw new ImageError('decode-failed');
+      } finally { background?.close(); }
+    } else drawCollageBackground(ctx, plan.canvasWidth, plan.canvasHeight, options);
 
     for (const [index, item] of inspected.entries()) {
       signal?.throwIfAborted();

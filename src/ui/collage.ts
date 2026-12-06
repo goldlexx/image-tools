@@ -63,7 +63,7 @@ export function collageFields(lang: Lang = 'ru') {
     </div>
     <div class="u-collage-fields" id="collage-panel-background" hidden>
       <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="${l.background}">
-        ${(['solid', 'gradient', 'transparent'] as const).map(mode => `<button type="button" class="u-fmt-btn ${mode === 'solid' ? 'is-active' : ''}" data-collage-bg-mode="${mode}" aria-pressed="${mode === 'solid'}">${l[mode]}</button>`).join('')}
+        ${(['solid', 'gradient', 'transparent', 'photo'] as const).map(mode => `<button type="button" class="u-fmt-btn ${mode === 'solid' ? 'is-active' : ''}" data-collage-bg-mode="${mode}" aria-pressed="${mode === 'solid'}">${l[mode]}</button>`).join('')}
       </div>
       <div class="u-field" id="collage-solid-controls">
         <span class="u-label">${c.bgLabel}</span>
@@ -79,6 +79,7 @@ export function collageFields(lang: Lang = 'ru') {
         ${slider('collage-angle', l.gradientAngle, 0, 360, 45, '°')}
       </div>
       <label class="u-row-between u-label" id="collage-color-label"><span id="collage-color-title">${c.customBgLabel}</span><input id="collage-bg" type="color" value="#ffffff"></label>
+      <label class="u-field" id="collage-photo-controls" hidden><span class="u-label">${l.backgroundPhoto}</span><select class="input" id="collage-bg-photo"></select></label>
       <p class="u-note" id="collage-transparent-hint" hidden>${l.pngNotice}</p>
     </div>
     <details class="u-details" id="collage-frame-settings">
@@ -147,6 +148,7 @@ export function mountCollageControls(
   const autoPadding = input('collage-auto-padding');
   const ratioW = input('collage-ratio-w');
   const ratioH = input('collage-ratio-h');
+  const backgroundSelect = required<HTMLSelectElement>('collage-bg-photo');
   const gradientEnd = input('collage-gradient-end');
   const gradientAngle = input('collage-angle');
   const heroInput = input('collage-hero');
@@ -191,13 +193,16 @@ export function mountCollageControls(
   let aspect: CollageAspect = 'auto';
   let section: Section = 'layout';
   let backgroundMode: NonNullable<CollageOptions['backgroundMode']> = 'solid';
+  let backgroundPhoto: LocalPhoto | undefined;
+  let backgroundChoices: readonly LocalPhoto[] = [];
   let livePlan: CollagePlan | undefined;
   const frames = new Map<LocalPhoto, CollageFrame>();
   const selectedPhoto = () => getPhotos()[getIndex()];
   const frameFor = (photo?: LocalPhoto): CollageFrame => photo ? frames.get(photo) ?? { ...DEFAULT_FRAME } : { ...DEFAULT_FRAME };
   const thumbs = new Map<LocalPhoto, ThumbEntry>();
+  let thumbDecoding = false;
   const historyInputs = [gapInput, paddingInput, radiusInput, ratioW, ratioH, gradientEnd, gradientAngle, heroInput, bgInput, qualityInput];
-  type Settings = { layout: CollageLayout; fit: CollageFit; targetFormat: RasterMime; aspect: CollageAspect; backgroundMode: NonNullable<CollageOptions['backgroundMode']>; autoPadding: boolean; values: string[]; frames: CollageFrame[] };
+  type Settings = { layout: CollageLayout; fit: CollageFit; targetFormat: RasterMime; aspect: CollageAspect; backgroundMode: NonNullable<CollageOptions['backgroundMode']>; autoPadding: boolean; backgroundPhotoIndex: number; values: string[]; frames: CollageFrame[] };
   const past: string[] = [];
   const future: string[] = [];
   let historyPhotos: readonly LocalPhoto[] = [];
@@ -205,6 +210,7 @@ export function mountCollageControls(
 
   function snapshot() {
     const settings: Settings = { layout, fit, targetFormat, aspect, backgroundMode, autoPadding: autoPadding.checked,
+      backgroundPhotoIndex: backgroundPhoto ? getPhotos().indexOf(backgroundPhoto) : -1,
       values: historyInputs.map(el => el.value), frames: getPhotos().map(photo => ({ ...frameFor(photo) })) };
     return JSON.stringify(settings);
   }
@@ -235,6 +241,7 @@ export function mountCollageControls(
     const settings = JSON.parse(value) as Settings;
     ({ layout, fit, targetFormat, aspect, backgroundMode } = settings);
     autoPadding.checked = settings.autoPadding;
+    backgroundPhoto = getPhotos()[settings.backgroundPhotoIndex];
     historyInputs.forEach((el, i) => { el.value = settings.values[i]; });
     frames.clear();
     getPhotos().forEach((photo, i) => frames.set(photo, settings.frames[i] ?? { ...DEFAULT_FRAME }));
@@ -265,10 +272,15 @@ export function mountCollageControls(
     thumbs.forEach(entry => entry.bitmap?.close());
     thumbs.clear();
     frames.clear();
+    backgroundPhoto = undefined;
   }
 
   function ensureThumb(photo: LocalPhoto) {
     if (thumbs.has(photo) || !photo.header || typeof createImageBitmap !== 'function') return;
+    // Only one source decode at a time: resize hints do not guarantee low peak
+    // memory on every browser. Draw completion advances the queue.
+    if (thumbDecoding) return;
+    thumbDecoding = true;
     const entry: ThumbEntry = { loading: true };
     thumbs.set(photo, entry);
     const src = orientedSize(photo.header);
@@ -286,10 +298,12 @@ export function mountCollageControls(
       }
       entry.bitmap = bitmap;
       entry.loading = false;
-      drawLivePreview();
     }, () => {
       entry.failed = true;
       entry.loading = false;
+    }).finally(() => {
+      thumbDecoding = false;
+      if (!disposed) drawLivePreview();
     });
   }
 
@@ -310,6 +324,7 @@ export function mountCollageControls(
       heroShare: Number(heroInput.value) / 100,
       background: bgInput.value,
       backgroundMode,
+      backgroundPhotoIndex: backgroundMode === 'photo' ? Math.max(0, backgroundPhoto ? getPhotos().indexOf(backgroundPhoto) : 0) : undefined,
       gradientEnd: gradientEnd.value,
       gradientAngle: Number(gradientAngle.value),
       frames: getPhotos().map(photo => ({ ...frameFor(photo) })),
@@ -379,7 +394,9 @@ export function mountCollageControls(
 
     ctx.setTransform(liveCanvas.width / plan.canvasWidth, 0, 0, liveCanvas.height / plan.canvasHeight, 0, 0);
     ctx.imageSmoothingQuality = 'high';
-    drawCollageBackground(ctx, plan.canvasWidth, plan.canvasHeight, options);
+    const bgPhoto = options.backgroundMode === 'photo' ? photos[options.backgroundPhotoIndex ?? 0] : undefined;
+    if (bgPhoto) ensureThumb(bgPhoto);
+    drawCollageBackground(ctx, plan.canvasWidth, plan.canvasHeight, options, bgPhoto ? thumbs.get(bgPhoto)?.bitmap : undefined);
 
     for (let i = 0; i < photos.length; i++) {
       const photo = photos[i];
@@ -477,7 +494,16 @@ export function mountCollageControls(
     }
     required('collage-solid-controls').hidden = backgroundMode !== 'solid';
     required('collage-gradient-controls').hidden = backgroundMode !== 'gradient';
-    required('collage-color-label').hidden = backgroundMode === 'transparent';
+    required('collage-color-label').hidden = backgroundMode === 'transparent' || backgroundMode === 'photo';
+    required('collage-photo-controls').hidden = backgroundMode !== 'photo';
+    const choices = getPhotos();
+    if (choices.length !== backgroundChoices.length || choices.some((photo, i) => photo !== backgroundChoices[i])) {
+      backgroundChoices = [...choices];
+      backgroundSelect.replaceChildren(...choices.map((photo, i) => new Option(`${i + 1}. ${photo.original.name}`, String(i))));
+    }
+    if (!backgroundPhoto || !choices.includes(backgroundPhoto)) backgroundPhoto = choices[0];
+    backgroundSelect.value = backgroundPhoto ? String(choices.indexOf(backgroundPhoto)) : '';
+    backgroundSelect.disabled = locked || !choices.length;
     required('collage-color-title').textContent = backgroundMode === 'gradient' ? l.gradientStart : c.customBgLabel;
     required('collage-transparent-hint').hidden = backgroundMode !== 'transparent';
     panel.querySelectorAll<HTMLButtonElement>('[data-collage-gradient]').forEach(button => {
@@ -587,6 +613,11 @@ export function mountCollageControls(
       syncUi();
       commitSettings();
     }
+  });
+
+  backgroundSelect.addEventListener('change', () => {
+    backgroundPhoto = getPhotos()[Number(backgroundSelect.value)];
+    syncUi(); commitSettings();
   });
 
   for (const el of [gapInput, bgInput, qualityInput, paddingInput, radiusInput, autoPadding, ratioW, ratioH, gradientEnd, gradientAngle, heroInput]) {
@@ -747,6 +778,7 @@ export function mountCollageControls(
       fit = 'contain';
       aspect = 'auto';
       backgroundMode = 'solid';
+      backgroundPhoto = getPhotos()[0];
       section = 'layout';
       autoPadding.checked = true;
       paddingInput.value = '12';

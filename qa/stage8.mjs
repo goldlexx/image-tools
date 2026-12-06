@@ -386,6 +386,19 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   const top = featuredPixels.pixels.slice(0, 3);
   const bottom = featuredPixels.pixels.slice((featuredPixels.width * featuredPixels.height - 1) * 4, (featuredPixels.width * featuredPixels.height - 1) * 4 + 3);
   assert.notDeepEqual(top, bottom, 'Gradient must be rendered into exported image');
+  // Use any loaded photo as the background, and verify history and actual pixels.
+  await page.locator('[data-collage-bg-mode="photo"]').click();
+  await page.locator('#collage-bg-photo').selectOption('2');
+  await page.locator('#collage-undo').click();
+  assert.equal(await page.locator('#collage-bg-photo').inputValue(), '0');
+  await page.locator('#collage-redo').click();
+  assert.equal(await page.locator('#collage-bg-photo').inputValue(), '2');
+  await page.locator('#compress-start').click();
+  await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
+  const photoBackground = await readDownloaded(await dl());
+  assert.ok(photoBackground);
+  const photoPixels = await decodeImagePixels(page, photoBackground.bytes, 'image/png');
+  assert.deepEqual(photoPixels.pixels.slice(0, 4), [0, 0, 255, 255], 'Selected blue photo must fill the outer margin');
   await page.locator('[data-collage-bg-mode="transparent"]').click();
   assert.ok(await page.locator('[data-collage-format="image/jpeg"]').isDisabled());
   await page.locator('#compress-start').click();

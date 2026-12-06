@@ -93,7 +93,8 @@ export interface CollageOptions {
   aspectRatio?: number;
   heroShare?: number;
   background: string;
-  backgroundMode?: 'solid' | 'gradient' | 'transparent';
+  backgroundMode?: 'solid' | 'gradient' | 'transparent' | 'photo';
+  backgroundPhotoIndex?: number;
   gradientEnd?: string;
   gradientAngle?: number;
   frames?: readonly CollageFrame[];

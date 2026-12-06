@@ -36,6 +36,8 @@ assert.equal(isValidFrame({zoom:Infinity,x:0,y:0,rotation:0}), false);
 assert.equal(isValidFrame({zoom:1,x:0,y:0,rotation:45}), false);
 const options = {layout:'hero-left',gap:12,background:'#ffffff',fit:'cover',targetFormat:'image/png',quality:90,aspectRatio:1};
 assert.ok(isValidCollageOptions(options));
+assert.ok(isValidCollageOptions({...options,backgroundMode:'photo',backgroundPhotoIndex:0}));
+for (const index of [undefined, -1, 0.5, 9, NaN]) assert.equal(isValidCollageOptions({...options,backgroundMode:'photo',backgroundPhotoIndex:index}), false);
 assert.equal(isValidCollageOptions({...options,aspectRatio:6}), false);
 assert.equal(isValidCollageOptions({...options,backgroundMode:'transparent',targetFormat:'image/jpeg'}), false);
 assert.equal(isValidCollageOptions({...options,backgroundMode:'gradient',gradientEnd:'#invalid',gradientAngle:45}), false);
