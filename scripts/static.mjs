@@ -107,8 +107,7 @@ function renderToolSsr(tool, lang) {
     <div class="container ws-body">
       <div class="u-drop-panel">
         <div class="u-dropzone">
-          <div class="u-dropzone__icon">${icon('upload', 22)}</div>
-          <h2>${escapeHtml(loc.title)}</h2>
+          <div class="u-dropzone__head"><span class="u-dropzone__icon">${icon('upload', 20)}</span><h2>${escapeHtml(loc.title)}</h2></div>
           <p>${escapeHtml(loc.description)}</p>
           <p class="u-note">${escapeHtml(loc.note)}</p>
         </div>

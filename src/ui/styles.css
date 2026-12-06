@@ -179,13 +179,13 @@ button { cursor: pointer; }
 
 .ribbon-drop {
   display: flex; align-items: center; gap: 12px;
-  padding: 14px; border: 1.5px dashed var(--border-strong);
-  border-radius: var(--radius-md); background: var(--bg-canvas);
+  padding: 8px 4px 8px 18px; border-left: 1.5px dashed var(--border-strong);
+  background: transparent;
 }
-.ribbon-drop.is-dragover { border-color: var(--accent); background: var(--accent-soft); }
+.ribbon-drop.is-dragover { background: var(--accent-soft); border-radius: var(--radius-sm); }
 .ribbon-drop__icon {
-  width: 38px; height: 38px; border-radius: var(--radius-sm);
-  background: var(--bg-surface); border: 1px solid var(--border);
+  width: 36px; height: 36px; border-radius: var(--radius-sm);
+  background: var(--accent-soft);
   color: var(--accent); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
 }
 .ribbon-drop__copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -282,7 +282,7 @@ button { cursor: pointer; }
 .privacy-bar p { margin: 0; }
 
 /* ==================== Workspace (Compress & Crop) ==================== */
-.subbar { background: var(--bg-surface); border-bottom: 1px solid var(--border); padding-block: 10px; }
+.subbar { background: var(--bg-surface); border-bottom: 1px solid var(--border); padding-block: 14px; }
 .subbar__inner { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .subbar__left { display: flex; align-items: center; gap: 10px; }
 .subbar__title { margin: 0; font-size: 1.0625rem; font-weight: 700; }
@@ -296,10 +296,12 @@ button { cursor: pointer; }
   text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px;
 }
 .u-dropzone.is-dragover { border-color: var(--accent); background: var(--accent-soft); }
+.u-dropzone__head {
+  display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
+}
 .u-dropzone__icon {
-  width: 44px; height: 44px; border-radius: var(--radius-sm);
-  background: var(--accent-soft); color: var(--accent);
-  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--accent);
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
 }
 .u-dropzone h2 { margin: 0; font-size: 1.15rem; }
 .u-dropzone p { margin: 0; color: var(--ink-secondary); }
@@ -412,7 +414,7 @@ button { cursor: pointer; }
 .u-fmt-btn.is-active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
 .u-actions { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
-.u-note { margin: 0; font-size: 0.78rem; color: var(--ink-muted); }
+.u-note { margin: 0; font-size: 0.78rem; color: var(--ink-muted); text-wrap: pretty; }
 
 /* ==================== Crop Stage ==================== */
 .u-crop-head-btns { display: flex; gap: 6px; }
@@ -499,6 +501,7 @@ button { cursor: pointer; }
 }
 @media (max-width: 1120px) {
   .action-ribbon { grid-template-columns: 1fr; }
+  .ribbon-drop { border-left: 0; border-top: 1.5px dashed var(--border-strong); padding: 14px 4px 4px; }
   .featured-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .compact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .u-related__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -602,7 +605,10 @@ a.btn--primary, .fast-chip--accent { color: var(--accent-ink); }
 .mobile-nav-item { display: flex; align-items: center; }
 .utility-h1, .subbar__title, .u-section-title, .u-controls-head h2, .u-dropzone h2 { line-height: 1.25; }
 .ws-body .u-alert ul { margin: 0; padding-inline-start: 1.5em; overflow-wrap: anywhere; }
-.u-stage .u-dropzone { display: flex; min-height: 336px; justify-content: center; }
+.u-stage .u-dropzone {
+  display: flex; min-height: 336px; justify-content: center;
+  border: 0; border-radius: 0; background: transparent;
+}
 .u-stage--crop .u-split { height: 420px; }
 .u-tag {
   position: absolute; top: 8px; left: 8px; padding: 3px 8px; border-radius: 4px;

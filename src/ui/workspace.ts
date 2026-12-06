@@ -167,8 +167,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
   const workbench = required('workbench');
   const dropzone = document.createElement('div');
   dropzone.className = 'u-dropzone';
-  dropzone.innerHTML = `<div class="u-dropzone__icon">${icon('upload', 22)}</div>
-    <h2>${ws.dropHeading}</h2>
+  dropzone.innerHTML = `<div class="u-dropzone__head"><span class="u-dropzone__icon">${icon('upload', 20)}</span><h2>${ws.dropHeading}</h2></div>
     <p>${label}${tool.id === 'collage' ? ws.collageRangeHint : ''}${ws.upTo50Mb}</p>
     <div class="u-dropzone__btns"><button type="button" class="btn btn--primary">${limit === 1 ? ws.chooseOne : ws.chooseMany}</button></div>`;
   const dropButton = dropzone.querySelector('button')!;

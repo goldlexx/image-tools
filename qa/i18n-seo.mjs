@@ -70,9 +70,13 @@ export async function verifyI18nInteractive(page, url, axeCheck) {
   // Switch EN -> RU and back on a tool while preserving current tool slug.
   await page.goto(url + '/compress/');
   assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
+  assert.equal(await page.locator('#support-link').getAttribute('href'), SUPPORT_DONATE_URL);
+  assert.equal(await page.locator('#support-link').isVisible(), true);
   await page.locator('#lang-switch [data-lang-switch="en"]').click();
   await page.waitForURL('**/en/compress/');
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert.equal(await page.locator('#support-link').getAttribute('href'), SUPPORT_DONATE_URL);
+  assert.equal(await page.locator('#support-link').isVisible(), true);
   assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), getLocale('en').tools.compress.heading);
   assert.equal(await page.locator('#compress-start').innerText(), getLocale('en').tools.compress.actionLabel);
 
