@@ -1,0 +1,106 @@
+import type { CollageFrame, CollageLayout, CollageOptions, CollageFit } from './types.ts';
+import { ImageError, pixelLimit, sideLimit } from './headers.ts';
+
+export interface Rect { x: number; y: number; width: number; height: number }
+export const COLLAGE_LAYOUTS: readonly CollageLayout[] = ['grid', 'horizontal', 'vertical', 'hero-left', 'hero-right', 'hero-top', 'hero-bottom'];
+export const COLLAGE_ASPECTS = ['auto', '1:1', '4:5', '3:4', '4:3', '3:2', '16:9', '9:16', '2:3', 'custom'] as const;
+export type CollageAspect = typeof COLLAGE_ASPECTS[number];
+export const DEFAULT_FRAME: Readonly<CollageFrame> = Object.freeze({ zoom: 1, x: 0, y: 0, rotation: 0 });
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+/** A small, deterministic layout vocabulary, shared by thumbnails and output. */
+export function normalizedCells(layout: CollageLayout, count: number, heroShare = 0.62): Rect[] {
+  if (!Number.isInteger(count) || count < 1 || count > 9) return [];
+  const strip = (n: number, bounds: Rect, vertical: boolean): Rect[] =>
+    Array.from({ length: n }, (_, i) => vertical
+      ? { x: bounds.x, y: bounds.y + bounds.height * i / n, width: bounds.width, height: bounds.height / n }
+      : { x: bounds.x + bounds.width * i / n, y: bounds.y, width: bounds.width / n, height: bounds.height });
+  const whole = { x: 0, y: 0, width: 1, height: 1 };
+  if (count === 1) return [whole];
+  if (layout === 'horizontal' || layout === 'vertical') return strip(count, whole, layout === 'vertical');
+  if (layout === 'grid') {
+    const cols = count <= 4 ? 2 : 3;
+    const rows = Math.ceil(count / cols);
+    return Array.from({ length: rows }, (_, row) => strip(Math.min(cols, count - row * cols),
+      { x: 0, y: row / rows, width: 1, height: 1 / rows }, false)).flat();
+  }
+  const share = clamp(heroShare, 0.35, 0.75);
+  const side = layout === 'hero-left' || layout === 'hero-right';
+  const after = layout === 'hero-right' || layout === 'hero-bottom';
+  const primary: Rect = side
+    ? { x: after ? 1 - share : 0, y: 0, width: share, height: 1 }
+    : { x: 0, y: after ? 1 - share : 0, width: 1, height: share };
+  const secondary: Rect = side
+    ? { x: after ? 0 : share, y: 0, width: 1 - share, height: 1 }
+    : { x: 0, y: after ? 0 : share, width: 1, height: 1 - share };
+  // The hero always contains the first photo; order remains stable when switching layouts.
+  // For a large supporting group, use two balanced strips rather than tiny slivers.
+  const remaining = count - 1;
+  if (remaining <= 4) return [primary, ...strip(remaining, secondary, side)];
+  const first = Math.ceil(remaining / 2);
+  const groups = strip(2, secondary, !side);
+  return [primary, ...strip(first, groups[0], side), ...strip(remaining - first, groups[1], side)];
+}
+
+type GeometryOptions = Pick<CollageOptions, 'layout' | 'gap' | 'padding' | 'radius' | 'aspectRatio' | 'heroShare'>;
+
+/** Decorations scale together with the canvas when a browser requires a smaller output. */
+export function decoratedLayout(sources: readonly { width: number; height: number }[], options: GeometryOptions, maxPixels = pixelLimit) {
+  const count = sources.length;
+  const rects = normalizedCells(options.layout, count, options.heroShare);
+  if (!rects.length) throw new ImageError('collage-min-files');
+  const areas = sources.map(s => s.width * s.height).sort((a, b) => a - b);
+  const ratios = sources.map(s => s.width / s.height).sort((a, b) => a - b);
+  const natural = clamp(ratios[Math.floor(count / 2)], 0.5, 2);
+  const autoRatio = options.layout === 'horizontal' ? natural * count
+    : options.layout === 'vertical' ? natural / count
+      : options.layout === 'grid' ? natural * (count <= 4 ? 2 : 3) / Math.ceil(count / (count <= 4 ? 2 : 3))
+        : options.layout === 'hero-top' || options.layout === 'hero-bottom' ? natural / 1.4 : natural * 1.4;
+  const aspect = options.aspectRatio ?? clamp(autoRatio, 0.15, 6);
+  if (!Number.isFinite(aspect) || aspect <= 0) throw new ImageError('collage-invalid');
+  const area = Math.max(256 * 256, Math.min(pixelLimit, areas[Math.floor(count / 2)] * count));
+  const canonicalW = Math.sqrt(area * aspect);
+  const canonicalH = Math.sqrt(area / aspect);
+  const scale = Math.min(1, sideLimit / canonicalW, sideLimit / canonicalH, Math.sqrt(maxPixels / area));
+  const width = Math.max(1, Math.floor(canonicalW * scale));
+  const height = Math.max(1, Math.floor(canonicalH * scale));
+  if (width * height > maxPixels) throw new ImageError('collage-limit');
+  // Keep the entire cell usable even for tiny/extreme output dimensions.
+  const requestedPadding = options.padding ?? options.gap;
+  const styleScale = Math.min(scale, width / Math.max(1, 4 * requestedPadding + 4 * options.gap * count), height / Math.max(1, 4 * requestedPadding + 4 * options.gap * count));
+  const padding = requestedPadding * styleScale;
+  const gap = options.gap * styleScale;
+  const innerW = width - 2 * padding;
+  const innerH = height - 2 * padding;
+  const eps = 1e-8;
+  const cells = rects.map(rect => {
+    const left = rect.x > eps ? gap / 2 : 0;
+    const right = rect.x + rect.width < 1 - eps ? gap / 2 : 0;
+    const top = rect.y > eps ? gap / 2 : 0;
+    const bottom = rect.y + rect.height < 1 - eps ? gap / 2 : 0;
+    return {
+      x: padding + rect.x * innerW + left,
+      y: padding + rect.y * innerH + top,
+      width: Math.max(0.01, rect.width * innerW - left - right),
+      height: Math.max(0.01, rect.height * innerH - top - bottom),
+    };
+  });
+  return { canvasWidth: width, canvasHeight: height, cols: 0, rows: 0, cellWidth: 0, cellHeight: 0, cells, styleScale };
+}
+
+export function framePlacement(cell: Rect, sourceW: number, sourceH: number, fit: CollageFit, frame: CollageFrame = DEFAULT_FRAME) {
+  const turned = frame.rotation === 90 || frame.rotation === 270;
+  const w = turned ? sourceH : sourceW;
+  const h = turned ? sourceW : sourceH;
+  const scale = (fit === 'contain' ? Math.min(cell.width / w, cell.height / h) : Math.max(cell.width / w, cell.height / h)) * frame.zoom;
+  const overflowX = Math.max(0, (w * scale - cell.width) / 2);
+  const overflowY = Math.max(0, (h * scale - cell.height) / 2);
+  return { scale, overflowX, overflowY, x: cell.x + cell.width / 2 + overflowX * frame.x, y: cell.y + cell.height / 2 + overflowY * frame.y };
+}
+
+export function isValidFrame(frame: CollageFrame) {
+  return Number.isFinite(frame.zoom) && frame.zoom >= 1 && frame.zoom <= 4
+    && Number.isFinite(frame.x) && Math.abs(frame.x) <= 1
+    && Number.isFinite(frame.y) && Math.abs(frame.y) <= 1
+    && [0, 90, 180, 270].includes(frame.rotation);
+}

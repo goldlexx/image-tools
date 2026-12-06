@@ -1,6 +1,8 @@
-import { COLLAGE_MAX_FILES, COLLAGE_MIN_FILES, computeCollageLayout, drawCollageCell } from '../core/collage.ts';
+import { COLLAGE_MAX_FILES, COLLAGE_MIN_FILES, computeCollageLayout, drawCollageBackground, drawCollageCell, type CollagePlan } from '../core/collage.ts';
+import { COLLAGE_ASPECTS, COLLAGE_LAYOUTS, DEFAULT_FRAME, normalizedCells, framePlacement, type CollageAspect } from '../core/collage-geometry.ts';
+import { collageLocale } from './collage-locale.ts';
 import { orientedSize, pixelLimit } from '../core/headers.ts';
-import type { CollageFit, CollageLayout, CollageOptions, LocalPhoto, RasterMime } from '../core/types.ts';
+import type { CollageFit, CollageFrame, CollageLayout, CollageOptions, LocalPhoto, RasterMime } from '../core/types.ts';
 import { getLocale, type Lang } from '../i18n.ts';
 import { required } from './dom.ts';
 
@@ -8,43 +10,85 @@ export const collageNote = getLocale('ru').tools.collage.note;
 
 const bgPresets = ['#ffffff', '#f1f5f9', '#e2e8f0', '#0f172a', '#000000'] as const;
 
+const gradientPresets = [['#11c5d9', '#5435d9'], ['#ff9a9e', '#fad0c4'], ['#a1c4fd', '#c2e9fb'], ['#f6d365', '#fda085'], ['#43cea2', '#185a9d']] as const;
+const sections = ['format', 'layout', 'borders', 'background'] as const;
+type Section = typeof sections[number];
+
+function layoutIcon(layout: CollageLayout, count: number, share = 0.62) {
+  return '<svg viewBox="0 0 64 48" aria-hidden="true" focusable="false">' +
+    normalizedCells(layout, count, share).map(cell =>
+      '<rect x="' + (2 + cell.x * 60) + '" y="' + (2 + cell.y * 44) + '" width="' + Math.max(1, cell.width * 60 - 2) + '" height="' + Math.max(1, cell.height * 44 - 2) + '" rx="1.5" fill="currentColor" opacity=".65"/>'
+    ).join('') + '</svg>';
+}
+
 export function collageFields(lang: Lang = 'ru') {
   const t = getLocale(lang);
   const c = t.subtools.collage;
+  const l = collageLocale(lang);
+  const layoutLabels: Record<CollageLayout, string> = { grid: c.grid, horizontal: c.horizontal, vertical: c.vertical, 'hero-left': l.heroLeft, 'hero-right': l.heroRight, 'hero-top': l.heroTop, 'hero-bottom': l.heroBottom };
+  const slider = (id: string, label: string, min: number, max: number, value: number, suffix: string, step = 1) =>
+    '<div class="u-field"><label class="u-row-between u-label" for="' + id + '">' + label + ' <output class="u-badge t-num" id="' + id + '-value" for="' + id + '">' + value + suffix + '</output></label><input id="' + id + '" type="range" min="' + min + '" max="' + max + '" value="' + value + '" step="' + step + '" class="range-input"></div>';
   return `
-    <div class="u-field">
-      <span class="u-label">${c.layoutLabel}</span>
-      <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="${c.layoutAria}">
-        <button type="button" class="u-fmt-btn" data-collage-layout="horizontal" aria-pressed="false">${c.horizontal}</button>
-        <button type="button" class="u-fmt-btn" data-collage-layout="vertical" aria-pressed="false">${c.vertical}</button>
-        <button type="button" class="u-fmt-btn is-active" data-collage-layout="grid" aria-pressed="true">${c.grid}</button>
+    <div class="u-collage-tabs" role="group" aria-label="${l.tabs}">
+      ${sections.map(section => `<button type="button" class="u-chip ${section === 'layout' ? 'is-active' : ''}" data-collage-tab="${section}" aria-pressed="${section === 'layout'}" aria-controls="collage-panel-${section}">${l[section]}</button>`).join('')}
+    </div>
+    <div class="u-collage-fields" id="collage-panel-format" hidden>
+      <span class="u-label" id="collage-aspect-label">${l.aspect}</span>
+      <div class="u-collage-ratios" role="group" aria-labelledby="collage-aspect-label">
+        ${COLLAGE_ASPECTS.map(ratio => `<button type="button" class="u-chip ${ratio === 'auto' ? 'is-active' : ''}" data-collage-aspect="${ratio}" aria-pressed="${ratio === 'auto'}">${ratio === 'auto' ? l.auto : ratio === 'custom' ? l.custom : ratio}</button>`).join('')}
+      </div>
+      <div class="u-px-row" id="collage-custom-ratio" hidden>
+        <label><span>${l.ratioWidth}</span><input class="input t-num" type="number" id="collage-ratio-w" min="1" max="100" step="1" value="4"></label>
+        <label><span>${l.ratioHeight}</span><input class="input t-num" type="number" id="collage-ratio-h" min="1" max="100" step="1" value="5"></label>
       </div>
     </div>
-    <div class="u-field">
-      <span class="u-label">${c.fitLabel}</span>
-      <div class="u-fmt-grid u-fmt-grid--2" role="group" aria-label="${c.fitAria}">
-        <button type="button" class="u-fmt-btn is-active" data-collage-fit="contain" aria-pressed="true">${c.contain}</button>
-        <button type="button" class="u-fmt-btn" data-collage-fit="cover" aria-pressed="false">${c.cover}</button>
+    <div class="u-collage-fields" id="collage-panel-layout">
+      <div class="u-collage-layouts" role="group" aria-label="${c.layoutAria}">
+        ${COLLAGE_LAYOUTS.map(layout => `<button type="button" class="u-fmt-btn u-collage-layout ${layout === 'grid' ? 'is-active' : ''}" data-collage-layout="${layout}" aria-pressed="${layout === 'grid'}"><span class="u-collage-icon">${layoutIcon(layout, 3)}</span><span>${layoutLabels[layout]}</span></button>`).join('')}
+      </div>
+      <div id="collage-hero-wrap" hidden>${slider('collage-hero', l.heroShare, 35, 75, 62, '%')}</div>
+      <div class="u-field">
+        <span class="u-label">${c.fitLabel}</span>
+        <div class="u-fmt-grid u-fmt-grid--2" role="group" aria-label="${c.fitAria}">
+          <button type="button" class="u-fmt-btn is-active" data-collage-fit="contain" aria-pressed="true">${c.contain}</button>
+          <button type="button" class="u-fmt-btn" data-collage-fit="cover" aria-pressed="false">${c.cover}</button>
+        </div>
       </div>
     </div>
-    <div class="u-field">
-      <label class="u-row-between u-label" for="collage-gap">${c.gapLabel} <output class="u-badge t-num" id="collage-gap-value" for="collage-gap">12 ${t.units.px}</output></label>
-      <input id="collage-gap" type="range" min="0" max="40" step="1" value="12" class="range-input">
+    <div class="u-collage-fields" id="collage-panel-borders" hidden>
+      ${slider('collage-gap', c.gapLabel, 0, 40, 12, ' ' + t.units.px)}
+      <label class="u-setting-check"><span>${l.autoPadding}</span><input type="checkbox" id="collage-auto-padding" checked></label>
+      ${slider('collage-padding', l.padding, 0, 80, 12, ' ' + t.units.px)}
+      ${slider('collage-radius', l.radius, 0, 80, 0, ' ' + t.units.px)}
     </div>
-    <div class="u-field">
-      <span class="u-label">${c.bgLabel}</span>
-      <div class="u-wm-colors">
-        ${bgPresets.map(hex => {
-          const name = c.colorNames[hex] ?? hex;
-          const active = hex === '#ffffff';
-          return `<button type="button" class="u-wm-swatch ${active ? 'is-active' : ''}" data-collage-bg="${hex}" aria-label="${name}" aria-pressed="${active}" title="${name}" style="background:${hex}"></button>`;
-        }).join('')}
-        <label class="u-wm-color-picker">
-          <span class="sr-only">${c.customBgLabel}</span>
-          <input id="collage-bg" type="color" value="#ffffff">
-        </label>
+    <div class="u-collage-fields" id="collage-panel-background" hidden>
+      <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="${l.background}">
+        ${(['solid', 'gradient', 'transparent'] as const).map(mode => `<button type="button" class="u-fmt-btn ${mode === 'solid' ? 'is-active' : ''}" data-collage-bg-mode="${mode}" aria-pressed="${mode === 'solid'}">${l[mode]}</button>`).join('')}
       </div>
+      <div class="u-field" id="collage-solid-controls">
+        <span class="u-label">${c.bgLabel}</span>
+        <div class="u-wm-colors">
+          ${bgPresets.map(hex => `<button type="button" class="u-wm-swatch ${hex === '#ffffff' ? 'is-active' : ''}" data-collage-bg="${hex}" aria-label="${c.colorNames[hex] ?? hex}" aria-pressed="${hex === '#ffffff'}" style="background:${hex}"></button>`).join('')}
+        </div>
+      </div>
+      <div class="u-field" id="collage-gradient-controls" hidden>
+        <div class="u-wm-colors" role="group" aria-label="${l.gradient}">
+          ${gradientPresets.map(([a,b], i) => `<button type="button" class="u-wm-swatch" data-collage-gradient="${i}" aria-label="${l.gradient} ${i+1}" aria-pressed="false" style="background:linear-gradient(135deg,${a},${b})"></button>`).join('')}
+        </div>
+        <label class="u-row-between u-label">${l.gradientEnd}<input type="color" id="collage-gradient-end" value="#5435d9"></label>
+        ${slider('collage-angle', l.gradientAngle, 0, 360, 45, '°')}
+      </div>
+      <label class="u-row-between u-label" id="collage-color-label"><span id="collage-color-title">${c.customBgLabel}</span><input id="collage-bg" type="color" value="#ffffff"></label>
+      <p class="u-note" id="collage-transparent-hint" hidden>${l.pngNotice}</p>
     </div>
+    <details class="u-details" id="collage-frame-settings">
+      <summary class="u-label">${l.selected}</summary>
+      <p class="u-note">${l.gesture}</p>
+      ${slider('collage-zoom', l.zoom, 100, 400, 100, '%')}
+      ${slider('collage-pan-x', l.panX, -100, 100, 0, '%')}
+      ${slider('collage-pan-y', l.panY, -100, 100, 0, '%')}
+      <div class="u-fmt-grid u-fmt-grid--2"><button type="button" class="btn btn--ghost btn--sm" id="collage-rotate">${l.rotate}</button><button type="button" class="btn btn--ghost btn--sm" id="collage-frame-reset">${l.resetFrame}</button></div>
+    </details>
     <div class="u-field">
       <span class="u-label">${c.formatLabel}</span>
       <div class="u-fmt-grid u-fmt-grid--3" role="group" aria-label="${c.formatAria}">
@@ -55,16 +99,14 @@ export function collageFields(lang: Lang = 'ru') {
     </div>
     <div class="u-field" id="collage-quality-wrap">
       <label class="u-row-between u-label" for="collage-quality">${c.qualityLabel} <output class="u-badge t-num" id="collage-quality-value" for="collage-quality">90%</output></label>
-      <input id="collage-quality" type="range" min="15" max="100" value="90" class="range-input">
+      <input id="collage-quality" type="range" min="15" max="100" step="1" value="90" class="range-input">
     </div>
-    <div class="u-field u-resize-preview-row">
-      <span class="u-label">${c.expectedSize}</span>
-      <span class="t-num" id="collage-size-preview">—</span>
-    </div>`;
+    <div class="u-field u-resize-preview-row"><span class="u-label">${c.expectedSize}</span><span class="t-num" id="collage-size-preview">—</span></div>`;
 }
 
 export function collageBarMarkup(lang: Lang = 'ru') {
   const c = getLocale(lang).subtools.collage;
+  const l = collageLocale(lang);
   return `
     <div class="u-crop-bar" id="collage-bar" hidden>
       <div class="u-crop-bar__left">
@@ -73,6 +115,7 @@ export function collageBarMarkup(lang: Lang = 'ru') {
       <div class="u-crop-bar__left">
         <button type="button" class="btn btn--ghost btn--sm" id="collage-move-prev">${c.movePrev}</button>
         <button type="button" class="btn btn--ghost btn--sm" id="collage-move-next">${c.moveNext}</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="collage-edit" hidden>${l.edit}</button>
       </div>
     </div>`;
 }
@@ -89,12 +132,27 @@ export function mountCollageControls(
   getPhotos: () => readonly LocalPhoto[],
   getIndex: () => number,
   onMove: (delta: -1 | 1) => void,
+  onSelect: (index: number) => void,
   onChanged: () => void,
   lang: Lang = 'ru',
 ) {
   const t = getLocale(lang);
   const c = t.subtools.collage;
-  const gapInput = required<HTMLInputElement>('collage-gap');
+  const l = collageLocale(lang);
+  const input = (id: string) => required<HTMLInputElement>(id);
+  const gapInput = input('collage-gap');
+  const paddingInput = input('collage-padding');
+  const radiusInput = input('collage-radius');
+  const autoPadding = input('collage-auto-padding');
+  const ratioW = input('collage-ratio-w');
+  const ratioH = input('collage-ratio-h');
+  const gradientEnd = input('collage-gradient-end');
+  const gradientAngle = input('collage-angle');
+  const heroInput = input('collage-hero');
+  const zoomInput = input('collage-zoom');
+  const panX = input('collage-pan-x');
+  const panY = input('collage-pan-y');
+  const edit = required<HTMLButtonElement>('collage-edit');
   const gapOut = required('collage-gap-value');
   const bgInput = required<HTMLInputElement>('collage-bg');
   const qualityWrap = required('collage-quality-wrap');
@@ -126,17 +184,27 @@ export function mountCollageControls(
   let targetFormat: RasterMime = 'image/jpeg';
   let disposed = false;
   let hasResult = false;
+  let lockedUi = false;
+  let aspect: CollageAspect = 'auto';
+  let section: Section = 'layout';
+  let backgroundMode: NonNullable<CollageOptions['backgroundMode']> = 'solid';
+  let livePlan: CollagePlan | undefined;
+  const frames = new Map<LocalPhoto, CollageFrame>();
+  const selectedPhoto = () => getPhotos()[getIndex()];
+  const frameFor = (photo?: LocalPhoto): CollageFrame => photo ? frames.get(photo) ?? { ...DEFAULT_FRAME } : { ...DEFAULT_FRAME };
   const thumbs = new Map<LocalPhoto, ThumbEntry>();
 
   function releaseThumb(photo: LocalPhoto) {
     const entry = thumbs.get(photo);
     entry?.bitmap?.close();
     thumbs.delete(photo);
+    frames.delete(photo);
   }
 
   function clearThumbs() {
     thumbs.forEach(entry => entry.bitmap?.close());
     thumbs.clear();
+    frames.clear();
   }
 
   function ensureThumb(photo: LocalPhoto) {
@@ -166,10 +234,21 @@ export function mountCollageControls(
   }
 
   function readOptions(): CollageOptions {
+    const ratio = aspect === 'auto' ? undefined : aspect === 'custom'
+      ? Math.min(5, Math.max(0.2, (Number(ratioW.value) || 1) / (Number(ratioH.value) || 1)))
+      : Number(aspect.split(':')[0]) / Number(aspect.split(':')[1]);
     return {
       layout,
       gap: Number(gapInput.value),
+      padding: autoPadding.checked ? undefined : Number(paddingInput.value),
+      radius: Number(radiusInput.value),
+      aspectRatio: ratio,
+      heroShare: Number(heroInput.value) / 100,
       background: bgInput.value,
+      backgroundMode,
+      gradientEnd: gradientEnd.value,
+      gradientAngle: Number(gradientAngle.value),
+      frames: getPhotos().map(photo => ({ ...frameFor(photo) })),
       fit,
       targetFormat,
       quality: Number(qualityInput.value),
@@ -183,7 +262,7 @@ export function mountCollageControls(
     const sources = photos.map(p => p.header ? orientedSize(p.header) : undefined).filter((s): s is { width: number; height: number } => Boolean(s));
     if (sources.length >= COLLAGE_MIN_FILES && sources.length <= COLLAGE_MAX_FILES) {
       try {
-        const plan = computeCollageLayout(sources, { layout, gap: Number(gapInput.value) }, pixelLimit);
+        const plan = computeCollageLayout(sources, readOptions(), pixelLimit);
         return `${plan.canvasWidth} × ${plan.canvasHeight} ${t.units.px} · ${fmt} (${qual})`;
       } catch { /* Fallback to format description. */ }
     }
@@ -207,16 +286,18 @@ export function mountCollageControls(
 
     let plan;
     try {
-      plan = computeCollageLayout(sources as { width: number; height: number }[], { layout, gap: Number(gapInput.value) }, pixelLimit);
+      plan = computeCollageLayout(sources as { width: number; height: number }[], readOptions(), pixelLimit);
     } catch {
       liveCanvas.hidden = true;
       return;
     }
 
+    livePlan = plan;
+    const options = readOptions();
     const pad = w > 40 && h > 40 ? 12 : 4;
     const scale = Math.min((w - pad * 2) / plan.canvasWidth, (h - pad * 2) / plan.canvasHeight);
-    const dispW = Math.max(24, Math.round(plan.canvasWidth * scale));
-    const dispH = Math.max(24, Math.round(plan.canvasHeight * scale));
+    const dispW = Math.max(1, Math.round(plan.canvasWidth * scale));
+    const dispH = Math.max(1, Math.round(plan.canvasHeight * scale));
     liveCanvas.hidden = false;
     liveCanvas.style.left = `${Math.round((w - dispW) / 2)}px`;
     liveCanvas.style.top = `${Math.round((h - dispH) / 2)}px`;
@@ -229,11 +310,9 @@ export function mountCollageControls(
     const ctx = liveCanvas.getContext('2d');
     if (!ctx) return;
 
-    const totalScale = (dispW / plan.canvasWidth) * dpr;
-    ctx.setTransform(totalScale, 0, 0, totalScale, 0, 0);
+    ctx.setTransform(liveCanvas.width / plan.canvasWidth, 0, 0, liveCanvas.height / plan.canvasHeight, 0, 0);
     ctx.imageSmoothingQuality = 'high';
-    ctx.fillStyle = bgInput.value;
-    ctx.fillRect(0, 0, plan.canvasWidth, plan.canvasHeight);
+    drawCollageBackground(ctx, plan.canvasWidth, plan.canvasHeight, options);
 
     for (let i = 0; i < photos.length; i++) {
       const photo = photos[i];
@@ -241,7 +320,7 @@ export function mountCollageControls(
       ensureThumb(photo);
       const entry = thumbs.get(photo);
       if (entry?.bitmap) {
-        drawCollageCell(ctx, entry.bitmap, entry.bitmap.width, entry.bitmap.height, cell, fit);
+        drawCollageCell(ctx, entry.bitmap, entry.bitmap.width, entry.bitmap.height, cell, fit, frameFor(photo), (options.radius ?? 0) * (plan.styleScale ?? 1));
       } else {
         ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
         ctx.fillRect(cell.x, cell.y, cell.width, cell.height);
@@ -253,6 +332,7 @@ export function mountCollageControls(
     resultWrap.replaceChildren();
     hasResult = Boolean(image);
     resultWrap.hidden = !image;
+    edit.hidden = !image;
     if (image) {
       image.className = 'u-split__img';
       resultWrap.append(image);
@@ -262,9 +342,69 @@ export function mountCollageControls(
     }
   }
 
-  function syncUi(locked = false) {
+  function syncFrameControls() {
+    const frame = frameFor(selectedPhoto());
+    zoomInput.value = String(Math.round(frame.zoom * 100));
+    panX.value = String(Math.round(frame.x * 100));
+    panY.value = String(Math.round(frame.y * 100));
+    for (const control of [zoomInput, panX, panY]) {
+      required(control.id + '-value').textContent = control.value + '%';
+      control.disabled = lockedUi || !selectedPhoto();
+    }
+    required<HTMLButtonElement>('collage-rotate').disabled = lockedUi || !selectedPhoto();
+    required<HTMLButtonElement>('collage-frame-reset').disabled = lockedUi || !selectedPhoto();
+  }
+
+  function syncSections() {
+    for (const tab of panel.querySelectorAll<HTMLButtonElement>('[data-collage-tab]')) {
+      const active = tab.dataset.collageTab === section;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-pressed', String(active));
+    }
+    sections.forEach(key => { required('collage-panel-' + key).hidden = key !== section; });
+  }
+
+  function syncUi(locked = lockedUi) {
+    lockedUi = locked;
+    syncSections();
+    for (const button of panel.querySelectorAll<HTMLButtonElement>('[data-collage-aspect]')) {
+      const active = button.dataset.collageAspect === aspect;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    required('collage-custom-ratio').hidden = aspect !== 'custom';
+    required('collage-hero-wrap').hidden = !layout.startsWith('hero-');
+    if (autoPadding.checked) paddingInput.value = gapInput.value;
+    paddingInput.disabled = locked || autoPadding.checked;
+    for (const el of [paddingInput, radiusInput]) required(el.id + '-value').textContent = el.value + ' ' + t.units.px;
+    required('collage-hero-value').textContent = heroInput.value + '%';
+    required('collage-angle-value').textContent = gradientAngle.value + '°';
+    for (const button of panel.querySelectorAll<HTMLButtonElement>('[data-collage-bg-mode]')) {
+      const active = button.dataset.collageBgMode === backgroundMode;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    required('collage-solid-controls').hidden = backgroundMode !== 'solid';
+    required('collage-gradient-controls').hidden = backgroundMode !== 'gradient';
+    required('collage-color-label').hidden = backgroundMode === 'transparent';
+    required('collage-color-title').textContent = backgroundMode === 'gradient' ? l.gradientStart : c.customBgLabel;
+    required('collage-transparent-hint').hidden = backgroundMode !== 'transparent';
+    panel.querySelectorAll<HTMLButtonElement>('[data-collage-gradient]').forEach(button => {
+      const preset = gradientPresets[Number(button.dataset.collageGradient)];
+      const active = preset?.[0] === bgInput.value && preset?.[1] === gradientEnd.value;
+      button.setAttribute('aria-pressed', String(active));
+      button.classList.toggle('is-active', active);
+    });
+    syncFrameControls();
     panel.querySelectorAll<HTMLButtonElement>('[data-collage-layout]').forEach(button => {
       const active = button.dataset.collageLayout === layout;
+      const thumb = button.querySelector('.u-collage-icon');
+      const count = Math.max(2, getPhotos().length || 3);
+      const key = count + ':' + heroInput.value;
+      if (thumb && button.dataset.thumbKey !== key) {
+        thumb.innerHTML = layoutIcon(button.dataset.collageLayout as CollageLayout, count, Number(heroInput.value) / 100);
+        button.dataset.thumbKey = key;
+      }
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
     });
@@ -275,6 +415,7 @@ export function mountCollageControls(
     });
     panel.querySelectorAll<HTMLButtonElement>('[data-collage-format]').forEach(button => {
       const active = button.dataset.collageFormat === targetFormat;
+      button.disabled = locked || (backgroundMode === 'transparent' && button.dataset.collageFormat === 'image/jpeg');
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
     });
@@ -298,7 +439,7 @@ export function mountCollageControls(
     const sources = photos.map(p => p.header ? orientedSize(p.header) : undefined).filter((s): s is { width: number; height: number } => Boolean(s));
     if (sources.length >= COLLAGE_MIN_FILES && sources.length <= COLLAGE_MAX_FILES) {
       try {
-        const plan = computeCollageLayout(sources, { layout, gap: Number(gapInput.value) }, pixelLimit);
+        const plan = computeCollageLayout(sources, readOptions(), pixelLimit);
         sizePreview.textContent = `${plan.canvasWidth} × ${plan.canvasHeight} ${t.units.px}`;
       } catch {
         sizePreview.textContent = c.limitExceeded;
@@ -310,7 +451,24 @@ export function mountCollageControls(
   }
 
   panel.addEventListener('click', event => {
-    const layoutBtn = (event.target as Element).closest<HTMLButtonElement>('[data-collage-layout]');
+    const element = event.target as Element;
+    const tab = element.closest<HTMLButtonElement>('[data-collage-tab]');
+    if (tab?.dataset.collageTab) { section = tab.dataset.collageTab as Section; syncSections(); return; }
+    const ratio = element.closest<HTMLButtonElement>('[data-collage-aspect]');
+    if (ratio?.dataset.collageAspect) { aspect = ratio.dataset.collageAspect as CollageAspect; syncUi(); onChanged(); return; }
+    const bgMode = element.closest<HTMLButtonElement>('[data-collage-bg-mode]');
+    if (bgMode?.dataset.collageBgMode) {
+      backgroundMode = bgMode.dataset.collageBgMode as typeof backgroundMode;
+      if (backgroundMode === 'transparent' && targetFormat === 'image/jpeg') targetFormat = 'image/png';
+      syncUi(); onChanged(); return;
+    }
+    const gradient = element.closest<HTMLButtonElement>('[data-collage-gradient]');
+    if (gradient) {
+      const preset = gradientPresets[Number(gradient.dataset.collageGradient)];
+      if (preset) { bgInput.value = preset[0]; gradientEnd.value = preset[1]; syncUi(); onChanged(); }
+      return;
+    }
+    const layoutBtn = element.closest<HTMLButtonElement>('[data-collage-layout]');
     if (layoutBtn?.dataset.collageLayout) {
       layout = layoutBtn.dataset.collageLayout as CollageLayout;
       syncUi();
@@ -339,12 +497,95 @@ export function mountCollageControls(
     }
   });
 
-  for (const el of [gapInput, bgInput, qualityInput]) {
+  for (const el of [gapInput, bgInput, qualityInput, paddingInput, radiusInput, autoPadding, ratioW, ratioH, gradientEnd, gradientAngle, heroInput]) {
     el.addEventListener('input', () => {
       syncUi();
       onChanged();
     });
   }
+
+  function changeFrame(update: Partial<CollageFrame>, commit = true) {
+    const photo = selectedPhoto();
+    if (lockedUi || !photo) return;
+    frames.set(photo, { ...frameFor(photo), ...update });
+    syncFrameControls();
+    if (commit) onChanged();
+    else drawLivePreview();
+  }
+  zoomInput.addEventListener('input', () => changeFrame({ zoom: Number(zoomInput.value) / 100 }));
+  panX.addEventListener('input', () => changeFrame({ x: Number(panX.value) / 100 }));
+  panY.addEventListener('input', () => changeFrame({ y: Number(panY.value) / 100 }));
+  required('collage-rotate').addEventListener('click', () => changeFrame({ rotation: ((frameFor(selectedPhoto()).rotation + 90) % 360) as CollageFrame['rotation'], x: 0, y: 0 }));
+  required('collage-frame-reset').addEventListener('click', () => changeFrame({ ...DEFAULT_FRAME }));
+  edit.addEventListener('click', onChanged);
+
+  // The canvas is a visual shortcut; the queue and sliders remain fully keyboard usable.
+  const pointers = new Map<number, { x: number; y: number }>();
+  let gesturePhoto: LocalPhoto | undefined;
+  let gestureFrame: CollageFrame | undefined;
+  let origin: { x: number; y: number; distance: number } | undefined;
+  let gestureChanged = false;
+  const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+  function pointerPosition(event: PointerEvent) {
+    const rect = liveCanvas.getBoundingClientRect();
+    if (!livePlan || !rect.width || !rect.height) return;
+    return { x: (event.clientX - rect.left) * livePlan.canvasWidth / rect.width, y: (event.clientY - rect.top) * livePlan.canvasHeight / rect.height };
+  }
+  function pointerCenter() {
+    const [a, b] = [...pointers.values()];
+    return !a ? undefined : b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) } : { ...a, distance: 0 };
+  }
+  liveCanvas.addEventListener('pointerdown', event => {
+    if (lockedUi || hasResult || event.button !== 0 || pointers.size >= 2 || !livePlan) return;
+    const pos = pointerPosition(event);
+    if (!pos) return;
+    if (!pointers.size) {
+      const index = livePlan.cells.findIndex(cell => pos.x >= cell.x && pos.x <= cell.x + cell.width && pos.y >= cell.y && pos.y <= cell.y + cell.height);
+      if (index < 0) return;
+      onSelect(index);
+      gesturePhoto = getPhotos()[index];
+      gestureChanged = false;
+    }
+    if (!gesturePhoto) return;
+    pointers.set(event.pointerId, pos);
+    gestureFrame = frameFor(gesturePhoto);
+    origin = pointerCenter();
+    event.preventDefault();
+    try { liveCanvas.setPointerCapture(event.pointerId); } catch { /* Synthetic events may not capture. */ }
+  });
+  liveCanvas.addEventListener('pointermove', event => {
+    if (!pointers.has(event.pointerId) || !gesturePhoto || !gestureFrame || !origin || lockedUi || !livePlan) return;
+    const pos = pointerPosition(event);
+    if (!pos) return;
+    pointers.set(event.pointerId, pos);
+    const center = pointerCenter();
+    const cell = livePlan.cells[getPhotos().indexOf(gesturePhoto)];
+    if (!center || !cell || !gesturePhoto.header) return;
+    const source = orientedSize(gesturePhoto.header);
+    const zoom = origin.distance > 0 ? clamp(gestureFrame.zoom * center.distance / origin.distance, 1, 4) : gestureFrame.zoom;
+    const placement = framePlacement(cell, source.width, source.height, fit, { ...gestureFrame, zoom });
+    const basePlacement = framePlacement(cell, source.width, source.height, fit, gestureFrame);
+    const x = placement.overflowX > 0 ? clamp((gestureFrame.x * basePlacement.overflowX + center.x - origin.x) / placement.overflowX, -1, 1) : 0;
+    const y = placement.overflowY > 0 ? clamp((gestureFrame.y * basePlacement.overflowY + center.y - origin.y) / placement.overflowY, -1, 1) : 0;
+    frames.set(gesturePhoto, { ...gestureFrame, zoom, x, y });
+    gestureChanged = true;
+    syncFrameControls();
+    drawLivePreview();
+  });
+  function endPointer(event: PointerEvent) {
+    if (!pointers.delete(event.pointerId)) return;
+    if (pointers.size && gesturePhoto) {
+      origin = pointerCenter();
+      gestureFrame = frameFor(gesturePhoto);
+      return;
+    }
+    gesturePhoto = undefined;
+    gestureFrame = undefined;
+    origin = undefined;
+    if (gestureChanged) onChanged();
+    gestureChanged = false;
+  }
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) liveCanvas.addEventListener(event, endPointer);
 
   movePrev.addEventListener('click', () => onMove(-1));
   moveNext.addEventListener('click', () => onMove(1));
@@ -367,6 +608,15 @@ export function mountCollageControls(
     reset() {
       layout = 'grid';
       fit = 'contain';
+      aspect = 'auto';
+      backgroundMode = 'solid';
+      section = 'layout';
+      autoPadding.checked = true;
+      paddingInput.value = '12';
+      radiusInput.value = '0';
+      ratioW.value = '4'; ratioH.value = '5';
+      gradientEnd.value = '#5435d9'; gradientAngle.value = '45'; heroInput.value = '62';
+      frames.clear();
       gapInput.value = '12';
       bgInput.value = '#ffffff';
       targetFormat = 'image/jpeg';

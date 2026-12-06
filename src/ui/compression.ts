@@ -96,7 +96,7 @@ export function mountCompression(
   redraw: () => void,
   checking: () => boolean,
   mode: 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' | 'rotate' | 'adjust' | 'photo-to-pdf' | 'watermark' | 'remove-exif' | 'collage' | 'heic-to-jpg' = 'compress',
-  pdfNav?: { getIndex: () => number; moveBy: (delta: -1 | 1) => void },
+  pdfNav?: { getIndex: () => number; moveBy: (delta: -1 | 1) => void; selectIndex?: (index: number) => void },
   lang: Lang = 'ru',
   onStateChange?: (dock: CompressionDockState) => void,
 ) {
@@ -218,6 +218,7 @@ export function mountCompression(
     () => photos,
     () => pdfNav?.getIndex() ?? 0,
     delta => pdfNav?.moveBy(delta),
+    index => pdfNav?.selectIndex?.(index),
     () => { inputError = ''; releaseAggregate(); render(); },
     lang,
   ) : undefined;

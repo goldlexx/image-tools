@@ -1,0 +1,31 @@
+import type { Lang } from '../i18n.ts';
+
+const ru = {
+  format: 'Формат', layout: 'Макет', borders: 'Границы', background: 'Фон',
+  tabs: 'Настройки коллажа', aspect: 'Пропорции коллажа', auto: 'Авто', custom: 'Свои',
+  ratioWidth: 'Ширина пропорции', ratioHeight: 'Высота пропорции',
+  heroLeft: 'Большое слева', heroRight: 'Большое справа', heroTop: 'Большое сверху', heroBottom: 'Большое снизу',
+  heroShare: 'Размер главного фото', padding: 'Внешняя рамка', autoPadding: 'Как расстояние между фото',
+  radius: 'Скругление фото', solid: 'Цвет', gradient: 'Градиент', transparent: 'Прозрачный',
+  gradientStart: 'Первый цвет', gradientEnd: 'Второй цвет', gradientAngle: 'Угол градиента',
+  selected: 'Настройки выбранного фото', zoom: 'Масштаб', panX: 'Сдвиг по горизонтали', panY: 'Сдвиг по вертикали',
+  rotate: 'Повернуть на 90°', resetFrame: 'Сбросить фото', edit: 'Продолжить редактирование',
+  gesture: 'Выберите фото в очереди или на холсте. Перетаскивайте, меняйте масштаб двумя пальцами или ползунком.',
+  pngNotice: 'Для прозрачного фона выберите PNG или WebP.',
+  undo: 'Отменить настройку', redo: 'Повторить настройку',
+};
+const en: typeof ru = {
+  format: 'Format', layout: 'Layout', borders: 'Borders', background: 'Background',
+  tabs: 'Collage settings', aspect: 'Collage aspect ratio', auto: 'Auto', custom: 'Custom',
+  ratioWidth: 'Ratio width', ratioHeight: 'Ratio height',
+  heroLeft: 'Large left', heroRight: 'Large right', heroTop: 'Large top', heroBottom: 'Large bottom',
+  heroShare: 'Featured photo size', padding: 'Outer margin', autoPadding: 'Match photo spacing',
+  radius: 'Photo corner radius', solid: 'Color', gradient: 'Gradient', transparent: 'Transparent',
+  gradientStart: 'First color', gradientEnd: 'Second color', gradientAngle: 'Gradient angle',
+  selected: 'Selected photo settings', zoom: 'Zoom', panX: 'Horizontal position', panY: 'Vertical position',
+  rotate: 'Rotate 90°', resetFrame: 'Reset photo', edit: 'Continue editing',
+  gesture: 'Select a photo in the queue or on the canvas. Drag it, pinch to zoom, or use the slider.',
+  pngNotice: 'Use PNG or WebP for transparent backgrounds.',
+  undo: 'Undo setting', redo: 'Redo setting',
+};
+export const collageLocale = (lang: Lang) => lang === 'en' ? en : ru;

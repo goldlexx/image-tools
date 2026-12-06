@@ -296,8 +296,10 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   // Horizontal layout, cover fit, gap 20, background #112233, PNG
   await page.locator('[data-collage-layout="horizontal"]').click();
   await page.locator('[data-collage-fit="cover"]').click();
+  await page.locator('[data-collage-tab="borders"]').click();
   await page.locator('#collage-gap').fill('20');
   await page.locator('#collage-gap').dispatchEvent('input');
+  await page.locator('[data-collage-tab="background"]').click();
   await page.locator('#collage-bg').fill('#112233');
   await page.locator('#collage-bg').dispatchEvent('input');
   await page.locator('[data-collage-format="image/png"]').click();
@@ -328,8 +330,10 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   assert.ok(col2[2] > 200 && col2[0] < 50, `Third cell should be blue, got ${col2}`);
 
   // Vertical layout, contain fit, gap 0, WebP
+  await page.locator('[data-collage-tab="layout"]').click();
   await page.locator('[data-collage-layout="vertical"]').click();
   await page.locator('[data-collage-fit="contain"]').click();
+  await page.locator('[data-collage-tab="borders"]').click();
   await page.locator('#collage-gap').fill('0');
   await page.locator('#collage-gap').dispatchEvent('input');
   await page.locator('[data-collage-format="image/webp"]').click();
@@ -341,6 +345,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   assert.ok(collageWebpHdr.height > collageWebpHdr.width, 'Vertical collage must be taller than wide');
 
   // Grid layout, JPG
+  await page.locator('[data-collage-tab="layout"]').click();
   await page.locator('[data-collage-layout="grid"]').click();
   await page.locator('[data-collage-format="image/jpeg"]').click();
   await page.locator('#compress-start').click();
@@ -350,6 +355,45 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   const collageJpgHdr = await readHeader(new Blob([collageJpg.bytes], { type: 'image/jpeg' }), 'image/jpeg');
   assert.ok(collageJpgHdr.width > 0 && collageJpgHdr.height > 0);
 
+  // Collage 2: fixed aspect, featured layout, independent margin, rounded clips,
+  // gradient and transparent export. Inspect actual downloaded pixels.
+  await page.locator('[data-collage-tab="format"]').click();
+  await page.locator('[data-collage-aspect="1:1"]').click();
+  await page.locator('[data-collage-tab="layout"]').click();
+  await page.locator('[data-collage-layout="hero-left"]').click();
+  await page.locator('[data-collage-fit="cover"]').click();
+  await page.locator('[data-collage-tab="borders"]').click();
+  await page.locator('#collage-auto-padding').uncheck();
+  await page.locator('#collage-padding').fill('20');
+  await page.locator('#collage-radius').fill('12');
+  await page.locator('[data-collage-tab="background"]').click();
+  await page.locator('[data-collage-bg-mode="gradient"]').click();
+  await page.locator('[data-collage-gradient="0"]').click();
+  await page.locator('[data-collage-format="image/png"]').click();
+  await page.locator('#collage-frame-settings summary').click();
+  await page.locator('#collage-zoom').fill('180');
+  await page.locator('#collage-rotate').click();
+  await page.locator('#compress-start').click();
+  await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
+  const featured = await readDownloaded(await dl());
+  assert.ok(featured);
+  const featuredHeader = await readHeader(new Blob([featured.bytes], {type:'image/png'}), 'image/png');
+  assert.equal(featuredHeader.width, featuredHeader.height);
+  const featuredPixels = await decodeImagePixels(page, featured.bytes, 'image/png');
+  const top = featuredPixels.pixels.slice(0, 3);
+  const bottom = featuredPixels.pixels.slice((featuredPixels.width * featuredPixels.height - 1) * 4, (featuredPixels.width * featuredPixels.height - 1) * 4 + 3);
+  assert.notDeepEqual(top, bottom, 'Gradient must be rendered into exported image');
+  await page.locator('[data-collage-bg-mode="transparent"]').click();
+  assert.ok(await page.locator('[data-collage-format="image/jpeg"]').isDisabled());
+  await page.locator('#compress-start').click();
+  await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
+  const transparent = await readDownloaded(await dl());
+  assert.ok(transparent);
+  const transparentPixels = await decodeImagePixels(page, transparent.bytes, 'image/png');
+  assert.equal(transparentPixels.pixels[3], 0, 'Outer margin remains transparent');
+  await page.locator('#collage-edit').click();
+  await page.locator('#collage-preview-canvas').waitFor({state:'visible'});
+  assert.ok(await page.locator('#compress-download').isHidden(), 'Editing invalidates stale export');
   if (resultDir && engine === 'chromium') {
     await page.screenshot({ path: resolve(resultDir, 'collage-1440.png') });
   }

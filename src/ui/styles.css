@@ -852,3 +852,26 @@ html[data-theme="dark"] .u-alert--warn { background: #2b1e08; color: #fde68a; bo
 }
 .u-collage-canvas[hidden], .u-collage-result[hidden] { display: none; }
 .u-collage-result { position: absolute; inset: 0; }
+
+/* Collage editor: compact controls and visual, count-aware templates. */
+.u-collage-tabs { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:6px; }
+.u-collage-tabs .u-chip { min-width:0; min-height:40px; white-space:normal; }
+.u-collage-fields { display:grid; gap:12px; min-width:0; }
+.u-collage-fields[hidden], #collage-custom-ratio[hidden], #collage-color-label[hidden] { display:none; }
+.u-collage-layouts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.u-collage-layout { display:flex; flex-direction:column; gap:4px; align-items:center; justify-content:center; min-width:0; min-height:72px; padding:6px 3px; white-space:normal; font-size:.72rem; line-height:1.2; }
+.u-collage-icon { display:block; width:100%; max-width:64px; color:var(--ink-secondary); }
+.u-collage-icon svg { display:block; width:100%; height:40px; }
+.u-collage-layout.is-active .u-collage-icon { color:var(--accent); }
+.u-collage-ratios { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.u-collage-ratios .u-chip { min-width:0; min-height:36px; }
+.u-collage-canvas { pointer-events:auto; touch-action:none; cursor:grab; }
+.u-collage-canvas:active { cursor:grabbing; }
+.u-collage-canvas, .u-collage-result img { background:repeating-conic-gradient(#cbd5e1 0% 25%,#f1f5f9 0% 50%) 0 0/16px 16px; }
+#collage-frame-settings > .u-field { margin-top:10px; }
+#collage-panel-background .u-fmt-btn { min-width:0; padding-inline:4px; overflow-wrap:anywhere; }
+#collage-panel-background input[type=color] { width:44px; height:36px; border:1px solid var(--border); border-radius:var(--radius-sm); padding:2px; background:var(--bg-canvas); flex-shrink:0; }
+@media (max-width:767px) {
+  .u-collage-tabs .u-chip, .u-collage-ratios .u-chip { min-height:44px; }
+  .u-collage-layout { min-height:76px; }
+}

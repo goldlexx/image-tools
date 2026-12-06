@@ -1,7 +1,8 @@
 import { encodeChecked, fallbackPixels, workingBytes } from './compress.ts';
 import { maxFileBytes, sniff } from './files.ts';
 import { ImageError, orientedSize, pixelLimit, readHeader, sideLimit } from './headers.ts';
-import type { Artifact, CollageFit, CollageOptions, LocalPhoto, WorkEvent } from './types.ts';
+import type { Artifact, CollageFit, CollageFrame, CollageOptions, LocalPhoto, WorkEvent } from './types.ts';
+import { COLLAGE_LAYOUTS, DEFAULT_FRAME, decoratedLayout, framePlacement, isValidFrame } from './collage-geometry.ts';
 
 type Canvas = OffscreenCanvas | HTMLCanvasElement;
 type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -25,13 +26,22 @@ export interface CollagePlan {
   cellWidth: number;
   cellHeight: number;
   cells: CollageCell[];
+  styleScale?: number;
 }
 
 export function isValidCollageOptions(options: CollageOptions) {
-  return (options.layout === 'horizontal' || options.layout === 'vertical' || options.layout === 'grid')
+  return COLLAGE_LAYOUTS.includes(options.layout)
     && (options.fit === 'contain' || options.fit === 'cover')
     && Number.isInteger(options.gap) && options.gap >= 0 && options.gap <= 40
+    && (options.padding === undefined || Number.isInteger(options.padding) && options.padding >= 0 && options.padding <= 80)
+    && (options.radius === undefined || Number.isInteger(options.radius) && options.radius >= 0 && options.radius <= 80)
+    && (options.aspectRatio === undefined || Number.isFinite(options.aspectRatio) && options.aspectRatio >= 0.2 && options.aspectRatio <= 5)
+    && (options.heroShare === undefined || Number.isFinite(options.heroShare) && options.heroShare >= 0.35 && options.heroShare <= 0.75)
     && /^#[0-9a-f]{6}$/i.test(options.background)
+    && (options.backgroundMode === undefined || ['solid', 'gradient', 'transparent'].includes(options.backgroundMode))
+    && (options.backgroundMode !== 'gradient' || /^#[0-9a-f]{6}$/i.test(options.gradientEnd ?? '') && Number.isFinite(options.gradientAngle) && options.gradientAngle! >= 0 && options.gradientAngle! <= 360)
+    && (options.backgroundMode !== 'transparent' || options.targetFormat !== 'image/jpeg')
+    && (options.frames === undefined || Array.isArray(options.frames) && options.frames.length <= COLLAGE_MAX_FILES && options.frames.every(isValidFrame))
     && (options.targetFormat === 'image/jpeg' || options.targetFormat === 'image/png' || options.targetFormat === 'image/webp')
     && Number.isInteger(options.quality) && options.quality >= 15 && options.quality <= 100;
 }
@@ -50,11 +60,14 @@ function medianArea(sources: readonly { width: number; height: number }[]) {
 
 export function computeCollageLayout(
   sources: readonly { width: number; height: number }[],
-  options: Pick<CollageOptions, 'layout' | 'gap'>,
+  options: Pick<CollageOptions, 'layout' | 'gap' | 'padding' | 'radius' | 'aspectRatio' | 'heroShare'>,
   maxPixels = pixelLimit,
 ): CollagePlan {
   const n = sources.length;
   if (!n) throw new ImageError('collage-min-files');
+  if (options.aspectRatio !== undefined || options.padding !== undefined || options.radius || options.layout.startsWith('hero-')) {
+    return decoratedLayout(sources, options, maxPixels);
+  }
   const cols = options.layout === 'horizontal' ? n : options.layout === 'vertical' ? 1 : n <= 4 ? 2 : 3;
   const rows = Math.ceil(n / cols);
   const gap = options.gap;
@@ -111,6 +124,21 @@ export function computeCollageLayout(
   return { canvasWidth, canvasHeight, cols, rows, cellWidth, cellHeight, cells };
 }
 
+/** One rendering path for editor and exported pixels. */
+export function drawCollageBackground(ctx: Context2D, width: number, height: number, options: CollageOptions) {
+  if (options.backgroundMode === 'transparent') return;
+  if (options.backgroundMode === 'gradient') {
+    const rad = (options.gradientAngle ?? 45) * Math.PI / 180;
+    const dx = Math.cos(rad), dy = Math.sin(rad);
+    const extent = (Math.abs(dx) * width + Math.abs(dy) * height) / 2;
+    const gradient = ctx.createLinearGradient(width / 2 - dx * extent, height / 2 - dy * extent, width / 2 + dx * extent, height / 2 + dy * extent);
+    gradient.addColorStop(0, options.background);
+    gradient.addColorStop(1, options.gradientEnd ?? options.background);
+    ctx.fillStyle = gradient;
+  } else ctx.fillStyle = options.background;
+  ctx.fillRect(0, 0, width, height);
+}
+
 export function drawCollageCell(
   ctx: Context2D,
   source: CanvasImageSource,
@@ -118,23 +146,30 @@ export function drawCollageCell(
   sourceH: number,
   cell: CollageCell,
   fit: CollageFit,
+  frame: CollageFrame = DEFAULT_FRAME,
+  radius = 0,
 ) {
   if (!sourceW || !sourceH) return;
-  if (fit === 'contain') {
-    const scale = Math.min(cell.width / sourceW, cell.height / sourceH);
-    const drawW = sourceW * scale;
-    const drawH = sourceH * scale;
-    const dx = cell.x + (cell.width - drawW) / 2;
-    const dy = cell.y + (cell.height - drawH) / 2;
-    ctx.drawImage(source, 0, 0, sourceW, sourceH, dx, dy, drawW, drawH);
-    return;
-  }
-  const scale = Math.max(cell.width / sourceW, cell.height / sourceH);
-  const cropW = cell.width / scale;
-  const cropH = cell.height / scale;
-  const sx = (sourceW - cropW) / 2;
-  const sy = (sourceH - cropH) / 2;
-  ctx.drawImage(source, sx, sy, cropW, cropH, cell.x, cell.y, cell.width, cell.height);
+  const placement = framePlacement(cell, sourceW, sourceH, fit, frame);
+  const r = Math.min(radius, cell.width / 2, cell.height / 2);
+  ctx.save();
+  ctx.beginPath();
+  if (r > 0) {
+    // quadratic curves work on older Canvas implementations as well.
+    const { x, y, width: w, height: h } = cell;
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  } else ctx.rect(cell.x, cell.y, cell.width, cell.height);
+  ctx.clip();
+  ctx.translate(placement.x, placement.y);
+  ctx.rotate(frame.rotation * Math.PI / 180);
+  const width = sourceW * placement.scale, height = sourceH * placement.scale;
+  ctx.drawImage(source, -width / 2, -height / 2, width, height);
+  ctx.restore();
 }
 
 export async function buildCollageArtifact(
@@ -147,7 +182,7 @@ export async function buildCollageArtifact(
 ): Promise<Artifact> {
   if (photos.length < COLLAGE_MIN_FILES) throw new ImageError('collage-min-files');
   if (photos.length > COLLAGE_MAX_FILES) throw new ImageError('collage-max-files');
-  if (!isValidCollageOptions(options)) throw new ImageError('collage-invalid');
+  if (!isValidCollageOptions(options) || options.frames && options.frames.length !== photos.length) throw new ImageError('collage-invalid');
   if (typeof createImageBitmap !== 'function') throw new ImageError('browser-unsupported');
   const ctx = canvas?.getContext('2d') as Context2D | null | undefined;
   if (!canvas || !ctx) throw new ImageError('browser-unsupported');
@@ -182,16 +217,14 @@ export async function buildCollageArtifact(
     canvas.width = plan.canvasWidth;
     canvas.height = plan.canvasHeight;
     ctx.imageSmoothingQuality = 'high';
-    ctx.fillStyle = options.background;
-    ctx.fillRect(0, 0, plan.canvasWidth, plan.canvasHeight);
+    drawCollageBackground(ctx, plan.canvasWidth, plan.canvasHeight, options);
 
     for (const [index, item] of inspected.entries()) {
       signal?.throwIfAborted();
       progress('transform', index, inspected.length);
       const cell = plan.cells[index];
-      const scale = options.fit === 'contain'
-        ? Math.min(cell.width / item.source.width, cell.height / item.source.height)
-        : Math.max(cell.width / item.source.width, cell.height / item.source.height);
+      const frame = options.frames?.[index] ?? DEFAULT_FRAME;
+      const scale = framePlacement(cell, item.source.width, item.source.height, options.fit, frame).scale;
       const targetW = Math.max(1, Math.round(item.source.width * scale));
       const targetH = Math.max(1, Math.round(item.source.height * scale));
       const downscale = targetW < item.source.width && targetH < item.source.height;
@@ -203,7 +236,7 @@ export async function buildCollageArtifact(
           ...(downscale ? { resizeWidth: targetW, resizeHeight: targetH, resizeQuality: 'high' as const } : {}),
         });
         signal?.throwIfAborted();
-        drawCollageCell(ctx, bitmap, bitmap.width, bitmap.height, cell, options.fit);
+        drawCollageCell(ctx, bitmap, bitmap.width, bitmap.height, cell, options.fit, frame, (options.radius ?? 0) * (plan.styleScale ?? 1));
       } catch (error) {
         if (error instanceof ImageError || signal?.aborted) throw error;
         if (error instanceof RangeError || (error instanceof DOMException && error.name === 'QuotaExceededError')) {
