@@ -917,7 +917,7 @@ html[data-theme="dark"] .u-alert--warn { background: #2b1e08; color: #fde68a; bo
 }
 @media (max-width:767px) and (min-height:480px) {
   .u-ws-grid--collage .u-collage-sticky { position:sticky; top:55px; z-index:5; align-self:start; }
-  html:has(.u-ws-grid--collage) { scroll-padding-top:calc(55px + clamp(100px,22vh,210px) + 82px); }
+  html:has(#workbench:not([hidden]) .u-ws-grid--collage) { scroll-padding-top:calc(55px + clamp(100px,22vh,210px) + 82px); }
   .u-ws-grid--collage :focus-visible { scroll-margin-top:8px; }
 }
 @media (max-width:355px) {

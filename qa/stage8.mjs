@@ -499,10 +499,23 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
     const radius = page.locator('#collage-radius');
     await radius.evaluate(el => el.scrollIntoView({block:'center'}));
     const geometry = await page.locator('#collage-sticky').evaluate(el => {
-      const r=el.getBoundingClientRect();return {height:r.height, position:getComputedStyle(el).position};
+      const r=el.getBoundingClientRect();return {height:r.height, top:r.top, bottom:r.bottom, position:getComputedStyle(el).position};
     });
     assert.equal(geometry.position,'sticky');
     assert.ok(geometry.height <= height * .45, 'Compact sticky preview on '+width+'x'+height);
+    assert.ok(Math.abs(geometry.top-55)<=2, 'Preview stays pinned while adjusting borders');
+    assert.ok(height-geometry.bottom >= height*.5, 'At least half the viewport remains available for controls');
+    await page.locator('#collage-shape').focus();
+    await page.keyboard.press('Tab');
+    // WebKit's platform tab preferences can skip some controls; explicitly
+    // focus the slider in that case, preserving keyboard focus modality.
+    if (!(await radius.evaluate(el=>document.activeElement===el))) await radius.focus();
+    await page.waitForFunction(()=>{
+      const target=document.querySelector('#collage-radius');
+      const sticky=document.querySelector('#collage-sticky');
+      const r=target.getBoundingClientRect(), p=sticky.getBoundingClientRect();
+      return document.activeElement===target && r.top>=p.bottom-1 && r.bottom<=innerHeight+1;
+    });
     assert.equal(await page.locator('html').evaluate(el=>el.scrollWidth),width);
     await page.locator('[data-collage-tab="background"]').click();
     await page.locator('[data-collage-bg-mode="solid"]').click();
