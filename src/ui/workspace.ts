@@ -270,7 +270,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
     () => busy,
     tool.id,
     { getIndex: () => active, moveBy: delta => movePhoto(active, active + delta), selectIndex: index => {
-      if (index === active || busy || compression.running || index < 0 || index >= photos.length) return;
+      if (index === active || busy || index < 0 || index >= photos.length) return;
       active = index;
       render();
     } },

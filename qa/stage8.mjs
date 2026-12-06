@@ -373,6 +373,9 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   await page.locator('#collage-frame-settings summary').click();
   await page.locator('#collage-zoom').fill('180');
   await page.locator('#collage-rotate').click();
+  await page.locator('#collage-undo').click();
+  assert.ok(await page.locator('#collage-redo').isEnabled());
+  await page.locator('#collage-redo').click();
   await page.locator('#compress-start').click();
   await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
   const featured = await readDownloaded(await dl());

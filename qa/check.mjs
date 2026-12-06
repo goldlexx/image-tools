@@ -7,6 +7,7 @@ import axe from 'axe-core';
 import { tools, toolPath } from '../src/tools.ts';
 import { detectLangFromPath, getLocale, localizedToolPath, stripLangPrefix } from '../src/i18n.ts';
 import './headers.mjs';
+import './collage-geometry.mjs';
 import { verifyAvif } from './avif.mjs';
 import { verifyCompression } from './compression.mjs';
 import { verifyHeif } from './heif.mjs';

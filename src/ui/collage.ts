@@ -37,16 +37,16 @@ export function collageFields(lang: Lang = 'ru') {
       <div class="u-collage-ratios" role="group" aria-labelledby="collage-aspect-label">
         ${COLLAGE_ASPECTS.map(ratio => `<button type="button" class="u-chip ${ratio === 'auto' ? 'is-active' : ''}" data-collage-aspect="${ratio}" aria-pressed="${ratio === 'auto'}">${ratio === 'auto' ? l.auto : ratio === 'custom' ? l.custom : ratio}</button>`).join('')}
       </div>
-      <div class="u-px-row" id="collage-custom-ratio" hidden>
+      <div class="u-collage-fields" id="collage-custom-ratio" hidden><div class="u-px-row">
         <label><span>${l.ratioWidth}</span><input class="input t-num" type="number" id="collage-ratio-w" min="1" max="100" step="1" value="4"></label>
         <label><span>${l.ratioHeight}</span><input class="input t-num" type="number" id="collage-ratio-h" min="1" max="100" step="1" value="5"></label>
-      </div>
+      </div><p class="u-note">${l.ratioHint}</p><p class="u-note" id="collage-ratio-error" role="status" hidden>${l.invalidRatio}</p></div>
     </div>
     <div class="u-collage-fields" id="collage-panel-layout">
       <div class="u-collage-layouts" role="group" aria-label="${c.layoutAria}">
         ${COLLAGE_LAYOUTS.map(layout => `<button type="button" class="u-fmt-btn u-collage-layout ${layout === 'grid' ? 'is-active' : ''}" data-collage-layout="${layout}" aria-pressed="${layout === 'grid'}"><span class="u-collage-icon">${layoutIcon(layout, 3)}</span><span>${layoutLabels[layout]}</span></button>`).join('')}
       </div>
-      <div id="collage-hero-wrap" hidden>${slider('collage-hero', l.heroShare, 35, 75, 62, '%')}</div>
+      <div id="collage-hero-wrap" hidden>${slider('collage-hero', l.heroShare, 35, 75, 62, '%')}<p class="u-note">${l.dividerHint}</p></div>
       <div class="u-field">
         <span class="u-label">${c.fitLabel}</span>
         <div class="u-fmt-grid u-fmt-grid--2" role="group" aria-label="${c.fitAria}">
@@ -57,7 +57,7 @@ export function collageFields(lang: Lang = 'ru') {
     </div>
     <div class="u-collage-fields" id="collage-panel-borders" hidden>
       ${slider('collage-gap', c.gapLabel, 0, 40, 12, ' ' + t.units.px)}
-      <label class="u-setting-check"><span>${l.autoPadding}</span><input type="checkbox" id="collage-auto-padding" checked></label>
+      <label class="u-field u-setting-check"><span>${l.autoPadding}</span><input type="checkbox" id="collage-auto-padding" checked></label>
       ${slider('collage-padding', l.padding, 0, 80, 12, ' ' + t.units.px)}
       ${slider('collage-radius', l.radius, 0, 80, 0, ' ' + t.units.px)}
     </div>
@@ -101,6 +101,7 @@ export function collageFields(lang: Lang = 'ru') {
       <label class="u-row-between u-label" for="collage-quality">${c.qualityLabel} <output class="u-badge t-num" id="collage-quality-value" for="collage-quality">90%</output></label>
       <input id="collage-quality" type="range" min="15" max="100" step="1" value="90" class="range-input">
     </div>
+    <div class="u-collage-history"><button class="btn btn--ghost btn--sm" type="button" id="collage-undo" disabled>${l.undo}</button><button class="btn btn--ghost btn--sm" type="button" id="collage-redo" disabled>${l.redo}</button></div>
     <div class="u-field u-resize-preview-row"><span class="u-label">${c.expectedSize}</span><span class="t-num" id="collage-size-preview">—</span></div>`;
 }
 
@@ -153,6 +154,8 @@ export function mountCollageControls(
   const panX = input('collage-pan-x');
   const panY = input('collage-pan-y');
   const edit = required<HTMLButtonElement>('collage-edit');
+  const undo = required<HTMLButtonElement>('collage-undo');
+  const redo = required<HTMLButtonElement>('collage-redo');
   const gapOut = required('collage-gap-value');
   const bgInput = required<HTMLInputElement>('collage-bg');
   const qualityWrap = required('collage-quality-wrap');
@@ -193,6 +196,63 @@ export function mountCollageControls(
   const selectedPhoto = () => getPhotos()[getIndex()];
   const frameFor = (photo?: LocalPhoto): CollageFrame => photo ? frames.get(photo) ?? { ...DEFAULT_FRAME } : { ...DEFAULT_FRAME };
   const thumbs = new Map<LocalPhoto, ThumbEntry>();
+  const historyInputs = [gapInput, paddingInput, radiusInput, ratioW, ratioH, gradientEnd, gradientAngle, heroInput, bgInput, qualityInput];
+  type Settings = { layout: CollageLayout; fit: CollageFit; targetFormat: RasterMime; aspect: CollageAspect; backgroundMode: typeof backgroundMode; autoPadding: boolean; values: string[]; frames: CollageFrame[] };
+  const past: string[] = [];
+  const future: string[] = [];
+  let historyPhotos: readonly LocalPhoto[] = [];
+  let historyCurrent = '';
+
+  function snapshot() {
+    const settings: Settings = { layout, fit, targetFormat, aspect, backgroundMode, autoPadding: autoPadding.checked,
+      values: historyInputs.map(el => el.value), frames: getPhotos().map(photo => ({ ...frameFor(photo) })) };
+    return JSON.stringify(settings);
+  }
+  function syncHistory() {
+    const photos = getPhotos();
+    if (!historyCurrent || photos.length !== historyPhotos.length || photos.some((photo, i) => photo !== historyPhotos[i])) {
+      // A file-list change is a new history boundary. No removed File is kept in an undo stack.
+      historyPhotos = [...photos];
+      past.length = future.length = 0;
+      historyCurrent = snapshot();
+    }
+    undo.disabled = lockedUi || !past.length;
+    redo.disabled = lockedUi || !future.length;
+  }
+  function recordHistory() {
+    syncHistory();
+    const next = snapshot();
+    if (next !== historyCurrent) {
+      past.push(historyCurrent);
+      if (past.length > 30) past.shift();
+      historyCurrent = next;
+      future.length = 0;
+    }
+    syncHistory();
+  }
+  function commitSettings() { recordHistory(); onChanged(); }
+  function restoreSettings(value: string) {
+    const settings = JSON.parse(value) as Settings;
+    ({ layout, fit, targetFormat, aspect, backgroundMode } = settings);
+    autoPadding.checked = settings.autoPadding;
+    historyInputs.forEach((el, i) => { el.value = settings.values[i]; });
+    frames.clear();
+    getPhotos().forEach((photo, i) => frames.set(photo, settings.frames[i] ?? { ...DEFAULT_FRAME }));
+    historyCurrent = value;
+    syncUi();
+    onChanged();
+  }
+  undo.addEventListener('click', () => {
+    if (lockedUi) return;
+    recordHistory();
+    const value = past.pop();
+    if (value) { future.push(historyCurrent); restoreSettings(value); }
+  });
+  redo.addEventListener('click', () => {
+    if (lockedUi) return;
+    const value = future.pop();
+    if (value) { past.push(historyCurrent); restoreSettings(value); }
+  });
 
   function releaseThumb(photo: LocalPhoto) {
     const entry = thumbs.get(photo);
@@ -233,9 +293,13 @@ export function mountCollageControls(
     });
   }
 
+  function customRatio() {
+    const ratio = Number(ratioW.value) / Number(ratioH.value);
+    return ratioW.value && ratioH.value && ratioW.checkValidity() && ratioH.checkValidity() && ratio >= 0.2 && ratio <= 5 ? ratio : NaN;
+  }
   function readOptions(): CollageOptions {
     const ratio = aspect === 'auto' ? undefined : aspect === 'custom'
-      ? Math.min(5, Math.max(0.2, (Number(ratioW.value) || 1) / (Number(ratioH.value) || 1)))
+      ? customRatio()
       : Number(aspect.split(':')[0]) / Number(aspect.split(':')[1]);
     return {
       layout,
@@ -272,6 +336,7 @@ export function mountCollageControls(
   function drawLivePreview() {
     const photos = getPhotos();
     if (hasResult || !photos.length || preview.hidden) {
+      livePlan = undefined;
       liveCanvas.hidden = true;
       return;
     }
@@ -288,12 +353,14 @@ export function mountCollageControls(
     try {
       plan = computeCollageLayout(sources as { width: number; height: number }[], readOptions(), pixelLimit);
     } catch {
+      livePlan = undefined;
       liveCanvas.hidden = true;
       return;
     }
 
     livePlan = plan;
     const options = readOptions();
+    if (w <= 8 || h <= 8) { liveCanvas.hidden = true; return; }
     const pad = w > 40 && h > 40 ? 12 : 4;
     const scale = Math.min((w - pad * 2) / plan.canvasWidth, (h - pad * 2) / plan.canvasHeight);
     const dispW = Math.max(1, Math.round(plan.canvasWidth * scale));
@@ -324,6 +391,27 @@ export function mountCollageControls(
       } else {
         ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
         ctx.fillRect(cell.x, cell.y, cell.width, cell.height);
+      }
+    }
+    if (!lockedUi) {
+      // Preview-only selection and divider handles. Neither is included in exports.
+      const selectedCell = plan.cells[getIndex()];
+      const unit = plan.canvasWidth / dispW;
+      const accent = getComputedStyle(preview).getPropertyValue('--accent').trim() || '#2563eb';
+      if (selectedCell) {
+        ctx.save();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3 * unit;
+        ctx.strokeRect(selectedCell.x + unit, selectedCell.y + unit, Math.max(0, selectedCell.width - 2 * unit), Math.max(0, selectedCell.height - 2 * unit));
+        ctx.strokeStyle = accent; ctx.lineWidth = 1.5 * unit;
+        ctx.strokeRect(selectedCell.x + unit, selectedCell.y + unit, Math.max(0, selectedCell.width - 2 * unit), Math.max(0, selectedCell.height - 2 * unit));
+        ctx.restore();
+      }
+      const divider = featuredDivider(plan);
+      if (divider) {
+        const x = divider.vertical ? divider.position : plan.canvasWidth / 2;
+        const y = divider.vertical ? plan.canvasHeight / 2 : divider.position;
+        ctx.save(); ctx.fillStyle = '#ffffff'; ctx.strokeStyle = accent; ctx.lineWidth = 2 * unit;
+        ctx.beginPath(); ctx.arc(x, y, 7 * unit, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
       }
     }
   }
@@ -373,6 +461,9 @@ export function mountCollageControls(
       button.setAttribute('aria-pressed', String(active));
     }
     required('collage-custom-ratio').hidden = aspect !== 'custom';
+    const invalidRatio = aspect === 'custom' && !Number.isFinite(customRatio());
+    required('collage-ratio-error').hidden = !invalidRatio;
+    for (const el of [ratioW, ratioH]) { if (invalidRatio) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid'); }
     required('collage-hero-wrap').hidden = !layout.startsWith('hero-');
     if (autoPadding.checked) paddingInput.value = gapInput.value;
     paddingInput.disabled = locked || autoPadding.checked;
@@ -447,6 +538,7 @@ export function mountCollageControls(
     } else {
       sizePreview.textContent = count === 1 ? c.addMoreHint : '—';
     }
+    syncHistory();
     drawLivePreview();
   }
 
@@ -455,45 +547,45 @@ export function mountCollageControls(
     const tab = element.closest<HTMLButtonElement>('[data-collage-tab]');
     if (tab?.dataset.collageTab) { section = tab.dataset.collageTab as Section; syncSections(); return; }
     const ratio = element.closest<HTMLButtonElement>('[data-collage-aspect]');
-    if (ratio?.dataset.collageAspect) { aspect = ratio.dataset.collageAspect as CollageAspect; syncUi(); onChanged(); return; }
+    if (ratio?.dataset.collageAspect) { aspect = ratio.dataset.collageAspect as CollageAspect; syncUi(); commitSettings(); return; }
     const bgMode = element.closest<HTMLButtonElement>('[data-collage-bg-mode]');
     if (bgMode?.dataset.collageBgMode) {
       backgroundMode = bgMode.dataset.collageBgMode as typeof backgroundMode;
       if (backgroundMode === 'transparent' && targetFormat === 'image/jpeg') targetFormat = 'image/png';
-      syncUi(); onChanged(); return;
+      syncUi(); commitSettings(); return;
     }
     const gradient = element.closest<HTMLButtonElement>('[data-collage-gradient]');
     if (gradient) {
       const preset = gradientPresets[Number(gradient.dataset.collageGradient)];
-      if (preset) { bgInput.value = preset[0]; gradientEnd.value = preset[1]; syncUi(); onChanged(); }
+      if (preset) { bgInput.value = preset[0]; gradientEnd.value = preset[1]; syncUi(); commitSettings(); }
       return;
     }
     const layoutBtn = element.closest<HTMLButtonElement>('[data-collage-layout]');
     if (layoutBtn?.dataset.collageLayout) {
       layout = layoutBtn.dataset.collageLayout as CollageLayout;
       syncUi();
-      onChanged();
+      commitSettings();
       return;
     }
     const fitBtn = (event.target as Element).closest<HTMLButtonElement>('[data-collage-fit]');
     if (fitBtn?.dataset.collageFit) {
       fit = fitBtn.dataset.collageFit as CollageFit;
       syncUi();
-      onChanged();
+      commitSettings();
       return;
     }
     const bgBtn = (event.target as Element).closest<HTMLButtonElement>('[data-collage-bg]');
     if (bgBtn?.dataset.collageBg) {
       bgInput.value = bgBtn.dataset.collageBg;
       syncUi();
-      onChanged();
+      commitSettings();
       return;
     }
     const fmtBtn = (event.target as Element).closest<HTMLButtonElement>('[data-collage-format]');
     if (fmtBtn?.dataset.collageFormat) {
       targetFormat = fmtBtn.dataset.collageFormat as RasterMime;
       syncUi();
-      onChanged();
+      commitSettings();
     }
   });
 
@@ -502,6 +594,7 @@ export function mountCollageControls(
       syncUi();
       onChanged();
     });
+    el.addEventListener('change', recordHistory);
   }
 
   function changeFrame(update: Partial<CollageFrame>, commit = true) {
@@ -515,8 +608,9 @@ export function mountCollageControls(
   zoomInput.addEventListener('input', () => changeFrame({ zoom: Number(zoomInput.value) / 100 }));
   panX.addEventListener('input', () => changeFrame({ x: Number(panX.value) / 100 }));
   panY.addEventListener('input', () => changeFrame({ y: Number(panY.value) / 100 }));
-  required('collage-rotate').addEventListener('click', () => changeFrame({ rotation: ((frameFor(selectedPhoto()).rotation + 90) % 360) as CollageFrame['rotation'], x: 0, y: 0 }));
-  required('collage-frame-reset').addEventListener('click', () => changeFrame({ ...DEFAULT_FRAME }));
+  for (const el of [zoomInput, panX, panY]) el.addEventListener('change', recordHistory);
+  required('collage-rotate').addEventListener('click', () => { changeFrame({ rotation: ((frameFor(selectedPhoto()).rotation + 90) % 360) as CollageFrame['rotation'], x: 0, y: 0 }); recordHistory(); });
+  required('collage-frame-reset').addEventListener('click', () => { changeFrame({ ...DEFAULT_FRAME }); recordHistory(); });
   edit.addEventListener('click', onChanged);
 
   // The canvas is a visual shortcut; the queue and sliders remain fully keyboard usable.
@@ -525,6 +619,16 @@ export function mountCollageControls(
   let gestureFrame: CollageFrame | undefined;
   let origin: { x: number; y: number; distance: number } | undefined;
   let gestureChanged = false;
+  let dividerPointer: number | undefined;
+  function featuredDivider(plan: CollagePlan) {
+    if (!layout.startsWith('hero-') || plan.cells.length < 2) return;
+    const [main, other] = plan.cells;
+    const vertical = layout === 'hero-left' || layout === 'hero-right';
+    const reverse = layout === 'hero-right' || layout === 'hero-bottom';
+    const position = vertical ? (reverse ? (main.x + other.x + other.width) / 2 : (main.x + main.width + other.x) / 2)
+      : (reverse ? (main.y + other.y + other.height) / 2 : (main.y + main.height + other.y) / 2);
+    return { vertical, reverse, position };
+  }
   const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
   function pointerPosition(event: PointerEvent) {
     const rect = liveCanvas.getBoundingClientRect();
@@ -536,10 +640,24 @@ export function mountCollageControls(
     return !a ? undefined : b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) } : { ...a, distance: 0 };
   }
   liveCanvas.addEventListener('pointerdown', event => {
-    if (lockedUi || hasResult || event.button !== 0 || pointers.size >= 2 || !livePlan) return;
+    if (lockedUi || hasResult || event.button !== 0 || pointers.size >= 2 || dividerPointer !== undefined || !livePlan) return;
     const pos = pointerPosition(event);
     if (!pos) return;
     if (!pointers.size) {
+      const divider = featuredDivider(livePlan);
+      const rect = liveCanvas.getBoundingClientRect();
+      if (divider) {
+        const axis = divider.vertical ? pos.x : pos.y;
+        const size = divider.vertical ? livePlan.canvasWidth : livePlan.canvasHeight;
+        const screenSize = divider.vertical ? rect.width : rect.height;
+        if (Math.abs(axis - divider.position) * screenSize / size <= 10) {
+          dividerPointer = event.pointerId;
+          gestureChanged = false;
+          event.preventDefault();
+          try { liveCanvas.setPointerCapture(event.pointerId); } catch { /* Synthetic event. */ }
+          return;
+        }
+      }
       const index = livePlan.cells.findIndex(cell => pos.x >= cell.x && pos.x <= cell.x + cell.width && pos.y >= cell.y && pos.y <= cell.y + cell.height);
       if (index < 0) return;
       onSelect(index);
@@ -554,6 +672,19 @@ export function mountCollageControls(
     try { liveCanvas.setPointerCapture(event.pointerId); } catch { /* Synthetic events may not capture. */ }
   });
   liveCanvas.addEventListener('pointermove', event => {
+    if (dividerPointer === event.pointerId && livePlan && !lockedUi) {
+      const divider = featuredDivider(livePlan);
+      const pos = pointerPosition(event);
+      if (!divider || !pos) return;
+      const padding = Number(autoPadding.checked ? gapInput.value : paddingInput.value) * (livePlan.styleScale ?? 1);
+      const dimension = divider.vertical ? livePlan.canvasWidth : livePlan.canvasHeight;
+      const offset = (divider.vertical ? pos.x : pos.y) - padding;
+      const fraction = offset / Math.max(1, dimension - 2 * padding);
+      heroInput.value = String(Math.round(clamp((divider.reverse ? 1 - fraction : fraction) * 100, 35, 75)));
+      gestureChanged = true;
+      syncUi();
+      return;
+    }
     if (!pointers.has(event.pointerId) || !gesturePhoto || !gestureFrame || !origin || lockedUi || !livePlan) return;
     const pos = pointerPosition(event);
     if (!pos) return;
@@ -573,6 +704,12 @@ export function mountCollageControls(
     drawLivePreview();
   });
   function endPointer(event: PointerEvent) {
+    if (dividerPointer === event.pointerId) {
+      dividerPointer = undefined;
+      if (gestureChanged) commitSettings();
+      gestureChanged = false;
+      return;
+    }
     if (!pointers.delete(event.pointerId)) return;
     if (pointers.size && gesturePhoto) {
       origin = pointerCenter();
@@ -582,7 +719,7 @@ export function mountCollageControls(
     gesturePhoto = undefined;
     gestureFrame = undefined;
     origin = undefined;
-    if (gestureChanged) onChanged();
+    if (gestureChanged) commitSettings();
     gestureChanged = false;
   }
   for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) liveCanvas.addEventListener(event, endPointer);
@@ -622,6 +759,7 @@ export function mountCollageControls(
       targetFormat = 'image/jpeg';
       qualityInput.value = '90';
       syncUi();
+      recordHistory();
     },
     dispose() {
       disposed = true;

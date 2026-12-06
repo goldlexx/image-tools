@@ -12,7 +12,9 @@ const ru = {
   rotate: 'Повернуть на 90°', resetFrame: 'Сбросить фото', edit: 'Продолжить редактирование',
   gesture: 'Выберите фото в очереди или на холсте. Перетаскивайте, меняйте масштаб двумя пальцами или ползунком.',
   pngNotice: 'Для прозрачного фона выберите PNG или WebP.',
-  undo: 'Отменить настройку', redo: 'Повторить настройку',
+  undo: 'Отменить', redo: 'Повторить',
+  ratioHint: 'От 1:5 до 5:1, целые числа от 1 до 100.', invalidRatio: 'Укажите допустимые пропорции коллажа.',
+  dividerHint: 'Перетащите разделитель на холсте или используйте ползунок.',
 };
 const en: typeof ru = {
   format: 'Format', layout: 'Layout', borders: 'Borders', background: 'Background',
@@ -26,6 +28,8 @@ const en: typeof ru = {
   rotate: 'Rotate 90°', resetFrame: 'Reset photo', edit: 'Continue editing',
   gesture: 'Select a photo in the queue or on the canvas. Drag it, pinch to zoom, or use the slider.',
   pngNotice: 'Use PNG or WebP for transparent backgrounds.',
-  undo: 'Undo setting', redo: 'Redo setting',
+  undo: 'Undo', redo: 'Redo',
+  ratioHint: 'From 1:5 to 5:1, integers from 1 to 100.', invalidRatio: 'Enter a supported collage aspect ratio.',
+  dividerHint: 'Drag the divider on the canvas or use the slider.',
 };
 export const collageLocale = (lang: Lang) => lang === 'en' ? en : ru;

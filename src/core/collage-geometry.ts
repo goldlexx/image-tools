@@ -21,8 +21,11 @@ export function normalizedCells(layout: CollageLayout, count: number, heroShare 
   if (layout === 'grid') {
     const cols = count <= 4 ? 2 : 3;
     const rows = Math.ceil(count / cols);
-    return Array.from({ length: rows }, (_, row) => strip(Math.min(cols, count - row * cols),
-      { x: 0, y: row / rows, width: 1, height: 1 / rows }, false)).flat();
+    return Array.from({ length: rows }, (_, row) => {
+      const n = Math.min(cols, count - row * cols);
+      const width = n / cols;
+      return strip(n, { x: (1 - width) / 2, y: row / rows, width, height: 1 / rows }, false);
+    }).flat();
   }
   const share = clamp(heroShare, 0.35, 0.75);
   const side = layout === 'hero-left' || layout === 'hero-right';
@@ -57,13 +60,29 @@ export function decoratedLayout(sources: readonly { width: number; height: numbe
       : options.layout === 'grid' ? natural * (count <= 4 ? 2 : 3) / Math.ceil(count / (count <= 4 ? 2 : 3))
         : options.layout === 'hero-top' || options.layout === 'hero-bottom' ? natural / 1.4 : natural * 1.4;
   const aspect = options.aspectRatio ?? clamp(autoRatio, 0.15, 6);
-  if (!Number.isFinite(aspect) || aspect <= 0) throw new ImageError('collage-invalid');
+  if (!Number.isFinite(aspect) || aspect <= 0 || options.aspectRatio !== undefined && (aspect < 0.2 || aspect > 5)) throw new ImageError('collage-invalid');
   const area = Math.max(256 * 256, Math.min(pixelLimit, areas[Math.floor(count / 2)] * count));
   const canonicalW = Math.sqrt(area * aspect);
   const canonicalH = Math.sqrt(area / aspect);
   const scale = Math.min(1, sideLimit / canonicalW, sideLimit / canonicalH, Math.sqrt(maxPixels / area));
-  const width = Math.max(1, Math.floor(canonicalW * scale));
-  const height = Math.max(1, Math.floor(canonicalH * scale));
+  let width = Math.max(1, Math.floor(canonicalW * scale));
+  let height = Math.max(1, Math.floor(canonicalH * scale));
+  if (options.aspectRatio !== undefined) {
+    // UI ratios are integer fractions. Preserve exact presets/custom ratios in
+    // exported pixels instead of independently rounding width and height.
+    let numerator = 1, denominator = 1, bestError = Infinity;
+    for (let d = 1; d <= 100; d++) {
+      const n = Math.round(aspect * d);
+      if (n < 1 || n > 100) continue;
+      const error = Math.abs(n / d - aspect);
+      if (error < bestError) { numerator = n; denominator = d; bestError = error; }
+      if (error < 1e-10) break;
+    }
+    const multiple = Math.floor(Math.min(width / numerator, height / denominator));
+    if (multiple < 1) throw new ImageError('collage-limit');
+    width = numerator * multiple;
+    height = denominator * multiple;
+  }
   if (width * height > maxPixels) throw new ImageError('collage-limit');
   // Keep the entire cell usable even for tiny/extreme output dimensions.
   const requestedPadding = options.padding ?? options.gap;
@@ -99,7 +118,7 @@ export function framePlacement(cell: Rect, sourceW: number, sourceH: number, fit
 }
 
 export function isValidFrame(frame: CollageFrame) {
-  return Number.isFinite(frame.zoom) && frame.zoom >= 1 && frame.zoom <= 4
+  return Boolean(frame) && Number.isFinite(frame.zoom) && frame.zoom >= 1 && frame.zoom <= 4
     && Number.isFinite(frame.x) && Math.abs(frame.x) <= 1
     && Number.isFinite(frame.y) && Math.abs(frame.y) <= 1
     && [0, 90, 180, 270].includes(frame.rotation);
