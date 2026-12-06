@@ -96,7 +96,7 @@ export function mountCompression(
   redraw: () => void,
   checking: () => boolean,
   mode: 'compress' | 'compress-target' | 'resize' | 'convert' | 'crop' | 'rotate' | 'adjust' | 'photo-to-pdf' | 'watermark' | 'remove-exif' | 'collage' | 'heic-to-jpg' = 'compress',
-  pdfNav?: { getIndex: () => number; moveBy: (delta: -1 | 1) => void },
+  pdfNav?: { getIndex: () => number; moveBy: (delta: -1 | 1) => void; selectIndex?: (index: number) => void },
   lang: Lang = 'ru',
   onStateChange?: (dock: CompressionDockState) => void,
 ) {
@@ -218,8 +218,10 @@ export function mountCompression(
     () => photos,
     () => pdfNav?.getIndex() ?? 0,
     delta => pdfNav?.moveBy(delta),
+    index => pdfNav?.selectIndex?.(index),
     () => { inputError = ''; releaseAggregate(); render(); },
     lang,
+    () => { if (!running && !disposed) render(); },
   ) : undefined;
 
   function endDrag(pointerId?: number) {
@@ -291,7 +293,7 @@ export function mountCompression(
   function render() {
     const photo = selected();
     const result = photo && results.get(photo);
-    start.disabled = !photo || Boolean(running) || checking() || (collageMode && photos.length < COLLAGE_MIN_FILES);
+    start.disabled = !photo || Boolean(running) || checking() || (collageMode && (photos.length < COLLAGE_MIN_FILES || Boolean(collageControls?.hasInvalidRatio())));
     cancel.hidden = !running;
     cancel.disabled = Boolean(running?.signal.aborted);
     panel.disabled = reset.disabled = !photo || Boolean(running);
@@ -339,7 +341,7 @@ export function mountCompression(
         : photo
           ? (issue ? '' : (photos.length === 1 && photoState === c.done && total ? '' : photoState))
           : c.choosePhotoHint;
-    const summary = [total, emptyHint].filter(Boolean).join(' · ');
+    const summary = collageControls?.hasInvalidRatio() ? collageControls.invalidRatioMessage() : [total, emptyHint].filter(Boolean).join(' · ');
     if (status.textContent !== summary) status.textContent = summary;
     errorStatus.hidden = !issue;
     if (errorStatus.textContent !== (issue ?? '')) errorStatus.textContent = issue ?? '';
@@ -357,7 +359,7 @@ export function mountCompression(
       }
     }
     document.querySelectorAll<HTMLElement>('#queue-tabs [data-file-state]').forEach((item, index) => {
-      const detail = errors.get(photos[index]);
+      const detail = errors.get(photos[index]) || (!running && !aggregateResult && collageControls?.isPreviewUnavailable(photos[index]) ? describeIssue({code:'preview-unavailable'}, lang) : undefined);
       item.textContent = detail ? c.errorWord : (states.get(photos[index]) ?? c.loaded);
       item.title = detail ?? '';
     });
@@ -751,7 +753,7 @@ export function mountCompression(
     start.click();
   });
   start.addEventListener('click', async () => {
-    if (running || checking() || !photos.length) return;
+    if (running || checking() || !photos.length || collageControls?.hasInvalidRatio()) return;
     const targetBytes = targetMode ? parseTargetBytes() : 0;
     if (targetMode && !targetBytes) {
       inputError = c.invalidTargetRange;

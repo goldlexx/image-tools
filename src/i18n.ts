@@ -769,7 +769,7 @@ export const locales: Record<Lang, LocalePack> = {
         note: 'Коллаж собирается локально в порядке очереди (от 2 до 9 фото) и экспортируется в выбранном формате без искажения пропорций.',
         steps: [
           'Добавьте от 2 до 9 снимков JPG, PNG или WebP и задайте их порядок в очереди перетаскиванием.',
-          'Выберите раскладку (горизонтальный ряд, вертикальный столбец или сетка), отступы, цвет фона и режим («Без обрезки» или «Заполнить»).',
+          'Выберите макет из девяти вариантов, пропорции, границы, форму фотографий и фон. Настройте масштаб и положение отдельных снимков.',
           'Оцените общую композицию на предпросмотре, выберите формат вывода и нажмите «Создать коллаж».',
         ],
         faq: [
@@ -1458,7 +1458,7 @@ export const locales: Record<Lang, LocalePack> = {
         note: 'Collages render locally in queue order (2 to 9 photos) without stretching proportions.',
         steps: [
           'Select 2 to 9 JPG, PNG, or WebP images and drag queue tabs into your desired sequence.',
-          'Choose Row, Column, or Grid layout, adjust gap spacing, background color, and Contain vs. Cover cell fit.',
+          'Choose one of nine layouts, canvas proportions, borders, photo shapes and background. Adjust the zoom and position of individual photos.',
           'Review the live collage canvas, pick output format and quality, and click "Create collage".',
         ],
         faq: [

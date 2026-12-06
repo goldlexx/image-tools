@@ -852,3 +852,76 @@ html[data-theme="dark"] .u-alert--warn { background: #2b1e08; color: #fde68a; bo
 }
 .u-collage-canvas[hidden], .u-collage-result[hidden] { display: none; }
 .u-collage-result { position: absolute; inset: 0; }
+
+/* Collage editor: compact controls and visual, count-aware templates. */
+.u-collage-tabs { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:6px; }
+.u-collage-tabs .u-chip { min-width:0; min-height:40px; white-space:normal; }
+.u-collage-fields { display:grid; gap:12px; min-width:0; }
+.u-collage-fields[hidden], #collage-custom-ratio[hidden], #collage-color-label[hidden] { display:none; }
+.u-collage-layouts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.u-collage-layout { display:flex; flex-direction:column; gap:4px; align-items:center; justify-content:center; min-width:0; min-height:72px; padding:6px 3px; white-space:normal; font-size:.72rem; line-height:1.2; }
+.u-collage-icon { display:block; width:100%; max-width:64px; color:var(--ink-secondary); }
+.u-collage-icon svg { display:block; width:100%; height:40px; }
+.u-collage-layout.is-active .u-collage-icon { color:var(--accent-ink); }
+.u-collage-ratios { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.u-collage-ratios .u-chip { min-width:0; min-height:36px; }
+.u-collage-canvas { pointer-events:auto; touch-action:none; cursor:grab; }
+.u-collage-canvas:active { cursor:grabbing; }
+.u-collage-canvas, .u-collage-result img { background:repeating-conic-gradient(#cbd5e1 0% 25%,#f1f5f9 0% 50%) 0 0/16px 16px; }
+#collage-frame-settings > .u-field { margin-top:10px; }
+#collage-panel-background .u-fmt-btn { min-width:0; padding-inline:4px; overflow-wrap:anywhere; }
+#collage-panel-background input[type=color] { width:44px; height:36px; border:1px solid var(--border); border-radius:var(--radius-sm); padding:2px; background:var(--bg-canvas); flex-shrink:0; }
+@media (max-width:767px) {
+  .u-collage-tabs .u-chip, .u-collage-ratios .u-chip { min-height:44px; }
+  .u-collage-layout { min-height:76px; }
+}
+
+.u-collage-history { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.u-collage-history .btn { white-space:normal; min-width:0; }
+#collage-ratio-error { color:var(--error); }
+#collage-hero-wrap .u-note { margin-top:6px; }
+/* Scoped to collage: keep the label outside the image and the action near the top. */
+.u-ws-grid--collage #preview-tag { display:none; }
+.u-ws-grid--collage .u-controls-card { gap:10px; }
+.u-ws-grid--collage .u-compress-actions { border-top:0; padding-top:0; }
+.u-ws-grid--collage #collage-size-preview { overflow-wrap:anywhere; }
+@media (min-width:768px) and (max-width:1120px) {
+  .u-ws-grid--collage { grid-template-columns:minmax(0,1fr) minmax(280px,336px); }
+}
+@media (min-width:768px) and (min-height:650px) {
+  .u-ws-grid--collage > .u-canvas-panel { position:sticky; top:64px; }
+}
+@media (max-width:767px) {
+  /* Flatten only the collage canvas card so the preview/dock can stick
+     independently; queue controls, metrics and reorder bar scroll normally. */
+  .u-ws-grid--collage { gap:8px; }
+  .u-ws-grid--collage > .u-canvas-panel { display:contents; }
+  .u-ws-grid--collage .u-panel-head,
+  .u-ws-grid--collage .u-crop-bar,
+  .u-ws-grid--collage .u-metrics,
+  .u-ws-grid--collage .u-collage-sticky {
+    border:1px solid var(--border); border-radius:var(--radius-md);
+    background:var(--bg-surface); overflow:hidden; min-width:0;
+  }
+  .u-ws-grid--collage .u-stage { padding:6px; }
+  .u-ws-grid--collage .u-split { max-height:clamp(100px,22vh,210px); }
+  .u-ws-grid--collage .u-mobile-dock { padding:6px 8px; gap:6px; }
+  .u-ws-grid--collage .u-mobile-dock > div { flex:1; }
+  .u-ws-grid--collage .u-mobile-dock > div > strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .u-ws-grid--collage .u-mobile-dock .btn { flex-shrink:0; max-width:65%; white-space:normal; }
+  .u-ws-grid--collage .u-wm-swatch { width:44px; height:44px; }
+  .u-ws-grid--collage #collage-panel-background input[type=color] { height:44px; }
+  .queue-ribbon--collage .q-remove { min-width:44px; }
+  .u-ws-grid--collage .range-input,
+  .u-ws-grid--collage #collage-frame-settings summary { min-height:44px; }
+}
+@media (max-width:767px) and (min-height:480px) {
+  .u-ws-grid--collage .u-collage-sticky { position:sticky; top:55px; z-index:5; align-self:start; }
+  html:has(#workbench:not([hidden]) .u-ws-grid--collage) { scroll-padding-top:calc(55px + clamp(100px,22vh,210px) + 82px); }
+  .u-ws-grid--collage :focus-visible { scroll-margin-top:8px; }
+}
+@media (max-width:355px) {
+  body:has(.u-ws-grid--collage) .brand__name { font-size:.72rem; }
+  body:has(.u-ws-grid--collage) .site-header__inner { gap:4px; }
+  body:has(.u-ws-grid--collage) .brand { gap:4px; }
+}

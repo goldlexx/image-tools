@@ -77,12 +77,32 @@ export interface RemoveExifOptions {
 export interface HeifOptions {
   quality: number;
 }
-export type CollageLayout = 'horizontal' | 'vertical' | 'grid';
+export type CollageLayout = 'horizontal' | 'vertical' | 'grid' | 'hero-left' | 'hero-right' | 'hero-top' | 'hero-bottom' | 'diagonal' | 'diagonal-reverse';
 export type CollageFit = 'contain' | 'cover';
+export interface CollageFrame {
+  zoom: number;
+  x: number;
+  y: number;
+  rotation: 0 | 90 | 180 | 270;
+}
+export type CollageShape = 'rectangle' | 'ellipse' | 'diamond' | 'hexagon';
+export type CollageTexture = 'dots' | 'grid' | 'stripes';
 export interface CollageOptions {
   layout: CollageLayout;
   gap: number;
+  padding?: number;
+  radius?: number;
+  shape?: CollageShape;
+  aspectRatio?: number;
+  heroShare?: number;
   background: string;
+  backgroundMode?: 'solid' | 'gradient' | 'transparent' | 'photo' | 'texture';
+  texture?: CollageTexture;
+  textureColor?: string;
+  backgroundPhotoIndex?: number;
+  gradientEnd?: string;
+  gradientAngle?: number;
+  frames?: readonly CollageFrame[];
   fit: CollageFit;
   targetFormat: RasterMime;
   quality: number;

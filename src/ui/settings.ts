@@ -39,17 +39,13 @@ export function settingsPanel(tool: Tool, lang: Lang = 'ru') {
   const startLabel = toolLoc.actionLabel;
   const note = toolLoc.note;
   const downloadLabel = toolLoc.downloadLabel;
-  return `
-    <aside class="u-controls-panel" aria-label="${ws.settingsAria}">
-      <div class="u-controls-card">
-        <div class="u-controls-head">
-          <h2>${crop ? ws.cropSettingsTitle : ws.settingsTitle}</h2>
-          <button type="button" class="btn btn--ghost btn--xs" id="compress-reset">${ws.resetBtn}</button>
-        </div>
+  const fields = `
         <fieldset class="u-settings" id="compress-settings" disabled aria-describedby="tool-unavailable">
           <legend class="sr-only">${ws.settingsLegend}</legend>
           ${settings(tool, lang)}
         </fieldset>
+`;
+  const actions = `
         <div class="u-actions u-compress-actions">
           <button type="button" class="btn btn--primary" id="compress-start" disabled>${startLabel}</button>
           <button type="button" class="btn btn--secondary" id="compress-cancel" hidden>${ws.cancelBtn}</button>
@@ -63,6 +59,15 @@ export function settingsPanel(tool: Tool, lang: Lang = 'ru') {
             ${compress ? `<button type="button" class="btn btn--secondary btn--sm" id="compress-width-retry" hidden>${ws.limitWidthRetry(2560)}</button>` : ''}
           </div>
         </div>
+`;
+  return `
+    <aside class="u-controls-panel" aria-label="${ws.settingsAria}">
+      <div class="u-controls-card">
+        <div class="u-controls-head">
+          <h2>${crop ? ws.cropSettingsTitle : ws.settingsTitle}</h2>
+          <button type="button" class="btn btn--ghost btn--xs" id="compress-reset">${ws.resetBtn}</button>
+        </div>
+        ${tool.id === 'collage' ? actions + fields : fields + actions}
         <p class="u-note" id="tool-unavailable">${note}</p>
       </div>
     </aside>`;

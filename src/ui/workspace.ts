@@ -85,6 +85,10 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
   const collage = tool.id === 'collage';
   const compare = !crop && !pdf && !collage;
   const cropBar = crop ? cropBarMarkup(lang) : pdf ? pdfBarMarkup(lang) : collage ? collageBarMarkup(lang) : '';
+  const dock = `            <div class="u-mobile-dock" id="mobile-dock" hidden>
+              <div><strong id="mobile-dock-status">${ws.dockDefault}</strong></div>
+              <button type="button" class="btn btn--primary" id="mobile-dock-btn" disabled>${toolLoc.actionLabel}</button>
+            </div>`;
   return `
     <div class="subbar">
       <div class="container subbar__inner">
@@ -98,14 +102,14 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
       <div id="tool-alert" class="u-alert u-alert--err" role="alert" hidden></div>
       <div id="standalone-drop" class="u-drop-panel"></div>
       <div id="workbench">
-        <div id="queue" class="queue-ribbon" aria-label="${ws.queueAria}" hidden>
+        <div id="queue" class="queue-ribbon${collage ? ' queue-ribbon--collage' : ''}" aria-label="${ws.queueAria}" hidden>
           <div class="queue-ribbon__tabs" id="queue-tabs" role="group" aria-label="${ws.queueTabsAria}"></div>
           <div class="queue-ribbon__side">
             <div class="queue-ribbon__meta t-num" id="queue-meta"></div>
             <button type="button" class="btn btn--ghost btn--xs" id="queue-clear" hidden>${ws.clearAll}</button>
           </div>
         </div>
-        <div class="u-ws-grid">
+        <div class="u-ws-grid${collage ? ' u-ws-grid--collage' : ''}">
           <div class="u-canvas-panel">
             <div class="u-panel-head">
               <div class="u-file-info">
@@ -118,6 +122,7 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
                 <button type="button" class="btn btn--secondary btn--sm" id="pick-in-panel" hidden>${ws.choosePhoto}</button>
               </div>
             </div>
+            ${collage ? '<div class="u-collage-sticky" id="collage-sticky">' : ''}
             <div class="u-stage ${crop ? 'u-stage--crop' : ''}" id="stage">
               <div class="u-split" id="preview" hidden>
                 <div id="preview-image"></div>
@@ -126,6 +131,7 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
                 <p id="preview-message" role="status"></p>
               </div>
             </div>
+            ${collage ? dock + '</div>' : ''}
             ${compare ? `<div class="comparison-controls" id="comparison-controls" hidden><label for="comparison-position">${ws.comparisonLabel}</label><input id="comparison-position" class="range-input" type="range" min="0" max="100" value="50"><span>${ws.comparisonRight}</span></div>` : ''}
             ${cropBar}
             <div class="u-metrics ${target || resize || removeExif ? 'u-metrics--target' : ''}" id="metrics" hidden>
@@ -147,10 +153,7 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
               ${target ? `<div class="u-metric"><span>${ws.metricResolution}</span><strong class="t-num" id="result-resolution">—</strong></div><div class="u-metric"><span>${ws.metricQualityFormat}</span><strong class="t-num" id="result-quality">—</strong></div>` : removeExif ? `<div class="u-metric"><span>${ws.metricResolution}</span><strong class="t-num" id="result-resolution">—</strong></div><div class="u-metric"><span>${ws.metricProcessing}</span><strong class="t-num" id="result-quality">—</strong></div>` : ''}`}
             </div>
             <p class="size-warning" id="size-warning" hidden></p>
-            <div class="u-mobile-dock" id="mobile-dock" hidden>
-              <div><strong id="mobile-dock-status">${ws.dockDefault}</strong></div>
-              <button type="button" class="btn btn--primary" id="mobile-dock-btn" disabled>${toolLoc.actionLabel}</button>
-            </div>
+            ${collage ? '' : dock}
           </div>
           ${settingsPanel(tool, lang)}
         </div>
@@ -269,11 +272,34 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
     render,
     () => busy,
     tool.id,
-    { getIndex: () => active, moveBy: delta => movePhoto(active, active + delta) },
+    { getIndex: () => active, moveBy: delta => movePhoto(active, active + delta), selectIndex: index => {
+      if (index === active || busy || index < 0 || index >= photos.length) return;
+      active = index;
+      render();
+    } },
     lang,
     updateDock,
   );
   hydrateIcons(container);
+
+  // The mobile preview is deliberately small. Keep keyboard focus clear of
+  // its actual measured boundary, including translated or wrapped dock text.
+  if (tool.id === 'collage') {
+    const sticky = required('collage-sticky');
+    container.addEventListener('focusin', event => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || sticky.contains(target)) return;
+      requestAnimationFrame(() => {
+        if (document.activeElement !== target || !target.matches(':focus-visible') || getComputedStyle(sticky).position !== 'sticky') return;
+        const bounds = sticky.getBoundingClientRect();
+        const rect = target.getBoundingClientRect();
+        const top = Number.parseFloat(getComputedStyle(sticky).top);
+        if (bounds.top <= top + 1 && rect.top < bounds.bottom + 8 && rect.bottom > top) {
+          window.scrollBy({top: rect.top - bounds.bottom - 8, behavior: 'instant'});
+        }
+      });
+    });
+  }
 
   function releasePreview() {
     pending?.removeAttribute('src');
