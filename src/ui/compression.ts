@@ -65,7 +65,7 @@ export function targetFields() {
 }
 
 const bytes = new Intl.NumberFormat('ru');
-const format = (mime: string) => mime === 'image/jpeg' ? 'JPEG' : mime === 'image/png' ? 'PNG' : 'WebP';
+const format = (mime: string) => mime === 'image/jpeg' ? 'JPEG' : mime === 'image/png' ? 'PNG' : mime === 'image/avif' ? 'AVIF' : 'WebP';
 
 export function mountCompression(
   photos: LocalPhoto[],
@@ -444,6 +444,19 @@ export function mountCompression(
     image.alt = collageMode ? 'Готовый коллаж' : 'Обработанное фото';
     image.draggable = false;
     image.src = resultUrl;
+    if (visible.blob.type === 'image/avif') {
+      image.addEventListener('error', async () => {
+        if (shown !== visible) return;
+        try {
+          const { renderAvifPreviewBlob } = await import('../core/avif.ts');
+          const pngBlob = await renderAvifPreviewBlob(visible.blob, 1);
+          if (shown !== visible || disposed) return;
+          if (resultUrl) URL.revokeObjectURL(resultUrl);
+          resultUrl = URL.createObjectURL(pngBlob);
+          image.src = resultUrl;
+        } catch { /* Ignore preview error if blob cannot be decoded. */ }
+      }, { once: true });
+    }
     if (collageControls) {
       collageControls.setResultImage(image);
       const previewTag = document.getElementById('preview-tag');

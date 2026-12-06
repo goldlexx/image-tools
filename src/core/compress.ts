@@ -1,7 +1,7 @@
 import { maxFileBytes, sniff } from './files.ts';
 import { ImageError, orientedSize, pixelLimit, readHeader, sideLimit } from './headers.ts';
 import { stripMetadataLossless } from './metadata.ts';
-import type { AdjustOptions, AdjustTransform, Artifact, CompressOptions, ConvertOptions, CropOptions, CropRect, DecodedPhoto, ImageHeader, LocalPhoto, RasterMime, RemoveExifOptions, ResizeOptions, RotateOptions, RotateTransform, TargetOptions, WatermarkOptions, WorkEvent } from './types.ts';
+import type { AdjustOptions, AdjustTransform, Artifact, CompressOptions, ConvertMime, ConvertOptions, CropOptions, CropRect, DecodedPhoto, ImageHeader, LocalPhoto, RasterMime, RemoveExifOptions, ResizeOptions, RotateOptions, RotateTransform, TargetOptions, WatermarkOptions, WorkEvent } from './types.ts';
 import { renderWatermarkLayer } from './watermark.ts';
 
 type Canvas = OffscreenCanvas | HTMLCanvasElement;
@@ -34,7 +34,7 @@ function fitBudget(pixels: number, outPixels: number, reduced: boolean) {
   return Math.max(decodePeak, drawPeak, 2 * outputBytes) <= workingBytes;
 }
 
-function buildArtifact(original: File, mime: RasterMime, out: {width: number; height: number}, blob: Blob,
+function buildArtifact(original: File, mime: ConvertMime, out: {width: number; height: number}, blob: Blob,
   quality?: number, originalPreview?: Blob, passthrough?: boolean,
   suffix: 'compressed' | 'resized' | 'converted' | 'cropped' | 'rotated' | 'adjusted' | 'watermarked' | 'clean' = 'compressed',
   metadata?: Artifact['metadata']): Artifact {
@@ -50,7 +50,7 @@ function context2d(canvas: Canvas) {
 }
 
 function drawBitmap(canvas: Canvas, bitmap: ImageBitmap, width: number, height: number,
-  targetMime?: RasterMime, crop?: CropRect, rotate?: RotateTransform) {
+  targetMime?: ConvertMime, crop?: CropRect, rotate?: RotateTransform, orient?: number) {
   canvas.width = width;
   canvas.height = height;
   const context = context2d(canvas);
@@ -68,6 +68,21 @@ function drawBitmap(canvas: Canvas, bitmap: ImageBitmap, width: number, height: 
     context.restore();
   } else if (crop) {
     context.drawImage(bitmap, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
+  } else if (orient && orient > 1) {
+    const bw = bitmap.width;
+    const bh = bitmap.height;
+    context.save();
+    switch (orient) {
+      case 2: context.setTransform(-1, 0, 0, 1, bw, 0); break;
+      case 3: context.setTransform(-1, 0, 0, -1, bw, bh); break;
+      case 4: context.setTransform(1, 0, 0, -1, 0, bh); break;
+      case 5: context.setTransform(0, 1, 1, 0, 0, 0); break;
+      case 6: context.setTransform(0, 1, -1, 0, bh, 0); break;
+      case 7: context.setTransform(0, -1, -1, 0, bh, bw); break;
+      case 8: context.setTransform(0, -1, 1, 0, 0, bw); break;
+    }
+    context.drawImage(bitmap, 0, 0);
+    context.restore();
   } else {
     context.drawImage(bitmap, 0, 0, width, height);
   }
@@ -119,7 +134,7 @@ async function createThumb(canvas: Canvas, bitmap: ImageBitmap, out: {width: num
   return encode(canvas, 'image/png');
 }
 
-async function openBitmap(original: File, mime: RasterMime, source: {width: number; height: number},
+async function openBitmap(original: File, mime: ConvertMime, source: {width: number; height: number},
   out: {width: number; height: number}, reduced: boolean, signal?: AbortSignal) {
   if (typeof createImageBitmap !== 'function') throw new ImageError('browser-unsupported');
   let bitmap: ImageBitmap;
@@ -148,6 +163,17 @@ async function inspectSource(original: File, progress: Progress) {
   progress('read');
   const mime = sniff(new Uint8Array(await original.slice(0, 16).arrayBuffer()));
   if (mime !== 'image/png' && mime !== 'image/jpeg' && mime !== 'image/webp') throw new ImageError('unsupported-format');
+  const header = await readHeader(original, mime);
+  return {mime, header, source: orientedSize(header)};
+}
+
+async function inspectConvertSource(original: File, progress: Progress) {
+  if (!original.size || original.size > maxFileBytes) throw new ImageError(original.size ? 'file-too-large' : 'empty-file');
+  progress('read');
+  const mime = sniff(new Uint8Array(await original.slice(0, 4096).arrayBuffer()));
+  if (mime !== 'image/png' && mime !== 'image/jpeg' && mime !== 'image/webp' && mime !== 'image/avif') {
+    throw new ImageError('unsupported-format');
+  }
   const header = await readHeader(original, mime);
   return {mime, header, source: orientedSize(header)};
 }
@@ -344,11 +370,16 @@ function isValidRasterOptions(targetFormat: RasterMime, quality: number) {
     && Number.isInteger(quality) && quality >= 15 && quality <= 100;
 }
 
+function isValidConvertOptions(targetFormat: ConvertMime, quality: number) {
+  return (targetFormat === 'image/jpeg' || targetFormat === 'image/png' || targetFormat === 'image/webp' || targetFormat === 'image/avif')
+    && Number.isInteger(quality) && quality >= 15 && quality <= 100;
+}
+
 export async function passthroughConvert(photo: LocalPhoto, options: ConvertOptions, progress: Progress,
   signal?: AbortSignal, canvas?: Canvas): Promise<Artifact | DecodedPhoto | undefined> {
   const original = photo.original;
-  const {mime, header, source} = await inspectSource(original, progress);
-  if (!isValidRasterOptions(options.targetFormat, options.quality)) throw new ImageError('encode-failed');
+  const {mime, header, source} = await inspectConvertSource(original, progress);
+  if (!isValidConvertOptions(options.targetFormat, options.quality)) throw new ImageError('encode-failed');
   if (source.width * source.height > pixelLimit) throw new ImageError('convert-limit');
   if (options.targetFormat !== 'image/png' || mime !== 'image/png' || header.orientation !== 1) return;
   return finishPassthrough(original, mime, header, source, progress, signal, canvas, 'converted');
@@ -357,8 +388,8 @@ export async function passthroughConvert(photo: LocalPhoto, options: ConvertOpti
 export async function decodeConvertPhoto(photo: LocalPhoto, options: ConvertOptions, progress: Progress,
   mode: 'worker' | 'transfer' | 'dom', signal?: AbortSignal): Promise<DecodedPhoto> {
   const original = photo.original;
-  const {mime, header, source} = await inspectSource(original, progress);
-  if (!isValidRasterOptions(options.targetFormat, options.quality)) throw new ImageError('encode-failed');
+  const {mime, header, source} = await inspectConvertSource(original, progress);
+  if (!isValidConvertOptions(options.targetFormat, options.quality)) throw new ImageError('encode-failed');
   const pixels = source.width * source.height;
   if (pixels > pixelLimit) throw new ImageError('convert-limit');
   if (mode === 'dom' && pixels > fallbackPixels) throw new ImageError('browser-unsupported');
@@ -366,8 +397,27 @@ export async function decodeConvertPhoto(photo: LocalPhoto, options: ConvertOpti
   if (!fitBudget(pixels, pixels, false)) throw new ImageError('memory-limit');
   signal?.throwIfAborted();
   progress('decode');
-  const bitmap = await openBitmap(original, mime, source, source, false, signal);
-  return {bitmap, mime: options.targetFormat, source, out: {...source}, preview: false, orientation: header.orientation, suffix: 'converted'};
+  let bitmap: ImageBitmap;
+  let orient: number | undefined;
+  if (mime === 'image/avif') {
+    try {
+      bitmap = await openBitmap(original, mime, source, source, false, signal);
+    } catch (error) {
+      if (signal?.aborted || (error instanceof ImageError && error.code === 'memory-limit')) throw error;
+      const { decodeAvifToBitmap } = await import('./avif.ts');
+      const decodedAvif = await decodeAvifToBitmap(original, header.orientation, signal);
+      bitmap = decodedAvif.bitmap;
+      if (decodedAvif.pendingOrientation !== 1) orient = decodedAvif.pendingOrientation;
+      const expected = orient ? header : source;
+      if (bitmap.width !== expected.width || bitmap.height !== expected.height) {
+        bitmap.close();
+        throw new ImageError('decode-failed');
+      }
+    }
+  } else {
+    bitmap = await openBitmap(original, mime, source, source, false, signal);
+  }
+  return {bitmap, mime: options.targetFormat, source, out: {...source}, preview: false, orientation: header.orientation, orient, suffix: 'converted'};
 }
 
 export async function decodeCropPhoto(photo: LocalPhoto, options: CropOptions, progress: Progress,
@@ -586,7 +636,7 @@ export async function decodeRemoveExifPhoto(photo: LocalPhoto, options: RemoveEx
 
 export async function encodePhoto(decoded: DecodedPhoto, original: File, options: {quality: number}, canvas: Canvas,
   progress: Progress, signal?: AbortSignal): Promise<Artifact> {
-  const {mime, out, preview, suffix, crop, rotate, adjust, watermark, metadata} = decoded;
+  const {mime, out, preview, suffix, crop, rotate, adjust, watermark, orient, metadata} = decoded;
   let bitmap: ImageBitmap | undefined = decoded.bitmap;
   let logoBitmap: ImageBitmap | undefined;
   try {
@@ -603,7 +653,7 @@ export async function encodePhoto(decoded: DecodedPhoto, original: File, options
     }
     progress('transform');
     const originalPreview = preview ? await createThumb(canvas, bitmap, out) : undefined;
-    drawBitmap(canvas, bitmap, out.width, out.height, mime, crop, rotate);
+    drawBitmap(canvas, bitmap, out.width, out.height, mime, crop, rotate, orient);
     bitmap.close();
     bitmap = undefined;
     if (adjust) applyAdjustments(canvas, out.width, out.height, adjust);
@@ -617,7 +667,15 @@ export async function encodePhoto(decoded: DecodedPhoto, original: File, options
     }
     signal?.throwIfAborted();
     progress('encode');
-    const blob = await encodeChecked(canvas, mime, mime === 'image/png' ? undefined : options.quality / 100);
+    let blob: Blob;
+    if (mime === 'image/avif') {
+      const imageData = context2d(canvas).getImageData(0, 0, out.width, out.height);
+      canvas.width = canvas.height = 0;
+      const { encodeAvifBlob } = await import('./avif.ts');
+      blob = await encodeAvifBlob(imageData, options.quality, signal);
+    } else {
+      blob = await encodeChecked(canvas, mime, mime === 'image/png' ? undefined : options.quality / 100);
+    }
     signal?.throwIfAborted();
     progress('export');
     return buildArtifact(original, mime, out, blob, mime === 'image/png' ? undefined : options.quality, originalPreview, false, suffix, metadata);
@@ -701,7 +759,9 @@ function downscaleDomCanvas(canvas: HTMLCanvasElement, width: number, height: nu
 
 export async function encodeTargetPhoto(decoded: DecodedPhoto, original: File, options: TargetOptions, canvas: Canvas,
   progress: Progress, signal?: AbortSignal): Promise<Artifact> {
-  const {mime, source, preview, orientation} = decoded;
+  const {source, preview, orientation} = decoded;
+  if (decoded.mime === 'image/avif') throw new ImageError('unsupported-format');
+  const mime: RasterMime = decoded.mime;
   const mainThread = !('convertToBlob' in canvas);
   let bitmap: ImageBitmap | undefined = decoded.bitmap;
   let current = {...decoded.out};

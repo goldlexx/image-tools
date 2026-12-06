@@ -2,6 +2,7 @@ import type { ToolId } from '../tools.ts';
 
 export type ImageMime = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/avif' | 'image/heic' | 'image/heif';
 export type RasterMime = 'image/jpeg' | 'image/png' | 'image/webp';
+export type ConvertMime = RasterMime | 'image/avif';
 export interface ImageHeader { width: number; height: number; orientation: number }
 export interface CompressOptions { quality: number; maxWidth: number }
 export interface TargetOptions { targetBytes: number; allowResize: boolean }
@@ -15,7 +16,7 @@ export interface ResizeOptions {
   customQuality?: boolean;
 }
 export interface ConvertOptions {
-  targetFormat: RasterMime;
+  targetFormat: ConvertMime;
   quality: number;
 }
 export interface CropRect {
@@ -85,7 +86,7 @@ export interface CollageOptions {
 }
 export interface DecodedPhoto {
   bitmap: ImageBitmap;
-  mime: RasterMime;
+  mime: ConvertMime;
   source: {width: number; height: number};
   out: {width: number; height: number};
   preview: boolean;
@@ -96,6 +97,7 @@ export interface DecodedPhoto {
   rotate?: RotateTransform;
   adjust?: AdjustTransform;
   watermark?: WatermarkTransform;
+  orient?: number;
   metadata?: { mode: 'binary' | 'reencoded'; removedBytes: number; keptIcc: boolean };
 }
 

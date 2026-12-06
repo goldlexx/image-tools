@@ -1,5 +1,12 @@
 # План реализации 12 инструментов
 
+## Состояние этапа 9 (AVIF в /convert/)
+
+Реализована полноценная поддержка формата AVIF в маршруте `/convert/` на базе общего ядра (`headers.ts`, `files.ts`, `avif.ts`, `compress.ts`, `convert.ts`, `workspace.ts`, `compression.ts`) и `@jsquash/avif@2.1.1`:
+- **Чтение контейнера AVIF до декодирования (`src/core/headers.ts`):** разбор ISOBMFF-боксов `ftyp`, `meta`, `pitm`, `iprp`/`ipco`/`ipma`, извлечение `ispe` (размеры) и `irot`/`imir` (ориентация в терминах EXIF `1..8`), отказ до декодирования при анимированных AVIF (`avis`, `moov`, `moof`) и превышении лимитов 24 Мп / 8192 px.
+- **Ленивая загрузка однопоточного WASM (`src/core/avif.ts`):** динамический импорт `@jsquash/avif/codec/dec/avif_dec.js` + `avif_dec.wasm` и `@jsquash/avif/codec/enc/avif_enc.js` + `avif_enc.wasm` (без многопоточного `avif_enc_mt` и без `COOP`/`COEP`) только при обработке AVIF; на главной странице и в остальных инструментах WASM не загружается.
+- **Полная матрица конвертации (`/convert/`):** `AVIF → JPG/PNG/WebP`, `JPG/PNG/WebP/AVIF → AVIF`, сохранение альфа-канала для `PNG`/`WebP`/`AVIF`, белая подложка для `JPG`, настройка качества `15–100%`, единая обработка ориентации для нативного и WASM-путей (включая отложенный поворот на основном потоке в `!OffscreenCanvas` WebKit), пакетная очередь, отмена, изоляция ошибок, DOM fallback без Worker, предпросмотр AVIF через WASM-фолбэк для WebKit и предкеш `.wasm` в `dist/sw.js`.
+
 ## Состояние этапа 8 (Remove EXIF + Collage)
 
 Реализованы два новых полноценных инструмента на базе общего ядра (`metadata.ts`, `collage.ts`, `compress.ts`, `worker.ts`, `engine.ts`, `workspace.ts`, `compression.ts`) и дизайн-системы Antigravity C:

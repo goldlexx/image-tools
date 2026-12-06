@@ -62,14 +62,14 @@ export const tools = [
   },
   {
     id: "convert",
-    title: "Конвертация JPG, PNG, WebP",
+    title: "Конвертация JPG, PNG, WebP и AVIF",
     category: "convert",
-    formats: "JPG ↔ PNG ↔ WebP",
-    description: "Переводите изображения между JPG, PNG и WebP с сохранением прозрачности и контролем качества.",
+    formats: "JPG ↔ PNG ↔ WebP ↔ AVIF",
+    description: "Переводите изображения между JPG, PNG, WebP и AVIF с сохранением прозрачности и контролем качества.",
     icon: "convert",
     featured: true,
     input: "batch",
-    fields: [["Формат результата", "select", "JPG|PNG|WebP"]],
+    fields: [["Формат результата", "select", "JPG|PNG|WebP|AVIF"]],
   },
   {
     id: "compress-target",

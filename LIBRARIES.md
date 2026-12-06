@@ -1,5 +1,9 @@
 # Библиотеки и лицензии
 
+## Этап 9
+
+Для конвертации AVIF в маршруте `/convert/` подключён пакет **`@jsquash/avif@2.1.1`** (`Apache-2.0`, встроенный `libavif v1.0.1` — `BSD-2-Clause` / `AOMediaCodec/libavif`). Используются только однопоточные модули без требования `COOP`/`COEP` и `SharedArrayBuffer`: декодер `@jsquash/avif/codec/dec/avif_dec.js` (`avif_dec-*.wasm`, `1 170,93 кБ`, `341,83 кБ` gzip) и энкодер `@jsquash/avif/codec/enc/avif_enc.js` (`avif_enc-*.wasm`, `3 485,87 кБ`, `1 128,05 кБ` gzip). Модуль `src/core/avif.ts` загружается строго лениво через `await import(...)` только при декодировании/кодировании AVIF, не увеличивая начальный бандл главной страницы. Все JS-чанки и `.wasm`-файлы автоматически включаются `scripts/static.mjs` в офлайн-предкеш `dist/sw.js`.
+
 ## Этап 7
 
 Для маршрута `/photo-to-pdf/` подключён пакет **`pdf-lib@1.17.1`** (`MIT`, транзитивные зависимости `@pdf-lib/standard-fonts`, `@pdf-lib/upng`, `pako`, `tslib`). Чтобы исключить загрузку PDF-кода на главной странице и остальных инструментах, в `vite.config.ts` включён `worker: { format: 'es' }`, а `src/core/pdf.ts` загружает `pdf-lib` лениво через `await import('pdf-lib')`. После сборки Vite формируются отдельные ленивые чанки `dist/assets/es-*.js` (~437 кБ, ~180.6 кБ gzip), которые предкешируются `scripts/static.mjs` в `dist/sw.js` для полной офлайн-работы. Для маршрута `/watermark/` внешние библиотеки не требуются: предпросмотр и финальный экспорт используют общий Canvas-рендерер (`renderWatermarkLayer`).

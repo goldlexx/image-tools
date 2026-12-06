@@ -101,10 +101,10 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
   const compressing = tool.id === 'compress' || tool.id === 'compress-target' || tool.id === 'resize' || tool.id === 'convert' || tool.id === 'crop' || tool.id === 'rotate' || tool.id === 'adjust' || tool.id === 'photo-to-pdf' || tool.id === 'watermark' || tool.id === 'remove-exif' || tool.id === 'collage';
   const reorderable = tool.id === 'photo-to-pdf' || tool.id === 'collage';
   const isHeif = tool.id === 'heic-to-jpg';
-  const allowed = isHeif ? heifImages : compressing ? standardImages.slice(0, 3) : standardImages;
+  const allowed = isHeif ? heifImages : tool.id === 'convert' ? standardImages : compressing ? standardImages.slice(0, 3) : standardImages;
   const showEmptyWorkbench = tool.panel === 'crop' || !compressing;
-  const label = isHeif ? 'HEIC, HEIF' : compressing ? 'JPG, PNG, WebP' : 'JPG, PNG, WebP, AVIF';
-  const accepts = [...allowed, ...(isHeif ? ['.heic', '.heif'] : ['.jpg', '.jpeg', '.png', '.webp', ...(compressing ? [] : ['.avif'])])].join(',');
+  const label = isHeif ? 'HEIC, HEIF' : tool.id === 'convert' || !compressing ? 'JPG, PNG, WebP, AVIF' : 'JPG, PNG, WebP';
+  const accepts = [...allowed, ...(isHeif ? ['.heic', '.heif'] : ['.jpg', '.jpeg', '.png', '.webp', ...(tool.id === 'convert' || !compressing ? ['.avif'] : [])])].join(',');
   const limit = tool.input === 'single' ? 1 : tool.id === 'collage' ? COLLAGE_MAX_FILES : maxFiles;
   container.innerHTML = layout(tool, accepts);
   const input = required<HTMLInputElement>('tool-file-input');
@@ -293,7 +293,25 @@ export function mountWorkspace(container: HTMLElement, tool: Tool) {
       previewImage.replaceChildren(image);
       message.hidden = true;
       compression?.syncPreview();
-    }).catch(() => {
+    }).catch(async () => {
+      if (pending !== image) return;
+      if (photo.mime === 'image/avif' && photo.header && photo.header.width * photo.header.height <= pixelLimit) {
+        try {
+          message.textContent = 'Открываем AVIF превью…';
+          const { renderAvifPreviewBlob } = await import('../core/avif.ts');
+          const pngBlob = await renderAvifPreviewBlob(photo.original, photo.header.orientation);
+          if (pending !== image || !alive) return;
+          if (url) URL.revokeObjectURL(url);
+          url = URL.createObjectURL(pngBlob);
+          image.src = url;
+          await image.decode();
+          if (pending !== image) return;
+          previewImage.replaceChildren(image);
+          message.hidden = true;
+          compression?.syncPreview();
+          return;
+        } catch { /* Fallback to preview-unavailable below. */ }
+      }
       if (pending !== image) return;
       releasePreview();
       message.textContent = describeIssue({ code: isHeif || photo.mime === 'image/avif' ? 'preview-unavailable' : 'decode-failed' });

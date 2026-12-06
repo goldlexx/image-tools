@@ -1,4 +1,4 @@
-import type { ErrorCode, ImageHeader, RasterMime } from './types.ts';
+import type { ErrorCode, ImageHeader, ImageMime } from './types.ts';
 
 export const pixelLimit = 12_000_000;
 const sourceLimit = 24_000_000;
@@ -139,8 +139,167 @@ async function webp(blob: Blob): Promise<ImageHeader> {
   return {width: size[0], height: size[1], orientation};
 }
 
-export async function readHeader(blob: Blob, mime: RasterMime): Promise<ImageHeader> {
-  const header = await ({'image/jpeg': jpeg, 'image/png': png, 'image/webp': webp}[mime])(blob);
+function composeOrientationMatrix(props: readonly ({ kind: 'irot'; angle: number } | { kind: 'imir'; axis: number })[]) {
+  // 2x2 matrix [a, b, c, d] applied to (x, y) in screen coordinates (+x right, +y down).
+  let a = 1, b = 0, c = 0, d = 1;
+  const mul = (m0: number, m1: number, m2: number, m3: number) => {
+    const na = m0 * a + m1 * c;
+    const nb = m0 * b + m1 * d;
+    const nc = m2 * a + m3 * c;
+    const nd = m2 * b + m3 * d;
+    a = na; b = nb; c = nc; d = nd;
+  };
+  for (const prop of props) {
+    if (prop.kind === 'irot') {
+      const ang = prop.angle & 3;
+      if (ang === 1) mul(0, 1, -1, 0);
+      else if (ang === 2) mul(-1, 0, 0, -1);
+      else if (ang === 3) mul(0, -1, 1, 0);
+    } else {
+      if ((prop.axis & 1) === 0) mul(-1, 0, 0, 1);
+      else mul(1, 0, 0, -1);
+    }
+  }
+  if (a === 1 && b === 0 && c === 0 && d === 1) return 1;
+  if (a === -1 && b === 0 && c === 0 && d === 1) return 2;
+  if (a === -1 && b === 0 && c === 0 && d === -1) return 3;
+  if (a === 1 && b === 0 && c === 0 && d === -1) return 4;
+  if (a === 0 && b === 1 && c === 1 && d === 0) return 5;
+  if (a === 0 && b === -1 && c === 1 && d === 0) return 6;
+  if (a === 0 && b === -1 && c === -1 && d === 0) return 7;
+  if (a === 0 && b === 1 && c === -1 && d === 0) return 8;
+  return 1;
+}
+
+async function readBoxHeader(blob: Blob, at: number, limit: number) {
+  if (at + 8 > limit) invalid();
+  const view = await bytes(blob, at, 8);
+  const size32 = view.getUint32(0);
+  const type = tag(view, 4);
+  let headerSize = 8;
+  let size = size32;
+  if (size32 === 1) {
+    if (at + 16 > limit) invalid();
+    const ext = await bytes(blob, at + 8, 8);
+    size = Number(ext.getBigUint64(0));
+    headerSize = 16;
+  } else if (size32 === 0) {
+    size = limit - at;
+  }
+  if (!Number.isFinite(size) || size < headerSize || at + size > limit) invalid();
+  return { type, start: at + headerSize, end: at + size };
+}
+
+async function avif(blob: Blob): Promise<ImageHeader> {
+  if (blob.size < 16) invalid();
+  const ftyp = await readBoxHeader(blob, 0, blob.size);
+  if (ftyp.type !== 'ftyp' || ftyp.end - ftyp.start < 8 || ftyp.end - ftyp.start > 4096) invalid();
+  const ftypView = await bytes(blob, ftyp.start, ftyp.end - ftyp.start);
+  const major = tag(ftypView, 0, 4);
+  const brands = [major];
+  for (let i = 8; i + 4 <= ftypView.byteLength; i += 4) brands.push(tag(ftypView, i, 4));
+  if (major === 'avis') throw new ImageError('animated-image');
+  if (!brands.includes('avif') && !brands.includes('avis')) invalid();
+
+  let primaryId: number | undefined;
+  let ispe: { width: number; height: number } | undefined;
+  type AvifProp = { kind: 'ispe'; width: number; height: number } | { kind: 'irot'; angle: number } | { kind: 'imir'; axis: number } | { kind: 'other' };
+  const props: AvifProp[] = [];
+  const associations = new Map<number, number[]>();
+  let firstAssocId: number | undefined;
+
+  let at = ftyp.end;
+  for (let steps = 0; at < blob.size && steps < 256; steps++) {
+    const box = await readBoxHeader(blob, at, blob.size);
+    if (box.type === 'moov' || box.type === 'moof') throw new ImageError('animated-image');
+    if (box.type === 'meta') {
+      if (box.end - box.start < 4) invalid();
+      let mAt = box.start + 4;
+      for (let mSteps = 0; mAt < box.end && mSteps < 256; mSteps++) {
+        const child = await readBoxHeader(blob, mAt, box.end);
+        if (child.type === 'pitm' && child.end - child.start >= 6) {
+          const v = await bytes(blob, child.start, Math.min(8, child.end - child.start));
+          const version = v.getUint8(0);
+          primaryId = version === 0 ? v.getUint16(4) : v.byteLength >= 8 ? v.getUint32(4) : undefined;
+        } else if (child.type === 'iprp') {
+          let pAt = child.start;
+          for (let pSteps = 0; pAt < child.end && pSteps < 64; pSteps++) {
+            const pBox = await readBoxHeader(blob, pAt, child.end);
+            if (pBox.type === 'ipco') {
+              let cAt = pBox.start;
+              for (let cSteps = 0; cAt < pBox.end && cSteps < 256; cSteps++) {
+                const prop = await readBoxHeader(blob, cAt, pBox.end);
+                const len = prop.end - prop.start;
+                if (prop.type === 'ispe' && len >= 12) {
+                  const v = await bytes(blob, prop.start, 12);
+                  props.push({ kind: 'ispe', width: v.getUint32(4), height: v.getUint32(8) });
+                } else if (prop.type === 'irot' && len >= 1) {
+                  const v = await bytes(blob, prop.start, 1);
+                  props.push({ kind: 'irot', angle: v.getUint8(0) & 3 });
+                } else if (prop.type === 'imir' && len >= 1) {
+                  const v = await bytes(blob, prop.start, 1);
+                  props.push({ kind: 'imir', axis: v.getUint8(0) & 1 });
+                } else {
+                  props.push({ kind: 'other' });
+                }
+                cAt = prop.end;
+              }
+            } else if (pBox.type === 'ipma' && pBox.end - pBox.start >= 8 && pBox.end - pBox.start <= 65536) {
+              const v = await bytes(blob, pBox.start, pBox.end - pBox.start);
+              const version = v.getUint8(0);
+              const flags = (v.getUint8(1) << 16) | v.getUint16(2);
+              const entryCount = v.getUint32(4);
+              let off = 8;
+              for (let e = 0; e < entryCount && off + (version < 1 ? 3 : 5) <= v.byteLength; e++) {
+                const itemId = version < 1 ? v.getUint16(off) : v.getUint32(off);
+                off += version < 1 ? 2 : 4;
+                const assocCount = v.getUint8(off++);
+                const list: number[] = [];
+                for (let k = 0; k < assocCount; k++) {
+                  if (flags & 1) {
+                    if (off + 2 > v.byteLength) invalid();
+                    list.push(v.getUint16(off) & 0x7fff);
+                    off += 2;
+                  } else {
+                    if (off + 1 > v.byteLength) invalid();
+                    list.push(v.getUint8(off) & 0x7f);
+                    off += 1;
+                  }
+                }
+                if (firstAssocId === undefined) firstAssocId = itemId;
+                associations.set(itemId, list);
+              }
+            }
+            pAt = pBox.end;
+          }
+        }
+        mAt = child.end;
+      }
+    }
+    at = box.end;
+  }
+
+  const targetId = primaryId ?? firstAssocId;
+  const itemProps = targetId !== undefined ? associations.get(targetId) : undefined;
+  const transforms: ({ kind: 'irot'; angle: number } | { kind: 'imir'; axis: number })[] = [];
+  if (itemProps) {
+    for (const index of itemProps) {
+      const prop = props[index - 1];
+      if (!prop) continue;
+      if (prop.kind === 'ispe' && !ispe) ispe = { width: prop.width, height: prop.height };
+      else if (prop.kind === 'irot' || prop.kind === 'imir') transforms.push(prop);
+    }
+  } else {
+    for (const prop of props) {
+      if (prop.kind === 'ispe' && !ispe) ispe = { width: prop.width, height: prop.height };
+    }
+  }
+  if (!ispe || !ispe.width || !ispe.height) invalid();
+  return { width: ispe.width, height: ispe.height, orientation: composeOrientationMatrix(transforms) };
+}
+
+export async function readHeader(blob: Blob, mime: Extract<ImageMime, 'image/jpeg' | 'image/png' | 'image/webp' | 'image/avif'>): Promise<ImageHeader> {
+  const header = await ({'image/jpeg': jpeg, 'image/png': png, 'image/webp': webp, 'image/avif': avif}[mime])(blob);
   const {width, height} = header;
   if (!width || !height) invalid();
   if (width > sideLimit || height > sideLimit || width > sourceLimit / height) throw new ImageError('image-too-large');
