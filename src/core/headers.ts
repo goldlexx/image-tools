@@ -6,9 +6,11 @@ export const sideLimit = 8192;
 
 export class ImageError extends Error {
   readonly code: ErrorCode;
-  constructor(code: ErrorCode, readonly dimensions?: { width: number; height: number }) {
+  readonly dimensions?: { width: number; height: number };
+  constructor(code: ErrorCode, dimensions?: { width: number; height: number }) {
     super(code);
     this.code = code;
+    if (dimensions) this.dimensions = dimensions;
   }
 }
 
