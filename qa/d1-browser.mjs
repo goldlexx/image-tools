@@ -78,7 +78,7 @@ try {
         assert.equal(await page.locator('html').getAttribute('lang'),lang);assert.equal(await page.locator('.documents-grid .feat-card').count(),14);
         const hrefs=await page.locator('.documents-grid .feat-card').evaluateAll(cards=>cards.map(card=>card.getAttribute('href')));
         const langBase=base+(lang==='en'?'en/':'');
-        assert.deepEqual([...hrefs].sort(),['photo-to-pdf/','documents/pdf-merge/','documents/pdf-split/','documents/pdf-rotate/','documents/pdf-organize/','documents/pdf-to-images/','documents/pdf-text/','documents/pdf-protect/','documents/pdf-unlock/','documents/pdf-compress/','documents/pdf-compress-target/'].map(path=>langBase+path).sort());
+        assert.deepEqual([...hrefs].sort(),['photo-to-pdf/','documents/pdf-merge/','documents/pdf-split/','documents/pdf-rotate/','documents/pdf-organize/','documents/pdf-to-images/','documents/pdf-text/','documents/pdf-protect/','documents/pdf-unlock/','documents/pdf-compress/','documents/pdf-compress-target/','documents/pdf-watermark/','documents/pdf-signature/','documents/pdf-number/'].map(path=>langBase+path).sort());
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         assert.ok(requests.every(r=>r.startsWith(origin+'/')));assert.ok(!requests.some(r=>r.includes('/pdf-engines/')));assert.deepEqual(errors,[]);
         await page.evaluate(async()=>{
