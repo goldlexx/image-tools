@@ -91,7 +91,7 @@ button { cursor: pointer; }
   min-width: 30px; min-height: 28px; padding: 2px 7px;
   border-radius: 4px; font-size: 0.72rem; font-weight: 700;
   color: var(--ink-secondary); text-decoration: none;
-  transition: background-color var(--tr), color var(--tr);
+  /* Keep foreground and background contrast stable during theme changes. */
 }
 .lang-switch__btn:hover { color: var(--ink-primary); }
 .lang-switch__btn[aria-current="true"] {
