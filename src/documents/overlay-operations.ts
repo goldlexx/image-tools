@@ -74,7 +74,7 @@ export async function executeOverlayPdf(job:DocumentRequest,factory:QpdfFactory,
   const stateRef=ctx.register(ctx.obj({Type:'ExtGState',ca:options.opacity,CA:options.opacity}));
   const push=ctx.register(ctx.flateStream('q\n')),pop=ctx.register(ctx.flateStream('Q\n'));
   const name=(key:string)=>PDFName.of(key);
-  function fresh(dict:InstanceType<typeof PDFDict>,prefix:string){
+  function fresh(dict:import('pdf-lib').PDFDict,prefix:string){
    for(let i=0;i<10000;i++){const k=name(prefix+i);if(!dict.has(k))return k;}throw new DocumentError('unsafe-structure');
   }
   for(const [i,item] of options.pages.entries()){
