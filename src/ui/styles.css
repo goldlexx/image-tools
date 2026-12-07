@@ -953,6 +953,10 @@ html[data-theme="dark"] .u-alert--warn { background: #2b1e08; color: #fde68a; bo
   .document-search { display: block; max-width: none; }
   .documents-home .cat-tabs { flex-wrap: wrap; }
 }
+@media (max-width: 480px) {
+  :root[data-direction="documents"] .site-footer__inner { align-items: flex-start; flex-direction: column; }
+  :root[data-direction="documents"] .site-footer__nav { max-width: 100%; gap: 4px 16px; }
+}
 @media (max-width: 767px) { .section-nav__link { min-height: 44px; } }
 @media (max-width: 360px) {
   body:has(#workbench:not([hidden])) .site-header { position: static; }
