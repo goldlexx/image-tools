@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { access, mkdir, readFile, readdir, writeFile, rm } from 'node:fs/promises';
 import { DEFAULT_SITE_ORIGIN, SUPPORT_DONATE_URL, getLocale, localizedToolPath } from '../src/i18n.ts';
-import { categories, tools } from '../src/tools.ts';
+import { tools } from '../src/tools.ts';
 import { icon } from '../src/ui/icons.ts';
+import { renderCatalogCard, renderCategoryTabsHtml } from '../src/ui/catalog.ts';
 import { renderCropSsr, renderToolSeoSection } from '../src/ui/workspace.ts';
 import { base } from './base.mjs';
 import { documentsPath, documentToolPath, activeDocumentTools, isActiveDocumentId } from '../src/documents/registry.ts';
@@ -48,43 +49,13 @@ function setAttrById(html, id, attr, value) {
   });
 }
 
-function renderCatalogCardSsr(tool, featured, lang) {
-  const t = getLocale(lang);
-  const loc = t.tools[tool.id];
-  const badge = `<span class="cat-icon cat-icon--${tool.category}">${icon(tool.icon, featured ? 18 : 17)}</span>`;
-  const href = base.slice(0, -1) + localizedToolPath(tool.id, lang);
-  const link = `href="${href}" data-nav="${tool.id}"`;
-  if (featured) {
-    return `
-    <a class="feat-card" ${link}>
-      <div>
-        <div class="feat-card__top">${badge}<span class="u-badge">${escapeHtml(loc.badge)}</span></div>
-        <h3>${escapeHtml(loc.title)}</h3>
-        <p>${escapeHtml(loc.description)}</p>
-      </div>
-      <span class="feat-card__foot">${escapeHtml(t.openWorkspace)}</span>
-    </a>`;
-  }
-  return `
-    <a class="compact-tile" ${link}>
-      ${badge}
-      <div class="compact-tile__body">
-        <div class="compact-tile__title">${escapeHtml(loc.title)}</div>
-        <div class="compact-tile__meta">${escapeHtml(loc.formats)}</div>
-      </div>
-    </a>`;
-}
-
 function renderHomeSections(html, lang) {
   const t = getLocale(lang);
-  const tabsHtml = categories.map(([id]) => {
-    const count = id === 'all' ? tools.length : tools.filter(tool => tool.category === id).length;
-    return `<button type="button" class="cat-tab" data-cat="${id}" aria-pressed="${id === 'all'}">${escapeHtml(t.categories[id])} (${count})</button>`;
-  }).join('');
+  const tabsHtml = renderCategoryTabsHtml(lang);
   const featured = tools.filter(tool => tool.featured);
   const compact = tools.filter(tool => !tool.featured);
-  const featuredHtml = featured.map(tool => renderCatalogCardSsr(tool, true, lang)).join('');
-  const compactHtml = compact.map(tool => renderCatalogCardSsr(tool, false, lang)).join('');
+  const featuredHtml = featured.map(tool => renderCatalogCard(tool, true, lang, base)).join('');
+  const compactHtml = compact.map(tool => renderCatalogCard(tool, false, lang, base)).join('');
   const faqHtml = `<h2 id="home-faq-title">${escapeHtml(t.faqTitle)}</h2>
     <div class="u-faq__list">
       ${t.homeFaq.map(([q, a]) => `<details class="u-faq__item"><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join('')}

@@ -28,7 +28,9 @@ for (const base of ['/', '/image-tools/']) for (const lang of ['ru', 'en']) {
     assert.ok(html.includes('Content-Security-Policy')); assert.ok(html.includes('no-referrer'));
     assert.ok(html.includes(`href="${base}${lang === 'en' ? 'en/' : ''}photo-to-pdf/"`));
     for (const planned of plannedDocumentTools) assert.ok(!html.includes(`href="${base.slice(0,-1)}${documentToolPath(planned.id,lang)}"`));
-    assert.equal((catalogContent(lang,base).match(/class="feat-card"/g) ?? []).length,14);
+    const catalog = catalogContent(lang,base);
+    assert.equal((catalog.match(/class="feat-card"/g) ?? []).length,4);
+    assert.equal((catalog.match(/class="compact-tile"/g) ?? []).length,10);
     assert.ok(!html.includes('<!--DOCUMENT_'));
   });
   await test(`privacy routing ${base} ${lang}`, () => {

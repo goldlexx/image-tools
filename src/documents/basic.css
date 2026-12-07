@@ -1,5 +1,6 @@
 .doc-tool { padding-block: 20px 36px; display:grid; gap:16px; }
 .doc-tool__heading { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+.doc-tool__heading .subbar__left { flex-wrap:wrap; }
 .doc-tool__heading h1 { margin:0; min-width:0; overflow-wrap:anywhere; }
 .doc-tool__help, .doc-panel { background:var(--bg-surface); border:1px solid var(--border); border-radius:var(--radius-md); padding:16px; min-width:0; }
 .doc-tool__help h2,.doc-panel h2 { font-size:1.05rem; margin:0 0 12px; }
