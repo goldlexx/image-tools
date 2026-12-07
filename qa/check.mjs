@@ -318,9 +318,9 @@ try {
     return (await cache.keys()).map(request => new URL(request.url).pathname);
   });
   assert.ok(cachePaths.every(path => path.startsWith(base)));
-  const expectedOfflinePages = [...allRoutePaths, '/documents/', '/en/documents/', ...['pdf-merge','pdf-split','pdf-rotate','pdf-organize','pdf-to-images','pdf-text','pdf-protect','pdf-unlock','pdf-compress','pdf-compress-target'].flatMap(id=>[`/documents/${id}/`,`/en/documents/${id}/`]), '/favicon.svg', '/THIRD-PARTY-NOTICES.txt','/pdf-engine-manifest.json'].sort();
+  const expectedOfflinePages = [...allRoutePaths, '/documents/', '/en/documents/', ...['pdf-merge','pdf-split','pdf-rotate','pdf-organize','pdf-to-images','pdf-text','pdf-protect','pdf-unlock','pdf-compress','pdf-compress-target','pdf-watermark','pdf-signature','pdf-number'].flatMap(id=>[`/documents/${id}/`,`/en/documents/${id}/`]), '/favicon.svg', '/THIRD-PARTY-NOTICES.txt','/pdf-engine-manifest.json'].sort();
   assert.deepEqual(cachePaths.map(path => path.slice(base.length - 1)).filter(path => !/^\/(assets|fonts)\//.test(path)).sort(), expectedOfflinePages);
-  report.flows.push('Service worker controls production build, 6 offline direct navigations (RU+EN), 48-route cache allowlist and offline HEIC→JPG');
+  report.flows.push('Service worker controls production build, 6 offline direct navigations (RU+EN), 54-route cache allowlist and offline HEIC→JPG');
   await offline.close();
 
   await verifySwUpgrade(dist, base, chrome);
