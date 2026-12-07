@@ -26,6 +26,7 @@
 .doc-options input[type="radio"],.doc-options input[type="checkbox"],.doc-page input { flex:none; width:20px; height:20px; accent-color:var(--accent); margin:3px 0 0; }
 .doc-range-label { display:block; font-weight:700; margin-top:12px; }
 #doc-ranges { display:block; width:100%; min-width:0; padding:10px; margin:6px 0; border:1px solid var(--border-strong); border-radius:var(--radius-sm); color:var(--ink-primary); background:var(--bg-surface); font:inherit; }
+.doc-workflow input::placeholder,.doc-workflow textarea::placeholder { color:var(--ink-muted); opacity:1; }
 #doc-ranges[aria-invalid="true"] { border:2px solid var(--error); }
 #doc-ranges[aria-invalid="true"] ~ #doc-range-feedback { color:var(--error); }
 .doc-angle { border:1px solid var(--border); border-radius:var(--radius-sm); padding:8px 12px !important; min-height:44px !important; }

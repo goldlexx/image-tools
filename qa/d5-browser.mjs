@@ -82,7 +82,7 @@ try{
    await record(name,'keyboard, both themes, mobile and WCAG automated checks',async()=>{
     for(const lang of ['ru','en'])for(const id of overlayDocumentIds){await open(page,id,lang);await pick(page);await page.setViewportSize({width:320,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));for(const theme of ['dark','light']){
      if(await page.locator('html').getAttribute('data-theme')!==theme)await page.locator('#theme-toggle').click();
-     await page.evaluate(axe.source);const result=await page.evaluate(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return window.axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});});assert.deepEqual(result.violations.map(v=>v.id),[]);
+     await page.evaluate(axe.source);const result=await page.evaluate(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return window.axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});});assert.deepEqual(result.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary,checks:n.any.map(c=>({id:c.id,data:c.data}))}))})),[],`${name} ${lang} ${id} ${theme} at 320px`);
     }}
    });
    await record(name,'cancel, repeat and offline engines',async()=>{

@@ -1,6 +1,7 @@
 name: CI
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -10,6 +11,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         base: ['/', '/image-tools/']
     env:
@@ -24,12 +26,14 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run qa
       - name: Verify DOCUMENT TOOLS
         env:
           VITE_YM_ID: '99999999'
         run: |
           npm run build
+          node qa/d5-unit.mjs
+          node qa/d5-engine.mjs
+          node qa/d5-browser.mjs
           node qa/d1-unit.mjs
           node qa/d1-sw-unit.mjs
           node qa/d2-unit.mjs
@@ -38,6 +42,4 @@ jobs:
           node qa/d2-browser.mjs
           node qa/d3-browser.mjs
           node qa/d4-browser.mjs
-          node qa/d5-unit.mjs
-          node qa/d5-engine.mjs
-          node qa/d5-browser.mjs
+      - run: npm run qa
