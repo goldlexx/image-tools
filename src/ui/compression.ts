@@ -1,3 +1,4 @@
+import { triggerDownload } from '../core/download.ts';
 import { trackGoal } from '../core/analytics.ts';
 import { COLLAGE_MIN_FILES } from '../core/collage.ts';
 import { runFile } from '../core/engine.ts';
@@ -962,12 +963,7 @@ export function mountCompression(
     if (aggregateMode) {
       if (!aggregateResult) return;
       if (!aggregateDownloadUrl) aggregateDownloadUrl = URL.createObjectURL(aggregateResult.blob);
-      const anchor = document.createElement('a');
-      anchor.href = aggregateDownloadUrl;
-      anchor.download = aggregateResult.name;
-      document.body.append(anchor);
-      anchor.click();
-      anchor.remove();
+      triggerDownload(aggregateDownloadUrl, aggregateResult.name);
       trackGoal('tool_download', { tool: mode });
       return;
     }
@@ -979,12 +975,7 @@ export function mountCompression(
       url = URL.createObjectURL(result.blob);
       downloadUrls.set(photo, url);
     }
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = result.name;
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
+    triggerDownload(url, result.name);
     trackGoal('tool_download', { tool: mode });
   });
   downloadAll?.addEventListener('click', async () => {
@@ -1005,12 +996,7 @@ export function mountCompression(
       }
       downloadAll.disabled = false;
     }
-    const anchor = document.createElement('a');
-    anchor.href = batchZipUrl;
-    anchor.download = `image-tools-${mode}.zip`;
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
+    triggerDownload(batchZipUrl, `image-tools-${mode}.zip`);
     trackGoal('tool_download', { tool: mode, batch: 'zip', files: readyResults.length });
     render();
   });

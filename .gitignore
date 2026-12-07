@@ -11,3 +11,9 @@ temp-*.jpg
 temp-*.png
 temp-*.webp
 .codex-token-guard/
+# Generated, hash-verified PDF engines (D2 build staging).
+public/pdf-engines/
+public/.pdf-stage-*/
+# D4 QA-only accepted P2 corpus, staged from D4_INPUTS or P2_COMPRESSION_RESEARCH; no duplicate binaries.
+/qa/fixtures/d4/*.pdf
+!/qa/fixtures/d4/photo-flate.pdf

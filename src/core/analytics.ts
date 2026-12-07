@@ -1,3 +1,4 @@
+import { isDocumentPath } from '../documents/privacy.ts';
 import type { ToolId } from '../tools.ts';
 
 export const CONSENT_STORAGE_KEY = 'image-tools.analytics-consent.v1';
@@ -21,7 +22,10 @@ function readCounterId(): number | undefined {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-const counterId = readCounterId();
+const privatePath = (path = typeof location === 'undefined' ? '' : location.pathname) => isDocumentPath(path.split('?')[0], import.meta.env?.BASE_URL ?? '/');
+// Capture the document boundary at startup, even if a future route mistakenly uses pushState.
+const privateRealm = privatePath();
+const counterId = privateRealm ? undefined : readCounterId();
 const initialReferrer = typeof document !== 'undefined' ? document.referrer : '';
 
 let scriptEl: HTMLScriptElement | undefined;
@@ -47,11 +51,11 @@ export function getAnalyticsConsent(): AnalyticsConsentState | null {
 }
 
 function canTrack(): boolean {
-  return Boolean(counterId) && getAnalyticsConsent() === 'allowed';
+  return !privateRealm && !privatePath() && Boolean(counterId) && getAnalyticsConsent() === 'allowed';
 }
 
 function syncMetrica(pathname?: string) {
-  if (!counterId) return;
+  if (!counterId || privateRealm || privatePath() || (pathname && privatePath(pathname))) return;
   if (!canTrack()) {
     pendingGoals.length = 0;
     sentHitUrl = '';
@@ -119,6 +123,7 @@ function syncMetrica(pathname?: string) {
 }
 
 export function setAnalyticsConsent(value: AnalyticsConsentState): AnalyticsConsentState {
+  if (privateRealm || privatePath()) return 'denied';
   try {
     localStorage.setItem(CONSENT_STORAGE_KEY, value);
     storageFailed = false;
@@ -130,6 +135,7 @@ export function setAnalyticsConsent(value: AnalyticsConsentState): AnalyticsCons
 }
 
 export function trackPageView(pathname: string) {
+  if (privateRealm || privatePath() || privatePath(pathname)) return;
   pendingPath = pathname;
   if (!counterId) return;
   if (canTrack()) syncMetrica(pathname);
@@ -139,7 +145,7 @@ export function trackGoal(
   goal: AnalyticsGoal,
   params?: { tool?: ToolId | 'home'; lang?: 'ru' | 'en'; files?: number; batch?: 'zip' },
 ) {
-  if (!counterId || !canTrack()) return;
+  if (privateRealm || privatePath() || params?.tool === 'photo-to-pdf' || !counterId || !canTrack()) return;
   if (!active || !loaded || !window.ym) {
     pendingGoals.push({ goal, params });
     syncMetrica(location.pathname + location.search);

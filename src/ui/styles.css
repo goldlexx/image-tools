@@ -925,3 +925,26 @@ html[data-theme="dark"] .u-alert--warn { background: #2b1e08; color: #fde68a; bo
   body:has(.u-ws-grid--collage) .site-header__inner { gap:4px; }
   body:has(.u-ws-grid--collage) .brand { gap:4px; }
 }
+
+/* GOLDLEXX section navigation (outside the sticky header). */
+.section-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 8px 0; }
+.section-nav__link { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; border-color: var(--border); padding-inline: 16px; }
+.section-nav__link[aria-current="page"] { border-color: var(--accent); }
+.documents-header .brand { min-width: 0; flex-shrink: 1; }
+.documents-header .brand__symbol { color: var(--accent); display: inline-flex; flex: 0 0 auto; }
+.documents-header .brand__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.documents-intro { grid-template-columns: minmax(0, 1fr); }
+.documents-intro .utility-h1 { min-height: 0; }
+.documents-intro .utility-sub { margin-bottom: 0; }
+.documents-home .u-section-title { margin: 0 0 10px; }
+.documents-grid .feat-card { min-height: 142px; }
+.documents-note { color: var(--ink-secondary); margin: 0; }
+@media (max-width: 767px) { .section-nav__link { min-height: 44px; } }
+@media (max-width: 360px) {
+  body:has(#workbench:not([hidden])) .site-header { position: static; }
+}
+.documents-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+[data-doc-files], [data-doc-results] { overflow-wrap: anywhere; }
+[data-doc-results] { display: flex; flex-wrap: wrap; gap: 8px; }
+[data-doc-progress] { width: 100%; accent-color: var(--accent); }
+[data-doc-error] { color: var(--error); }

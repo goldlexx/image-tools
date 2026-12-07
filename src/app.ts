@@ -21,6 +21,9 @@ import { toolRegistry, type Tool, type ToolId } from './tools.ts';
 import { createCatalog } from './ui/catalog.ts';
 import { bindDrop, hydrateIcons, required } from './ui/dom.ts';
 import { icon } from './ui/icons.ts';
+import { applyThemePreference, readInitialTheme, saveThemePreference } from './ui/theme.ts';
+import { isDocumentPath, needsDocumentNavigation } from './documents/privacy.ts';
+import { documentsPath } from './documents/registry.ts';
 import { base, route } from './ui/routes.ts';
 
 interface WorkspaceHandle {
@@ -56,7 +59,7 @@ function setMenu(open: boolean) {
 
 function setTheme(dark: boolean) {
   const t = getLocale(currentLang);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  applyThemePreference(dark);
   required('theme-icon').innerHTML = icon(dark ? 'sun' : 'moon');
   theme.setAttribute('aria-label', dark ? t.themeToLight : t.themeToDark);
   theme.title = t.themeTitle;
@@ -124,6 +127,7 @@ function updateHeadMeta(lang: Lang, tool: Tool | undefined, viewKey: string) {
 }
 
 function renderPrivacyDialog(lang: Lang) {
+  if (isDocumentPath(location.pathname, base)) return;
   const t = getLocale(lang);
   const titleEl = document.getElementById('privacy-dialog-title');
   const bodyEl = document.getElementById('privacy-dialog-body');
@@ -145,6 +149,21 @@ function renderPrivacyDialog(lang: Lang) {
 function applyShellLocale(lang: Lang, tool: Tool | undefined, viewKey: string) {
   const t = getLocale(lang);
   document.documentElement.lang = lang;
+  const privateView = isDocumentPath(location.pathname, base);
+  const sections = required('section-nav');
+  sections.setAttribute('aria-label', lang === 'ru' ? 'Разделы инструментов' : 'Tool sections');
+  const imagesLink = required<HTMLAnchorElement>('section-images');
+  const documentsLink = required<HTMLAnchorElement>('section-documents');
+  imagesLink.href = route('home', lang);
+  imagesLink.textContent = lang === 'ru' ? 'Фото' : 'Images';
+  documentsLink.href = base.slice(0, -1) + documentsPath(lang);
+  documentsLink.textContent = lang === 'ru' ? 'Документы' : 'Documents';
+  imagesLink.toggleAttribute('aria-current', !privateView);
+  if (!privateView) imagesLink.setAttribute('aria-current', 'page');
+  documentsLink.toggleAttribute('aria-current', privateView);
+  if (privateView) documentsLink.setAttribute('aria-current', 'page');
+  required('privacy-settings-btn').hidden = privateView;
+  required('support-link').hidden = privateView;
   required('skip-link').textContent = t.skipLink;
   required('brand-link').setAttribute('aria-label', t.brandAria);
   required('brand-link').setAttribute('href', route('home', lang));
@@ -298,11 +317,11 @@ function applyRenderedView(
     else link.removeAttribute('aria-current');
   });
 
-  trackPageView(location.pathname);
+  if (!isDocumentPath(location.pathname, base)) trackPageView(location.pathname);
 
   if (tool && wsMod) {
     current = wsMod.mountWorkspace(workspace, tool, nextLang);
-    trackGoal('tool_open', { tool: tool.id, lang: nextLang });
+    if (!isDocumentPath(location.pathname, base)) trackGoal('tool_open', { tool: tool.id, lang: nextLang });
   } else if (pendingSwReload && !hasActiveWork()) {
     location.reload();
     return;
@@ -335,6 +354,12 @@ async function render(focus = false, preloadedWs?: WorkspaceModule) {
 }
 
 async function navigate(path: string, focus = true): Promise<void> {
+  // Cross the document boundary with a new browsing document, never pushState.
+  // The destination is served with its own CSP; the old analytics realm is not reused.
+  if (needsDocumentNavigation(location.pathname, path, base)) {
+    location.assign(path);
+    return;
+  }
   const token = ++renderToken;
   const { tool } = resolveRoute(path);
   let wsMod = cachedWorkspaceMod;
@@ -359,14 +384,12 @@ const searchBoxes = catalog.searchBoxes;
 
 hydrateIcons(document);
 required('menu-icon').innerHTML = icon('menu', 20);
-let storedTheme: string | null = null;
-try { storedTheme = localStorage.getItem('image-tools-theme'); } catch { /* Storage can be blocked. */ }
-setTheme(storedTheme ? storedTheme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
+setTheme(readInitialTheme());
 
 theme.addEventListener('click', () => {
   const dark = document.documentElement.dataset.theme !== 'dark';
   setTheme(dark);
-  try { localStorage.setItem('image-tools-theme', dark ? 'dark' : 'light'); } catch { /* Theme still applies to the page. */ }
+  saveThemePreference(dark);
 });
 
 menu.addEventListener('click', () => setMenu(drawer.hidden));
@@ -401,11 +424,13 @@ document.getElementById('privacy-settings-btn')?.addEventListener('click', () =>
   privacyDialog?.showModal();
 });
 document.getElementById('privacy-allow-btn')?.addEventListener('click', () => {
+  if (isDocumentPath(location.pathname, base)) return;
   setAnalyticsConsent('allowed');
   trackPageView(location.pathname);
   renderPrivacyDialog(currentLang);
 });
 document.getElementById('privacy-deny-btn')?.addEventListener('click', () => {
+  if (isDocumentPath(location.pathname, base)) return;
   setAnalyticsConsent('denied');
   renderPrivacyDialog(currentLang);
 });

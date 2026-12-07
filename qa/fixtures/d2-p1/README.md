@@ -1,0 +1,1 @@
+Exact synthetic P1 fixtures, unchanged. SHA256.json is P1's original fixture manifest. The large 6 MiB scan.pdf is deliberately not duplicated in the repository: set D2_P1_FIXTURES to the extracted P1_QPDF_RESEARCH/prototype/fixtures directory for full tests, including the scan. No user documents.
