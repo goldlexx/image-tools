@@ -53,3 +53,7 @@ JPEG, PNG и WebP поддерживаются нативными `createImageBi
 | EXIF 1–8 | Проверять повёрнутые и зеркальные ориентации в нативном и WASM-пути. Координаты обрезки относятся к визуально нормализованному изображению. Удаление EXIF/GPS проверять по выходным сегментам и по сохранению отображаемого положения. [ImageBitmap и ориентация](https://developer.mozilla.org/en-US/docs/Web/API/Window/createImageBitmap) |
 
 Для каждого будущего пакета снимите размер чанков после Vite, p50/p95 на одной и серии фотографий, холодный запуск WASM и пиковую память. Используйте фиксированный набор фото и минимум по одному физическому iPhone и Android, измеряя также отмену и повтор после ошибок.
+
+## D5: fontkit attribution decision
+
+Do not include `@pdf-lib/fontkit` in the dependency tree or the shipped bundle. Upstream attribution for the exact 1.1.1 artifact and some bundled components remains unresolved (https://github.com/Hopding/pdf-lib/discussions/1791 and https://github.com/Hopding/pdf-lib/issues/1793). Rather than reconstruct or invent notices, D5 uses the already shipped local Manrope font subsets and their existing SIL OFL 1.1 notice, `public/fonts/manrope-LICENSE.txt`. Canvas renders only the new text mark, at four samples per physical point, to a transparent PNG; pdf-lib embeds this image. Original PDF text and vector data remain intact. No new npm dependency or font binary is introduced, and no new fontkit attribution obligation arises. The upstream notice question itself is not claimed to be resolved.

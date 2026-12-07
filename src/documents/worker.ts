@@ -1,6 +1,6 @@
 import { DocumentError, documentError, documentLimits, validatePdfInputs, type DocumentCommand, type DocumentEvent } from './contracts.ts';
 import { loadPdfLib, loadQpdfFactory } from './engines.ts';
-import { isSecurityDocumentId } from './registry.ts';
+import { isSecurityDocumentId, isOverlayDocumentId } from './registry.ts';
 import { executeBasicPdf } from './qpdf-operations.ts';
 // A fresh dedicated Worker per operation; diagnostic retained for D1 regression.
 // Each dispatcher run gets a new dedicated Worker; terminate releases parser memory.
@@ -12,6 +12,12 @@ self.addEventListener('message', async (event: MessageEvent<DocumentCommand>) =>
   const emit = (message: DocumentEvent) => self.postMessage(message);
   try {
     if (job.operation !== 'inspect') {
+      if(isOverlayDocumentId(job.operation)){
+        const {factory,wasmUrl}=await loadQpdfFactory();
+        const {executeOverlayPdf}=await import('./overlay-operations.ts');
+        const result=await executeOverlayPdf(job,factory,wasmUrl,progress=>emit({id:job.id,type:'progress',progress}));
+        emit({id:job.id,type:'complete',result});return;
+      }
       if (isSecurityDocumentId(job.operation)) {
         const { factory, wasmUrl } = await loadQpdfFactory();
         const { executeSecurityPdf } = await import('./security-operations.ts');

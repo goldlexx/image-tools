@@ -2,7 +2,7 @@ import type { PlannedDocumentId } from './registry.ts';
 export const MiB = 1024 * 1024;
 // Conservative P1 envelope; individual operations may choose lower limits.
 export const documentLimits = { files: 8, totalBytes: 32 * MiB, pages: 100, resultBytes: 64 * MiB, timeoutMs: 45000 } as const;
-export const errorCodes = ['invalid-pdf','input-limit','page-limit','result-limit','password-required','signed-pdf','unsupported','engine-unavailable','worker-error','timeout','cancelled','busy','failed','invalid-range','acknowledgement-required','unsafe-structure','verification-failed','recovery-required','render-limit','no-text','copy-failed','password-invalid','password-mismatch','not-encrypted','invalid-target'] as const;
+export const errorCodes = ['invalid-pdf','input-limit','page-limit','result-limit','password-required','signed-pdf','unsupported','engine-unavailable','worker-error','timeout','cancelled','busy','failed','invalid-range','acknowledgement-required','unsafe-structure','verification-failed','recovery-required','render-limit','no-text','copy-failed','password-invalid','password-mismatch','not-encrypted','invalid-target','overlay-invalid','overlay-image','overlay-fit'] as const;
 export type DocumentErrorCode = typeof errorCodes[number];
 export class DocumentError extends Error {
   readonly code: DocumentErrorCode;
@@ -15,6 +15,8 @@ export type DocumentStage = 'read' | 'engine' | 'process' | 'verify' | 'export';
 export interface DocumentProgress { stage: DocumentStage; completed: number; total: number | null }
 export interface DocumentArtifact { name: string; blob: Blob; width?: number; height?: number }
 // Options are typed at the operation boundary; no arbitrary CLI command is accepted.
+export interface OverlayStamp { image:Blob; mode:'points'|'percent'; width:number }
+export interface OverlayOptions { pages:readonly {page:number;stamp:number}[]; stamps:readonly OverlayStamp[]; angle:number;opacity:number;x:number;y:number;acknowledge:boolean }
 export interface DocumentOptionsMap {
   inspect: Record<string, never>;
   'pdf-info': Record<string, never>;
@@ -27,9 +29,9 @@ export interface DocumentOptionsMap {
   'pdf-rotate': { pages: readonly number[]; degrees: 90 | 180 | 270; acknowledge: boolean };
   'pdf-protect': { userPassword: string; ownerPassword: string };
   'pdf-unlock': { password: string };
-  'pdf-watermark': { text: string; opacity: number };
-  'pdf-signature': { image: Blob; page: number; x: number; y: number; width: number; height: number };
-  'pdf-number': { start: number };
+  'pdf-watermark': OverlayOptions;
+  'pdf-signature': OverlayOptions;
+  'pdf-number': OverlayOptions;
   'pdf-text': { pages: readonly number[]; separatePages: boolean };
 }
 export type DocumentOperation = PlannedDocumentId | 'inspect' | 'pdf-info';

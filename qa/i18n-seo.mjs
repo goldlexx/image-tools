@@ -18,7 +18,7 @@ export async function verifySeoArtifacts(distDir, base, originUrl) {
   assert.equal(sitemapRes.status, 200, 'sitemap.xml status');
   const sitemapXml = await sitemapRes.text();
   const locCount = (sitemapXml.match(/<loc>/g) ?? []).length;
-  assert.equal(locCount, 48, 'sitemap should list 26 photo and home URLs, 2 document catalogs and 20 PDF tool URLs');
+  assert.equal(locCount, 54, 'sitemap should list 26 photo and home URLs, 2 document catalogs and 26 PDF tool URLs');
   assert.ok(!sitemapXml.includes('<lastmod>'), 'sitemap must omit synthetic per-build lastmod tags');
 
   for (const ogLang of ['ru', 'en']) {

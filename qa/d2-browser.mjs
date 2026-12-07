@@ -45,8 +45,8 @@ async function inspect(page,bytes){return page.evaluate(async({data,base})=>{
  },{data:Array.from(bytes),base});}
 function zipEntries(buffer){let offset=0;const out=[];while(offset+30<=buffer.length&&buffer.readUInt32LE(offset)===0x04034b50){assert.equal(buffer.readUInt16LE(offset+8),0);const size=buffer.readUInt32LE(offset+18),n=buffer.readUInt16LE(offset+26),extra=buffer.readUInt16LE(offset+28);const start=offset+30+n+extra;out.push({name:buffer.subarray(offset+30,offset+30+n).toString('utf8'),bytes:buffer.subarray(start,start+size)});offset=start+size;}assert.equal(buffer.readUInt32LE(offset),0x02014b50);return out;}
 try{
- await record('build complete, approved assets, 48 sitemap URLs and no unfinished routes',async()=>{
-  const sitemap=await(await fetch(root+'sitemap.xml')).text();assert.equal((sitemap.match(/<loc>/g)??[]).length,48);
+ await record('build complete, approved assets, 54 sitemap URLs and no unfinished routes',async()=>{
+  const sitemap=await(await fetch(root+'sitemap.xml')).text();assert.equal((sitemap.match(/<loc>/g)??[]).length,54);
   for(const lang of ['ru','en']){for(const id of basicDocumentIds){const html=await(await fetch(route(id,lang))).text();assert(html.includes(`data-document-tool="${id}"`));assert(html.includes('Content-Security-Policy'));assert(sitemap.includes(documentToolPath(id,lang)));}for(const t of plannedDocumentTools){assert.equal((await fetch(prefix+documentToolPath(t.id,lang))).status,404);assert(!sitemap.includes(documentToolPath(t.id,lang)));}}
   const manifest=JSON.parse(await readFile(resolve(dist,'pdf-engine-manifest.json'),'utf8'));assert.deepEqual([...manifest].sort(),Object.keys(approvedPdfAssets).sort());for(const path of manifest)assert.equal(sha256(await readFile(resolve(dist,'pdf-engines',path))),approvedPdfAssets[path]);
   const sw=await readFile(resolve(dist,'sw.js'),'utf8');for(const name of ['shellPrecache','photoPrecache'])assert(!JSON.parse(new RegExp('^const '+name+' = (\\[.*\\]);$','m').exec(sw)[1]).some(x=>x.includes('/pdf-engines/')));assert.match(sw,/const pdfPackVersion = "[0-9a-f]{16}"/);

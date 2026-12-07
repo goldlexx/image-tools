@@ -38,3 +38,6 @@ jobs:
           node qa/d2-browser.mjs
           node qa/d3-browser.mjs
           node qa/d4-browser.mjs
+          node qa/d5-unit.mjs
+          node qa/d5-engine.mjs
+          node qa/d5-browser.mjs

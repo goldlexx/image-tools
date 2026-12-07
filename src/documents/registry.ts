@@ -23,10 +23,13 @@ export type ExtendedDocumentId = typeof extendedDocumentIds[number];
 export const securityDocumentIds = ['pdf-protect','pdf-unlock','pdf-compress','pdf-compress-target'] as const;
 export type SecurityDocumentId = typeof securityDocumentIds[number];
 export function isSecurityDocumentId(id: string): id is SecurityDocumentId { return (securityDocumentIds as readonly string[]).includes(id); }
-export const activeDocumentIds = [...basicDocumentIds,...extendedDocumentIds,...securityDocumentIds] as const;
+export const overlayDocumentIds = ['pdf-watermark','pdf-signature','pdf-number'] as const;
+export type OverlayDocumentId = typeof overlayDocumentIds[number];
+export function isOverlayDocumentId(id:string):id is OverlayDocumentId {return (overlayDocumentIds as readonly string[]).includes(id);}
+export const activeDocumentIds = [...basicDocumentIds,...extendedDocumentIds,...securityDocumentIds,...overlayDocumentIds] as const;
 export type ActiveDocumentId = typeof activeDocumentIds[number];
 export function isExtendedDocumentId(id: string): id is ExtendedDocumentId { return (extendedDocumentIds as readonly string[]).includes(id); }
-export function isActiveDocumentId(id: string): id is ActiveDocumentId { return isBasicDocumentId(id)||isExtendedDocumentId(id)||isSecurityDocumentId(id); }
+export function isActiveDocumentId(id: string): id is ActiveDocumentId { return isBasicDocumentId(id)||isExtendedDocumentId(id)||isSecurityDocumentId(id)||isOverlayDocumentId(id); }
 export const activeDocumentTools = activeDocumentIds.map(id=>documentTools.find(tool=>tool.id===id)!);
 export const plannedDocumentTools = documentTools.filter(tool => !isActiveDocumentId(tool.id));
 export const documentsPath = (lang: 'ru' | 'en') => lang === 'en' ? '/en/documents/' : '/documents/';
