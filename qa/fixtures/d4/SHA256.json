@@ -1,0 +1,21 @@
+{
+  "alpha.pdf": "43a4ef3f7ef3346fa8b31feef0c36bed4731d1b3a37dc897570a59d5e5d687f8",
+  "color-mask.pdf": "a75f1c076f29adc5acde7755aaed1508a3a673572b7a7ae41756b9e3ae95b3c1",
+  "hidden-text.pdf": "dc3888a442ab7bca552f3bf30dbd9713c7e482ad176d67f9806d9f969ec90f20",
+  "inline.pdf": "ed3d89beff7449da105431bbef863df06a2d32a2c24387cacf994aa4aa3348c7",
+  "jpeg-embedded-icc.pdf": "4327b7f6c3fc4a46da28999c09a29b90b99e093964741227b180699587113a87",
+  "photo-cmyk.pdf": "5f9c372ca800586cc635152d65307eafedbb3135dfec24c31a33eb18b10524a2",
+  "photo-flate.pdf": "f1d952faa9494a2f1aefebd9c656a9b7b64ea5a9ff04a386418faf8a154868f8",
+  "photo-gray.pdf": "c0a08054bc0829570db63c83c728b2ad48b250b26562322a0b8cd9bce79f8456",
+  "photo-icc.pdf": "85df3663115554f036598a8e23a0bc60dd3dfe779f7751c9ddfde0c4083b4eab",
+  "photo-jpeg.pdf": "f8beaae6dc0a85848b30bccc0d2642d21bf86bc638f31973b0d159a6131f6525",
+  "scan-codes.pdf": "9343b00478f5ed90631345e7438992aae20bf5b6e7ecbda2cdc3fadc55475a8c",
+  "scan.pdf": "11ef885c0052afd94d2f0bafb172351b6cec5e65f996a12005a97e8fed5ad3a2",
+  "shared.pdf": "a1df7115aa9370d1118489fc48f19879a4c841b73aa4d3d1723bce8deb77e146",
+  "standard-font.pdf": "fbc0853fd7b8905fbbdb67cac23e7c37f3e4f6c6f0039024d0717c1aa9f33980",
+  "text-dense.pdf": "c37203cc18c59b50eac96172b8f576d7c39e91e6ecf0ecee7b094ddd69ceca95",
+  "tiny-optimized.pdf": "d374b3d69ec9bf21ecab98e09537c459f51263f3945d757365f529ea53aa138c",
+  "unused-object.pdf": "6f12bf8774ca3833fe30fe484d0a6c64712412c20d647d149c2d3089c089edfc",
+  "vary-pages.pdf": "6f4d3271b67c0b3c10e8b92bfcefa8b02c2aaa591a1eaba1106043403cad473e",
+  "vectors.pdf": "e2163658d8c99bf98253bacba8c9eecf7341cc50e8a3b150d98d51ac33ca1bfe"
+}

@@ -1,12 +1,19 @@
 import { createHash } from 'node:crypto';
-import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, readdir, writeFile, rm } from 'node:fs/promises';
 import { DEFAULT_SITE_ORIGIN, SUPPORT_DONATE_URL, getLocale, localizedToolPath } from '../src/i18n.ts';
 import { categories, tools } from '../src/tools.ts';
 import { icon } from '../src/ui/icons.ts';
 import { renderCropSsr, renderToolSeoSection } from '../src/ui/workspace.ts';
 import { base } from './base.mjs';
+import { documentsPath, documentToolPath, activeDocumentTools, isActiveDocumentId } from '../src/documents/registry.ts';
+import { renderDocumentHtml, sectionLinks } from '../src/documents/catalog.ts';
+import { documentPrivacyHead } from '../src/documents/privacy.ts';
+import { verifiedPdfAssets, approvedPdfAssets } from './pdf-assets.mjs';
 
 const dist = new URL('../dist/', import.meta.url);
+// Refuse any production build whose accepted engine pack is missing.
+const verifiedEngines = await verifiedPdfAssets(new URL('pdf-engines/', dist));
+if (verifiedEngines.length !== Object.keys(approvedPdfAssets).length) throw new Error('D2 requires both approved PDF engines. Run npm run build to stage them.');
 const origin = (process.env.SITE_ORIGIN || DEFAULT_SITE_ORIGIN).replace(/\/$/, '');
 const googleVerification = (process.env.GOOGLE_SITE_VERIFICATION || '').trim();
 const yandexVerification = (process.env.YANDEX_VERIFICATION || '').trim();
@@ -206,6 +213,11 @@ function applyLocaleToShell(html, lang, tool, isNotFound = false) {
   out = setAttrById(out, 'support-link', 'title', t.footerSupportTitle);
   out = replaceElementInnerById(out, 'support-link-text', escapeHtml(t.footerSupport));
 
+  out = out.replace(/<nav class="container section-nav"[^>]*>[\s\S]*?<\/nav>/, sectionLinks(lang, base, tool?.id === 'photo-to-pdf' ? 'documents' : 'images'));
+  if (tool?.id === 'photo-to-pdf') {
+    out = out.replace('id="privacy-settings-btn"', 'id="privacy-settings-btn" hidden')
+      .replace('id="support-link"', 'id="support-link" hidden');
+  }
   out = renderHomeSections(out, lang);
 
   if (tool && !isNotFound) {
@@ -343,7 +355,9 @@ function buildSeoHead(lang, tool, isNotFound = false) {
 function buildPageHtml(shellTemplate, lang, tool, isNotFound = false) {
   const localized = applyLocaleToShell(shellTemplate, lang, tool, isNotFound);
   const headMeta = buildSeoHead(lang, tool, isNotFound);
-  return localized.replace('</head>', `  ${headMeta}\n</head>`);
+  const protectedHtml = tool?.id === 'photo-to-pdf' ? localized.replace(/(<head[^>]*>)/i, '$1' + documentPrivacyHead) : localized;
+  if (tool?.id === 'photo-to-pdf' && !protectedHtml.includes('Content-Security-Policy')) throw new Error('Private Photo to PDF CSP missing');
+  return protectedHtml.replace('</head>', `  ${headMeta}\n</head>`);
 }
 
 const cleanShell = stripBaseHeadMeta(rawHtml);
@@ -368,14 +382,37 @@ for (const lang of ['ru', 'en']) {
   }
 }
 
+const documentsTemplate = await readFile(new URL('documents.html', dist), 'utf8');
+for (const lang of ['ru', 'en']) {
+  const relDir = (lang === 'en' ? 'en/' : '') + 'documents/';
+  const urlPath = base.slice(0, -1) + documentsPath(lang);
+  await mkdir(new URL(relDir, dist), { recursive: true });
+  const html = renderDocumentHtml(documentsTemplate, lang, base, origin);
+  if (!html.includes('Content-Security-Policy') || !html.includes('documents-tools-heading')) throw new Error('Document template markers missing');
+  await writeFile(new URL(relDir + 'index.html', dist), html);
+  precache.set(urlPath, relDir + 'index.html');
+  sitemapEntries.push({ id: 'documents', lang, urlPath });
+  for (const tool of activeDocumentTools) {
+    const id=tool.id; if(!isActiveDocumentId(id)) throw new Error('Invalid public PDF route');
+    const path=base.slice(0,-1)+documentToolPath(id,lang);
+    const dir=relDir+id+'/';
+    await mkdir(new URL(dir,dist),{recursive:true});
+    const html=renderDocumentHtml(documentsTemplate,lang,base,origin,id);
+    if(!html.includes('Content-Security-Policy')||!html.includes(`data-document-tool="${id}"`))throw new Error('Document tool template markers missing');
+    await writeFile(new URL(dir+'index.html',dist),html);
+    precache.set(path,dir+'index.html');sitemapEntries.push({id,lang,urlPath:path});
+  }
+}
+await rm(new URL('documents.html', dist));
 await writeFile(new URL('404.html', dist), buildPageHtml(cleanShell, 'ru', undefined, true));
 
 const robotsTxt = `User-agent: *\nAllow: /\n\nSitemap: ${origin}${base}sitemap.xml\n`;
 await writeFile(new URL('robots.txt', dist), robotsTxt);
 
 const sitemapUrls = sitemapEntries.map(({ id, lang, urlPath }) => {
-  const ruHref = origin + base.slice(0, -1) + localizedToolPath(id, 'ru');
-  const enHref = origin + base.slice(0, -1) + localizedToolPath(id, 'en');
+  const pathFor = l => id === 'documents' ? documentsPath(l) : isActiveDocumentId(id) ? documentToolPath(id,l) : localizedToolPath(id, l);
+  const ruHref = origin + base.slice(0, -1) + pathFor('ru');
+  const enHref = origin + base.slice(0, -1) + pathFor('en');
   const loc = origin + urlPath;
   const priority = id === 'home' ? (lang === 'ru' ? '1.0' : '0.9') : '0.8';
   return `  <url>
@@ -401,16 +438,41 @@ for (const staticFile of ['favicon.svg', 'THIRD-PARTY-NOTICES.txt']) {
   } catch { /* Optional static asset missing. */ }
 }
 
+// Keep the full existing photo cache (including existing pdf-lib for Photo to PDF).
+// Eager entry chunks, their CSS and fonts belong to the shell. Dynamic chunks and
+// codecs remain in the legacy photo group. Newly staged PDF engines are separate.
+await writeFile(new URL('pdf-engine-manifest.json',dist),JSON.stringify(verifiedEngines));
+precache.set(base+'pdf-engine-manifest.json','pdf-engine-manifest.json');
+const shellPrecache = new Map(precache);
+const photoPrecache = new Map();
+const manifest = JSON.parse(await readFile(new URL('.vite/manifest.json', dist), 'utf8'));
+const eagerAssets = new Set();
+const seen = new Set();
+function visit(key) {
+  if (seen.has(key)) return;
+  seen.add(key);
+  const chunk = manifest[key];
+  if (!chunk) throw new Error('Missing Vite manifest entry: ' + key);
+  if (chunk.file) eagerAssets.add(chunk.file);
+  for (const item of [...(chunk.css ?? []), ...(chunk.assets ?? [])]) eagerAssets.add(item);
+  for (const imported of chunk.imports ?? []) visit(imported);
+}
+for (const [key, chunk] of Object.entries(manifest)) if (chunk.isEntry) visit(key);
 for (const folder of ['assets', 'fonts']) {
   for (const name of (await readdir(new URL(folder + '/', dist))).sort()) {
     if (!/\.(css|js|wasm|woff2)$/.test(name)) continue;
     const path = folder + '/' + name;
-    precache.set(base + path, path);
+    (folder === 'fonts' || eagerAssets.has(path) ? shellPrecache : photoPrecache).set(base + path, path);
   }
 }
-
+await rm(new URL('.vite/', dist), { recursive: true, force: true });
+const pdfLazy = new Map(verifiedEngines.map(file => [base + 'pdf-engines/' + file, 'pdf-engines/' + file]));
 const worker = await readFile(new URL('./sw.template.js', import.meta.url), 'utf8');
+// Keep an identical approved pack available across HTML/CSS/JS-only updates.
+const packHash=createHash('sha256');
+for(const name of verifiedEngines)packHash.update(name).update(approvedPdfAssets[name]);
+const pdfPackVersion=packHash.digest('hex').slice(0,16);
 const hash = createHash('sha256').update(worker);
-for (const [url, file] of precache) hash.update(url).update(await readFile(new URL(file, dist)));
+for (const [url, file] of [...shellPrecache, ...photoPrecache, ...pdfLazy]) hash.update(url).update(await readFile(new URL(file, dist)));
 await writeFile(new URL('sw.js', dist),
-  `const version = "${hash.digest('hex').slice(0, 16)}";\nconst precache = ${JSON.stringify([...precache.keys()])};\n${worker}`);
+  `const version = "${hash.digest('hex').slice(0, 16)}";\nconst shellPrecache = ${JSON.stringify([...shellPrecache.keys()])};\nconst photoPrecache = ${JSON.stringify([...photoPrecache.keys()])};\nconst pdfLazy = ${JSON.stringify([...pdfLazy.keys()])};\nconst pdfPackVersion = "${pdfPackVersion}";\n${worker}`);

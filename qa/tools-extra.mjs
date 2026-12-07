@@ -33,8 +33,8 @@ export async function verifyToolsExtra(page, url, resultDir) {
 
   // 2. Crop tool: DEF-F2 keyboard Arrow nudge + pointer drag + processing
   await page.goto(url + '/crop/');
-  await page.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/exif-1.jpg'));
   await page.locator('#crop-width').waitFor();
+  await page.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/exif-1.jpg'));
   // DEF-F3: single-input tool must not show duplicate replace-photo button
   assert.equal(await page.locator('#replace-photo').isHidden(), true);
 

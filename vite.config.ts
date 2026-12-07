@@ -1,9 +1,32 @@
+import { resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { defineConfig } from 'vite';
 import { base } from './scripts/base.mjs';
+import { activeDocumentTools, documentsPath, documentToolPath, isActiveDocumentId } from './src/documents/registry.ts';
+import { renderDocumentHtml } from './src/documents/catalog.ts';
 
 export default defineConfig({
   base,
+  build: { manifest: true, rollupOptions: { input: { index: resolve(import.meta.dirname, 'index.html'), documents: resolve(import.meta.dirname, 'documents.html') } } },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['@jsquash/avif'] },
   css: { postcss: { plugins: [] } },
+  plugins: [{
+    name: 'documents-catalog-dev',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const path = (req.url ?? '').split('?')[0];
+        const lang=path.startsWith(base+'en/')?'en':'ru';
+        const prefix=base.slice(0,-1);
+        const tool=activeDocumentTools.find(t=>path===prefix+documentToolPath(t.id,lang))?.id;
+        if(path!==prefix+documentsPath(lang)&&(!tool||!isActiveDocumentId(tool)))return next();
+        try {
+          const template = await readFile(resolve(import.meta.dirname, 'documents.html'), 'utf8');
+          const html = renderDocumentHtml(template, lang, base, 'http://' + (req.headers.host ?? 'localhost'),tool&&isActiveDocumentId(tool)?tool:undefined);
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.end(await server.transformIndexHtml(path, html));
+        } catch (error) { next(error); }
+      });
+    },
+  }],
 });

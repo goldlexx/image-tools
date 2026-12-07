@@ -7,17 +7,21 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
+    "dev": "node scripts/stage-release-pdf-engines.mjs && vite --host 127.0.0.1",
     "check": "tsc --noEmit",
-    "build": "npm run check && vite build && node scripts/static.mjs",
+    "build": "node scripts/stage-release-pdf-engines.mjs && npm run check && vite build && node scripts/static.mjs",
     "preview": "vite preview --host 127.0.0.1",
-    "qa": "npm run build && node qa/check.mjs"
+    "qa": "npm run build && node qa/check.mjs",
+    "qa:d2": "node qa/d2-unit.mjs && node qa/d2-engine.mjs && node qa/d2-browser.mjs",
+    "qa:d3": "node qa/d3-unit.mjs && node qa/d3-engine.mjs && node qa/d3-browser.mjs",
+    "qa:d4": "node qa/d4-unit.mjs && node qa/d4-engine.mjs && node qa/d4-browser.mjs"
   },
   "devDependencies": {
     "axe-core": "4.14.1",
     "playwright": "1.65.2",
     "typescript": "5.9.3",
-    "vite": "6.4.6"
+    "vite": "6.4.6",
+    "pdfjs-dist": "6.5.438"
   },
   "dependencies": {
     "@jsquash/avif": "^2.1.1",

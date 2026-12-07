@@ -1,0 +1,40 @@
+import type { Lang } from '../i18n.ts';
+import type { ActiveDocumentId } from './registry.ts';
+export const basicCopy: Record<Lang, Record<ActiveDocumentId, { title:string; description:string; action:string; how:string }>> = {
+  ru: {
+    'pdf-protect': {title:'Защита PDF паролем',description:'Зашифруйте PDF на устройстве с помощью AES-256 Revision 6.',action:'Защитить PDF',how:'Добавьте PDF, задайте и подтвердите пароль открытия. Сохраните отдельный пароль владельца, затем скачайте защищённый файл.'},
+    'pdf-unlock': {title:'Снятие известного пароля PDF',description:'Снимите шифрование PDF, если знаете пароль.',action:'Снять пароль',how:'Добавьте защищённый PDF, введите известный пароль и скачайте новый незашифрованный файл.'},
+    'pdf-compress': {title:'Сжать PDF',description:'Уменьшите PDF без растрирования страниц. По умолчанию сохраняется качество изображений.',action:'Сжать PDF',how:'Выберите PDF и режим сжатия. Сравните фактические размеры и скачайте проверенный результат.'},
+    'pdf-compress-target': {title:'Сжать PDF до заданного размера',description:'Задайте максимальный размер в КиБ или МиБ. Сервис проверит результат в байтах.',action:'Сжать до размера',how:'Выберите PDF, задайте максимальный размер и при необходимости разрешите JPEG-сжатие. Если цель недостижима, получите честное сообщение и лучший проверенный вариант.'},
+    'pdf-organize': {title:'Организация страниц PDF',description:'Переставляйте, удаляйте, дублируйте и поворачивайте страницы без растрирования.',action:'Сохранить PDF',how:'Добавьте PDF, выберите страницы и расположите их в нужном порядке. Скачайте новый файл.'},
+    'pdf-to-images': {title:'PDF в JPG/PNG',description:'Сохраните выбранные страницы PDF как изображения JPG или PNG с заданным разрешением.',action:'Конвертировать',how:'Выберите PDF, страницы, формат и DPI. Скачайте изображения по отдельности или одним ZIP.'},
+    'pdf-text': {title:'Извлечение текста из PDF',description:'Извлеките текстовый слой PDF на русском и английском языках, скопируйте или скачайте TXT.',action:'Извлечь текст',how:'Выберите страницы, извлеките текст, просмотрите и скопируйте его либо скачайте TXT.'},
+    'pdf-merge': { title:'Объединить PDF', description:'Соберите несколько PDF в один файл, сохранив текст, изображения и размеры страниц.', action:'Объединить PDF', how:'Добавьте от двух PDF, расположите их в нужном порядке и скачайте объединённый документ.' },
+    'pdf-split': { title:'Разделить PDF', description:'Извлеките страницы или сохраните отдельные диапазоны PDF. Без преобразования в изображения.', action:'Разделить PDF', how:'Выберите PDF и задайте диапазоны. Скачайте один PDF или несколько документов в ZIP.' },
+    'pdf-rotate': { title:'Поворот страниц PDF', description:'Поверните отдельные страницы или весь PDF на 90, 180 или 270 градусов без растрирования.', action:'Сохранить поворот', how:'Выберите PDF, отметьте нужные страницы и угол. Миниатюры покажут предполагаемую ориентацию.' },
+  },
+  en: {
+    'pdf-protect': {title:'Protect PDF with a password',description:'Encrypt a PDF locally with AES-256 Revision 6.',action:'Protect PDF',how:'Add a PDF, enter and confirm the opening password. Save the separate owner password, then download the encrypted file.'},
+    'pdf-unlock': {title:'Remove a known PDF password',description:'Remove PDF encryption when you know the password.',action:'Remove password',how:'Add an encrypted PDF, enter the known password and download a new unencrypted copy.'},
+    'pdf-compress': {title:'Compress PDF',description:'Reduce PDF size without rasterizing pages. Image quality is retained by default.',action:'Compress PDF',how:'Choose a PDF and compression mode. Compare actual file sizes and download the verified result.'},
+    'pdf-compress-target': {title:'Compress PDF to a target size',description:'Set a maximum size in KiB or MiB. The result is checked in bytes.',action:'Compress to target',how:'Choose a PDF, set a maximum size and optionally permit JPEG compression. If the target cannot be reached, see the best verified alternative and its actual size.'},
+    'pdf-organize': {title:'Organize PDF pages',description:'Reorder, remove, duplicate and rotate pages without rasterizing.',action:'Save PDF',how:'Add a PDF, select pages and arrange them in the required order. Download a new file.'},
+    'pdf-to-images': {title:'PDF to JPG/PNG',description:'Save selected PDF pages as JPG or PNG images at the chosen resolution.',action:'Convert',how:'Choose a PDF, pages, format and DPI. Download images individually or as a ZIP.'},
+    'pdf-text': {title:'Extract PDF text',description:'Extract Russian and English text layers, copy the text or download TXT.',action:'Extract text',how:'Select pages, extract the text, preview it and copy or download TXT.'},
+    'pdf-merge': { title:'Merge PDF', description:'Combine multiple PDFs into one while retaining text, images and page sizes.', action:'Merge PDF', how:'Add at least two PDFs, arrange them in order and download the merged document.' },
+    'pdf-split': { title:'Split PDF', description:'Extract pages or save separate PDF ranges without converting pages to images.', action:'Split PDF', how:'Choose a PDF and enter ranges. Download one PDF or several documents in a ZIP.' },
+    'pdf-rotate': { title:'Rotate PDF pages', description:'Rotate selected pages or the entire PDF by 90, 180 or 270 degrees without rasterizing.', action:'Save rotation', how:'Choose a PDF, select pages and an angle. Thumbnails preview the expected orientation.' },
+  },
+};
+export const pageOperationWarning = {
+  ru:'Закладки, формы и внутренние ссылки могут измениться или потерять работоспособность. При объединении не гарантируется перенос закладок дополнительных файлов; при разделении ссылки на исключённые страницы могут не работать. Не обрабатываем PDF с обнаруженной цифровой подписью, шифрованием или неподдерживаемой сложной структурой. Сохраняйте оригинал.',
+  en:'Bookmarks, forms and internal links may change or stop working. Merging may omit bookmarks from additional files; splitting may leave links to excluded pages unresolved. PDFs with detected digital signatures, encryption or unsupported complex structures are rejected. Keep the original.',
+};
+
+export function toolWarning(id:ActiveDocumentId,lang:Lang):string {
+ if(id==='pdf-protect'||id==='pdf-unlock')return lang==='ru'?'Подписанные PDF и неподдерживаемые сложные структуры не переписываются. Храните оригинал. Шифрование не обеспечивает абсолютной защиты от копирования после открытия документа. Пароли не сохраняются сервисом.':'Signed PDFs and unsupported complex structures are not rewritten. Keep the original. Encryption cannot absolutely prevent copying after opening a document. The service does not store passwords.';
+ if(id==='pdf-compress'||id==='pdf-compress-target')return lang==='ru'?'Страницы не растрируются. JPEG-сжатие с потерями применяется только по вашему выбору и при безопасной структуре изображений. Минимальный размер не гарантируется. Подписанные и зашифрованные PDF не переписываются.':'Pages are not rasterized. Lossy JPEG compression is used only if you choose it and image structure permits it. A minimum size is not guaranteed. Signed and encrypted PDFs are not rewritten.';
+ if(id==='pdf-text')return lang==='ru'?'Извлекается существующий текстовый слой. OCR отсутствует; порядок колонок, таблицы и оформление могут отличаться.':'Extracts existing text layers only. No OCR; column order, tables and formatting may differ.';
+ if(id==='pdf-to-images')return lang==='ru'?'Рендерится видимая область страницы: текст, ссылки и формы не остаются редактируемыми. JPG имеет белый фон; PNG сохраняет прозрачность. Выбранный DPI определяет размеры в пикселях, а не гарантированную запись DPI в метаданных.':'Renders the visible page area: text, links and forms are not editable in the output. JPG has a white background; PNG retains transparency. DPI determines pixel dimensions, not guaranteed DPI metadata.';
+ return pageOperationWarning[lang];
+}

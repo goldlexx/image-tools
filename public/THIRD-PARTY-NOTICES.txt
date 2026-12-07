@@ -1230,3 +1230,7 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+DOCUMENT TOOLS — D2
+PDF.js / pdfjs-dist 6.5.438, Apache-2.0: pdf-engines/pdfjs/LICENSE and associated font, CMap and WASM notices in the same component directory. Source: https://github.com/mozilla/pdf.js
+QPDF 12.4.3, Apache-2.0: pdf-engines/engine/notices/QPDF-LICENSE.txt and QPDF-NOTICE.md; zlib, IJG JPEG and Emscripten/LLVM/musl notices alongside these files. Sources and reproduction recipe: vendor/qpdf/README.md in the repository. The distributed component is the accepted unmodified P1 worker build.

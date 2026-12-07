@@ -1,0 +1,3 @@
+# D4 accepted P2 corpus
+
+`corpus.json` points to the exact synthetic P2 test documents; hash-identical P1 fixtures already in the repository are reused. The remaining PDF files are intentionally not committed or duplicated in the D4 patches. Run `python qa/d4-prepare-fixtures.py /path/to/D4_INPUTS.zip` (or `P2_COMPRESSION_RESEARCH.zip`) from the project root. Every staged PDF is SHA-256 verified against `SHA256.json` and every reused PDF against its corresponding accepted P2 archive entry. The accepted P1/P2 notices remain in those supplied research archives; test assets are not published by Vite. Additional synthetic legacy encryption fixtures are created locally by `python qa/d4-legacy.py` (pypdf, QA only).

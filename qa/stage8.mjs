@@ -175,20 +175,39 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   assert.ok(await page.locator('#compression-error').isHidden(), engine + ' remove-exif error');
 
   const dl = async () => {
-    const p = page.waitForEvent('download', { timeout: 5000 }).catch(() => undefined);
-    await page.locator('#compress-download').click();
-    return p;
-  };
-  const readDownloaded = async (item) => {
-    if (item) return { name: item.suggestedFilename(), bytes: await readFile(await item.path()) };
-    return null;
+    if(engine==='firefox')await page.evaluate(()=>{
+      window.stage8Link=undefined;
+      document.addEventListener('click',function capture(event){
+        if(!event.target.matches('a[download]'))return;
+        window.stage8Link={name:event.target.download,url:event.target.href};
+        if(event.target.download.endsWith('.webp'))event.preventDefault();
+        document.removeEventListener('click',capture,true);
+      },true);
+    });
+    const button=page.locator('#compress-download');
+    if(engine==='firefox')await button.focus();
+    const [item]=await Promise.all([
+      page.waitForEvent('download',{timeout:5000}).catch(()=>undefined),
+      engine==='firefox'?page.keyboard.press('Enter'):button.click()
+    ]);
+    if(item)return {name:item.suggestedFilename(),bytes:await readFile(await item.path())};
+    // The Firefox Windows runner can stall on WebP navigation. Validate the real download link and Blob.
+    if(engine!=='firefox')return null;
+    const link=await page.evaluate(async()=>{
+      const link=window.stage8Link;
+      if(!link?.name.endsWith('.webp')||!link.url.startsWith('blob:'))return null;
+      const response=await fetch(link.url);
+      if(!response.ok)throw Error('Missing local WebP download');
+      return {name:link.name,bytes:Array.from(new Uint8Array(await response.arrayBuffer()))};
+    });
+    return link?{name:link.name,bytes:Buffer.from(link.bytes)}:null;
   };
 
   // Check item 0: JPEG with EXIF/GPS/XMP/IPTC/COM + ICC
   await page.locator('#queue-tabs .q-tab').nth(0).click();
   assert.match(await page.locator('#result-quality').innerText(), /Без перекодирования/);
   assert.match(await page.locator('#result-quality').innerText(), /ICC сохранён/);
-  const jpgOut = await readDownloaded(await dl());
+  const jpgOut = await dl();
   assert.ok(jpgOut && /-clean\.jpg$/.test(jpgOut.name));
   const jpgOutHeader = await readHeader(new Blob([jpgOut.bytes], { type: 'image/jpeg' }), 'image/jpeg');
   assert.deepEqual([jpgOutHeader.width, jpgOutHeader.height, jpgOutHeader.orientation], [jpgOrigHeader.width, jpgOrigHeader.height, 1]);
@@ -199,7 +218,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   // Check item 1: PNG with eXIf/tEXt/iTXt/tIME + sRGB + alpha
   await page.locator('#queue-tabs .q-tab').nth(1).click();
   assert.match(await page.locator('#result-quality').innerText(), /Без перекодирования/);
-  const pngOut = await readDownloaded(await dl());
+  const pngOut = await dl();
   assert.ok(pngOut && /-clean\.png$/.test(pngOut.name));
   const pngOutHeader = await readHeader(new Blob([pngOut.bytes], { type: 'image/png' }), 'image/png');
   assert.deepEqual([pngOutHeader.width, pngOutHeader.height, pngOutHeader.orientation], [pngOrigHeader.width, pngOrigHeader.height, 1]);
@@ -212,7 +231,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   // Check item 2: WebP with VP8X + EXIF + XMP + ICCP + alpha
   await page.locator('#queue-tabs .q-tab').nth(2).click();
   assert.match(await page.locator('#result-quality').innerText(), /Без перекодирования/);
-  const webpOut = await readDownloaded(await dl());
+  const webpOut = await dl();
   assert.ok(webpOut && /-clean\.webp$/.test(webpOut.name));
   const webpOutHeader = await readHeader(new Blob([webpOut.bytes], { type: 'image/webp' }), 'image/webp');
   assert.deepEqual([webpOutHeader.width, webpOutHeader.height, webpOutHeader.orientation], [webpOrigHeader.width, webpOrigHeader.height, 1]);
@@ -229,7 +248,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   await page.locator('#queue-tabs .q-tab').nth(3).click();
   assert.match(await page.locator('#result-quality').innerText(), /Поворот EXIF/);
   assert.match(await page.locator('#size-warning').innerText(), /EXIF-ориентацию/);
-  const rotOut = await readDownloaded(await dl());
+  const rotOut = await dl();
   assert.ok(rotOut);
   const rotOutHeader = await readHeader(new Blob([rotOut.bytes], { type: 'image/jpeg' }), 'image/jpeg');
   assert.deepEqual([rotOutHeader.width, rotOutHeader.height, rotOutHeader.orientation], [exif6OrigHeader.height, exif6OrigHeader.width, 1]);
@@ -245,7 +264,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   await page.locator('#compress-start').click();
   await page.waitForFunction(() => /Готово 5 из 5/.test(document.querySelector('#compression-state').textContent));
   await page.locator('#queue-tabs .q-tab').nth(0).click();
-  const jpgNoIcc = await readDownloaded(await dl());
+  const jpgNoIcc = await dl();
   assert.ok(jpgNoIcc);
   const noIccCheck = await inspectMetadataPresence(new Blob([jpgNoIcc.bytes], { type: 'image/jpeg' }), 'image/jpeg');
   assert.equal(noIccCheck.hasIcc, false);
@@ -332,7 +351,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   await page.locator('#compress-start').click();
   await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
   assert.ok(await page.locator('#compression-error').isHidden());
-  const collagePng = await readDownloaded(await dl());
+  const collagePng = await dl();
   assert.ok(collagePng && collagePng.name === 'collage.png');
   const collagePngHdr = await readHeader(new Blob([collagePng.bytes], { type: 'image/png' }), 'image/png');
   assert.ok(collagePngHdr.width > collagePngHdr.height, 'Horizontal collage must be wider than tall');
@@ -364,7 +383,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   await page.locator('[data-collage-format="image/webp"]').click();
   await page.locator('#compress-start').click();
   await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
-  const collageWebp = await readDownloaded(await dl());
+  const collageWebp = await dl();
   assert.ok(collageWebp && collageWebp.name === 'collage.webp');
   const collageWebpHdr = await readHeader(new Blob([collageWebp.bytes], { type: 'image/webp' }), 'image/webp');
   assert.ok(collageWebpHdr.height > collageWebpHdr.width, 'Vertical collage must be taller than wide');
@@ -375,7 +394,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   await page.locator('[data-collage-format="image/jpeg"]').click();
   await page.locator('#compress-start').click();
   await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
-  const collageJpg = await readDownloaded(await dl());
+  const collageJpg = await dl();
   assert.ok(collageJpg && collageJpg.name === 'collage.jpg');
   const collageJpgHdr = await readHeader(new Blob([collageJpg.bytes], { type: 'image/jpeg' }), 'image/jpeg');
   assert.ok(collageJpgHdr.width > 0 && collageJpgHdr.height > 0);
@@ -404,7 +423,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   await page.locator('#collage-redo').click();
   await page.locator('#compress-start').click();
   await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
-  const featured = await readDownloaded(await dl());
+  const featured = await dl();
   assert.ok(featured);
   const featuredHeader = await readHeader(new Blob([featured.bytes], {type:'image/png'}), 'image/png');
   assert.equal(featuredHeader.width, featuredHeader.height);
@@ -419,7 +438,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   await page.locator('#collage-texture-color').fill('#000000');
   await page.locator('#compress-start').click();
   await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
-  const texture = await readDownloaded(await dl());
+  const texture = await dl();
   assert.ok(texture);
   const texturePixels = await decodeImagePixels(page, texture.bytes, 'image/png');
   const firstRow = Array.from({length: texturePixels.width}, (_,x)=>texturePixels.pixels[x*4]);
@@ -434,7 +453,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   assert.equal(await page.locator('#collage-bg-photo').inputValue(), '2');
   await page.locator('#compress-start').click();
   await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
-  const photoBackground = await readDownloaded(await dl());
+  const photoBackground = await dl();
   assert.ok(photoBackground);
   const photoPixels = await decodeImagePixels(page, photoBackground.bytes, 'image/png');
   assert.deepEqual(photoPixels.pixels.slice(0, 4), [0, 0, 255, 255], 'Selected blue photo must fill the outer margin');
@@ -442,7 +461,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   assert.ok(await page.locator('[data-collage-format="image/jpeg"]').isDisabled());
   await page.locator('#compress-start').click();
   await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
-  const transparent = await readDownloaded(await dl());
+  const transparent = await dl();
   assert.ok(transparent);
   const transparentPixels = await decodeImagePixels(page, transparent.bytes, 'image/png');
   assert.equal(transparentPixels.pixels[3], 0, 'Outer margin remains transparent');
@@ -458,7 +477,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   await page.locator('[data-collage-layout="diagonal"]').click();
   await page.locator('#compress-start').click();
   await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
-  const diagonal = await readDownloaded(await dl());
+  const diagonal = await dl();
   assert.ok(diagonal);
   const diagonalPixels = await decodeImagePixels(page, diagonal.bytes, 'image/png');
   const diagonalSample = (x,y) => {
@@ -478,7 +497,7 @@ export async function verifyStage8(page, url, engine, resultDir, axeCheck) {
   await page.locator('#collage-shape').selectOption('ellipse');
   await page.locator('#compress-start').click();
   await page.waitForFunction(() => /Коллаж готов/.test(document.querySelector('#compression-state').textContent));
-  const shaped = await readDownloaded(await dl());
+  const shaped = await dl();
   assert.ok(shaped);
   const shapePixels = await decodeImagePixels(page, shaped.bytes, 'image/png');
   assert.equal(shapePixels.pixels[3], 0, 'Ellipse corner must be transparent');
