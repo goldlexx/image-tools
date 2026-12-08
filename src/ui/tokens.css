@@ -72,3 +72,48 @@
   --cat-color-bg: #103025;
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
+
+/* Direction palettes share the same semantic roles, including the workspace accent. */
+:root[data-direction="documents"] {
+  --ink-muted: #536278;
+  --accent: #6d28a3;
+  --accent-hover: #581c87;
+  --accent-ink: #ffffff;
+  --accent-soft: #f0e5fc;
+}
+
+:root[data-direction="documents"][data-theme="dark"] {
+  --ink-muted: #9cacc1;
+  --accent: #c4a0ff;
+  --accent-hover: #ddc5ff;
+  --accent-ink: #241337;
+  --accent-soft: #35244b;
+}
+
+:root[data-direction="video"] {
+  --accent: #a13d08;
+  --accent-hover: #7c2d12;
+  --accent-ink: #ffffff;
+  --accent-soft: #ffedd5;
+}
+
+:root[data-direction="video"][data-theme="dark"] {
+  --accent: #fdba74;
+  --accent-hover: #fed7aa;
+  --accent-ink: #431407;
+  --accent-soft: #442617;
+}
+
+:root[data-direction="audio"] {
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-ink: #ffffff;
+  --accent-soft: #ccfbf1;
+}
+
+:root[data-direction="audio"][data-theme="dark"] {
+  --accent: #5eead4;
+  --accent-hover: #99f6e4;
+  --accent-ink: #042f2e;
+  --accent-soft: #123332;
+}

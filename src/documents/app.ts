@@ -44,3 +44,9 @@ if(workspace&&tool&&isSecurityDocumentId(tool)) {
 if(workspace&&tool&&isOverlayDocumentId(tool)) {
   void import('./overlay-workspace.ts').then(({mountOverlayWorkspace})=>mountOverlayWorkspace(workspace,en?'en':'ru',tool)).catch(()=>{workspace.textContent=en?'Unable to load the PDF workspace. Reload or prepare components online.':'Не удалось загрузить рабочую область PDF. Перезагрузите страницу или загрузите компоненты онлайн.';});
 }
+
+if (document.getElementById('documents-catalog')) {
+  void import('./catalog-ui.ts').then(({ mountDocumentCatalog }) => {
+    mountDocumentCatalog(en ? 'en' : 'ru', import.meta.env.BASE_URL);
+  });
+}
