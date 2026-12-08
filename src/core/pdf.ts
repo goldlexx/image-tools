@@ -103,7 +103,8 @@ export async function buildPdfArtifact(
       const header=await readHeader(original,mime),source=orientedSize(header),pixels=source.width*source.height;
       // A main-thread fallback follows the existing smaller canvas budget.
       if(fallback&&pixels>fallbackPixels)throw new ImageError('pdf-limit');
-      charge(retained,2*original.size+4*pixels);
+      // JPEG inspection holds the input and stripped stream before any raster is opened.
+      charge(retained,2*original.size+(mime==='image/jpeg'?0:4*pixels));
       signal?.throwIfAborted();
       let raw:Uint8Array|undefined=mime==='image/webp'?undefined:new Uint8Array(await original.arrayBuffer());
       signal?.throwIfAborted();
@@ -115,7 +116,7 @@ export async function buildPdfArtifact(
       // The decoder must actually open every image before it may be embedded.
       // Keep at most one bitmap and one canvas for the entire job.
       if(jpeg||!plainPng)raw=undefined;
-      if(jpeg)charge(retained,3*original.size+4*pixels);
+      if(jpeg)charge(retained,2*jpeg.length+4*pixels);
       else charge(retained,16*pixels+2*original.size);
       progress('transform',index,photos.length);
       // Validate the exact sanitized DCT bytes to be embedded; no EXIF decoder
