@@ -447,7 +447,9 @@ button { cursor: pointer; }
   min-height: 34px; padding: 5px 12px; border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong); background: var(--bg-canvas);
   color: var(--ink-primary); font-size: 0.75rem; font-weight: 700;
-  text-decoration: none; transition: border-color var(--tr), background-color var(--tr);
+  /* Change the foreground and background as a pair: an interpolated dark/light
+     background against the new foreground can transiently fail WCAG contrast. */
+  text-decoration: none; transition: none;
 }
 .support-btn svg { color: var(--accent); flex-shrink: 0; }
 .support-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
@@ -953,13 +955,24 @@ html[data-theme="dark"] .u-alert--warn { background: #2b1e08; color: #fde68a; bo
   .document-search { display: block; max-width: none; }
   .documents-home .cat-tabs { flex-wrap: wrap; }
 }
+.footer-directions { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+.footer-privacy { max-width:100%; min-width:0; }
+.footer-privacy summary { cursor:pointer; }
+.footer-privacy summary::after { content:' +'; margin-inline-start:4px; }
+.footer-privacy[open] summary::after { content:' −'; }
+.footer-privacy p { max-width:32ch; margin:4px 0 0; overflow-wrap:anywhere; }
+.site-footer__nav { max-width:100%; min-width:0; }
+.fast-chip > span:first-child { display:inline-flex; flex:0 0 auto; }
 @media (max-width: 480px) {
-  :root[data-direction="documents"] .site-footer__inner { align-items: flex-start; flex-direction: column; }
-  :root[data-direction="documents"] .site-footer__nav { max-width: 100%; gap: 4px 16px; }
+  .site-footer__inner { align-items:flex-start; flex-direction:column; }
+  .site-footer__nav { gap:4px 16px; }
+  .site-footer .footer-link,.site-footer .support-btn { min-height:44px; }
 }
 @media (max-width: 767px) { .section-nav__link { min-height: 44px; } }
 @media (max-width: 360px) {
-  body:has(#workbench:not([hidden])) .site-header { position: static; }
+  /* Keep the header from obscuring controls in narrow editing workspaces. */
+  body:has(#workbench:not([hidden])) .site-header,
+  body:has(#document-workspace) .site-header { position: static; }
 }
 .documents-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 [data-doc-files], [data-doc-results] { overflow-wrap: anywhere; }

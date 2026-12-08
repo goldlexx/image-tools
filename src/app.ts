@@ -10,7 +10,6 @@ import {
 } from './core/analytics.ts';
 import {
   DEFAULT_SITE_ORIGIN,
-  SUPPORT_DONATE_URL,
   detectLangFromPath,
   getLocale,
   localizedToolPath,
@@ -21,9 +20,10 @@ import { toolRegistry, type Tool, type ToolId } from './tools.ts';
 import { createCatalog } from './ui/catalog.ts';
 import { bindDrop, hydrateIcons, required } from './ui/dom.ts';
 import { icon } from './ui/icons.ts';
-import { applyThemePreference, readInitialTheme, saveThemePreference } from './ui/theme.ts';
+import { readInitialTheme, saveThemePreference } from './ui/theme.ts';
 import { isDocumentPath, needsDocumentNavigation } from './documents/privacy.ts';
-import { documentsPath } from './documents/registry.ts';
+import { applyHeaderTheme, bindHeaderMenu, setHeaderMenu, renderHeader, renderFooter, renderPhotoChips, sectionLinks, syncHeaderLocale } from './ui/shell.ts';
+import { faqBody } from './ui/catalog-components.ts';
 import { base, route } from './ui/routes.ts';
 
 interface WorkspaceHandle {
@@ -31,6 +31,17 @@ interface WorkspaceHandle {
   isBusy(): boolean;
   dispose(): void;
 }
+
+// Production HTML already contains the shared shell; Vite development uses the same renderer.
+const initialLang=detectLangFromPath(location.pathname,base);
+const initialTool=toolRegistry.get(stripLangPrefix(location.pathname,base));
+const initialPrivate=isDocumentPath(location.pathname,base);
+const headerSlot=document.getElementById('shared-header-slot');
+if(headerSlot)headerSlot.outerHTML=renderHeader(initialLang,base,'images',initialTool?.id)+sectionLinks(initialLang,base,initialPrivate?'documents':'images');
+const footerSlot=document.getElementById('shared-footer-slot');
+if(footerSlot)footerSlot.outerHTML=renderFooter(initialLang,base,initialPrivate);
+const chipsSlot=document.getElementById('photo-chips-slot');
+if(chipsSlot)chipsSlot.outerHTML=renderPhotoChips(initialLang,base);
 
 const home = required('view-home');
 const workspace = required('view-tool');
@@ -53,16 +64,11 @@ function hasActiveWork() {
 }
 
 function setMenu(open: boolean) {
-  drawer.hidden = !open;
-  menu.setAttribute('aria-expanded', String(open));
+  setHeaderMenu(menu,drawer,open);
 }
 
 function setTheme(dark: boolean) {
-  const t = getLocale(currentLang);
-  applyThemePreference(dark);
-  required('theme-icon').innerHTML = icon(dark ? 'sun' : 'moon');
-  theme.setAttribute('aria-label', dark ? t.themeToLight : t.themeToDark);
-  theme.title = t.themeTitle;
+  applyHeaderTheme(currentLang,dark);
 }
 
 function upsertHeadLink(rel: string, href: string, hreflang?: string) {
@@ -150,82 +156,15 @@ function applyShellLocale(lang: Lang, tool: Tool | undefined, viewKey: string) {
   const t = getLocale(lang);
   document.documentElement.lang = lang;
   const privateView = isDocumentPath(location.pathname, base);
-  const sections = required('section-nav');
-  sections.setAttribute('aria-label', lang === 'ru' ? 'Разделы инструментов' : 'Tool sections');
-  const imagesLink = required<HTMLAnchorElement>('section-images');
-  const documentsLink = required<HTMLAnchorElement>('section-documents');
-  imagesLink.href = route('home', lang);
-  imagesLink.textContent = lang === 'ru' ? 'Фото' : 'Images';
-  documentsLink.href = base.slice(0, -1) + documentsPath(lang);
-  documentsLink.textContent = lang === 'ru' ? 'Документы' : 'Documents';
-  imagesLink.toggleAttribute('aria-current', !privateView);
-  if (!privateView) imagesLink.setAttribute('aria-current', 'page');
-  documentsLink.toggleAttribute('aria-current', privateView);
-  if (privateView) documentsLink.setAttribute('aria-current', 'page');
-  required('privacy-settings-btn').hidden = privateView;
-  required('support-link').hidden = privateView;
-  required('skip-link').textContent = t.skipLink;
-  required('brand-link').setAttribute('aria-label', t.brandAria);
-  required('brand-link').setAttribute('href', route('home', lang));
-
-  required('global-search-label').textContent = t.searchLabel;
-  required<HTMLInputElement>('global-tool-search').placeholder = t.searchPlaceholder;
-  required('mobile-search-label').textContent = t.mobileSearchLabel;
-  required<HTMLInputElement>('mobile-tool-search').placeholder = t.mobileSearchPlaceholder;
-
-  required('quick-header-nav').setAttribute('aria-label', t.navAria);
-  const qHome = required<HTMLAnchorElement>('qnav-home');
-  const qComp = required<HTMLAnchorElement>('qnav-compress');
-  const qCrop = required<HTMLAnchorElement>('qnav-crop');
-  qHome.textContent = t.navCatalog;
-  qHome.href = route('home', lang);
-  qComp.textContent = t.navCompress;
-  qComp.href = route('compress', lang);
-  qCrop.textContent = t.navCrop;
-  qCrop.href = route('crop', lang);
-
-  const mHome = required<HTMLAnchorElement>('mnav-home');
-  const mComp = required<HTMLAnchorElement>('mnav-compress');
-  const mCrop = required<HTMLAnchorElement>('mnav-crop');
-  mHome.textContent = t.mobileAllTools;
-  mHome.href = route('home', lang);
-  mComp.textContent = t.mobileCompress;
-  mComp.href = route('compress', lang);
-  mCrop.textContent = t.mobileCrop;
-  mCrop.href = route('crop', lang);
-
-  const localPill = required('local-pill');
-  localPill.title = t.localPillTitle;
-  required('local-pill-text').textContent = t.localPill;
-  menu.setAttribute('aria-label', t.menuLabel);
-
-  const dark = document.documentElement.dataset.theme === 'dark';
-  theme.setAttribute('aria-label', dark ? t.themeToLight : t.themeToDark);
-  theme.title = t.themeTitle;
-
-  const navId: ToolId | 'home' = tool ? tool.id : 'home';
-  const langSwitch = required('lang-switch');
-  langSwitch.setAttribute('aria-label', t.langSwitchAria);
-  langSwitch.querySelectorAll<HTMLAnchorElement>('[data-lang-switch]').forEach(btn => {
-    const btnLang = btn.dataset.langSwitch as Lang;
-    btn.href = route(navId, btnLang);
-    if (btnLang === lang) btn.setAttribute('aria-current', 'true');
-    else btn.removeAttribute('aria-current');
-  });
+  required('section-nav').outerHTML=sectionLinks(lang,base,privateView?'documents':'images');
+  required('skip-link').textContent=t.skipLink;
+  syncHeaderLocale(lang,base,'images',tool?.id);
+  required('mobile-search-label').textContent=t.mobileSearchLabel;
+  required<HTMLInputElement>('mobile-tool-search').placeholder=t.mobileSearchPlaceholder;
 
   required('utility-title').textContent = t.homeH1;
   required('utility-sub').textContent = t.homeSub;
-  required('top-4-chips').setAttribute('aria-label', t.quickActionsAria);
-  const setChip = (id: string, toolId: ToolId, label: string) => {
-    const el = required<HTMLAnchorElement>(id);
-    el.href = route(toolId, lang);
-    const span = el.querySelector('span:last-child');
-    if (span) span.textContent = label;
-  };
-  setChip('chip-compress', 'compress', t.chipCompress);
-  setChip('chip-crop', 'crop', t.chipCrop);
-  setChip('chip-target', 'compress-target', t.chipTarget);
-  setChip('chip-convert', 'convert', t.chipConvert);
+  required('top-4-chips').outerHTML=renderPhotoChips(lang,base);
 
   required('home-drop-title').textContent = t.dropTitle;
   required('home-drop-sub').textContent = t.dropSubtitle;
@@ -237,11 +176,7 @@ function applyShellLocale(lang: Lang, tool: Tool | undefined, viewKey: string) {
   required('privacy-strong').textContent = t.privacyStrong;
   required('privacy-body').textContent = t.privacyBody;
 
-  const homeFaq = required('home-faq');
-  homeFaq.innerHTML = `<h2 id="home-faq-title">${t.faqTitle}</h2>
-    <div class="u-faq__list">
-      ${t.homeFaq.map(([q, a]) => `<details class="u-faq__item"><summary>${q}</summary><p>${a}</p></details>`).join('')}
-    </div>`;
+  required('home-faq').innerHTML=faqBody(t.faqTitle,t.homeFaq,'home-faq-title');
 
   required('not-found-title').textContent = t.notFoundTitle;
   required('not-found-body').textContent = t.notFoundBody;
@@ -249,24 +184,8 @@ function applyShellLocale(lang: Lang, tool: Tool | undefined, viewKey: string) {
   nfHome.textContent = t.mobileAllTools;
   nfHome.href = route('home', lang);
 
-  const fHome = required<HTMLAnchorElement>('fnav-home');
-  const fComp = required<HTMLAnchorElement>('fnav-compress');
-  const fCrop = required<HTMLAnchorElement>('fnav-crop');
-  const fLic = required<HTMLAnchorElement>('fnav-licenses');
-  fHome.textContent = t.navCatalog;
-  fHome.href = route('home', lang);
-  fComp.textContent = t.mobileCompress;
-  fComp.href = route('compress', lang);
-  fCrop.textContent = t.mobileCrop;
-  fCrop.href = route('crop', lang);
-  fLic.textContent = t.footerLicenses;
-  fLic.href = base + 'THIRD-PARTY-NOTICES.txt';
-  required('privacy-settings-btn').textContent = t.footerPrivacy;
-
-  const supportLink = required<HTMLAnchorElement>('support-link');
-  supportLink.href = SUPPORT_DONATE_URL;
-  supportLink.title = t.footerSupportTitle;
-  required('support-link-text').textContent = t.footerSupport;
+  const footer=document.querySelector<HTMLElement>('.site-footer')!;
+  if(footer.dataset.footerLang!==lang||footer.dataset.footerPrivate!==String(privateView))footer.outerHTML=renderFooter(lang,base,privateView);
 
   renderPrivacyDialog(lang);
   catalog.setLang(lang);
@@ -392,10 +311,7 @@ theme.addEventListener('click', () => {
   saveThemePreference(dark);
 });
 
-menu.addEventListener('click', () => setMenu(drawer.hidden));
-matchMedia('(min-width: 768px)').addEventListener('change', event => {
-  if (event.matches) setMenu(false);
-});
+bindHeaderMenu(menu,drawer);
 
 document.addEventListener('click', event => {
   const target = event.target as Element;
@@ -415,13 +331,13 @@ document.addEventListener('click', event => {
   if (fromDrawer && sameView) menu.focus();
 });
 
-document.getElementById('support-link')?.addEventListener('click', () => {
-  trackGoal('support_click', { lang: currentLang });
-});
-
-document.getElementById('privacy-settings-btn')?.addEventListener('click', () => {
-  renderPrivacyDialog(currentLang);
-  privacyDialog?.showModal();
+// Delegate so locale changes can replace the footer without losing its handlers.
+document.addEventListener('click',event=>{
+  const target=event.target as Element;
+  if(target.closest('#support-link')&&!isDocumentPath(location.pathname,base))trackGoal('support_click',{lang:currentLang});
+  if(target.closest('#privacy-settings-btn')&&!isDocumentPath(location.pathname,base)){
+    renderPrivacyDialog(currentLang);privacyDialog?.showModal();
+  }
 });
 document.getElementById('privacy-allow-btn')?.addEventListener('click', () => {
   if (isDocumentPath(location.pathname, base)) return;
@@ -439,10 +355,6 @@ document.getElementById('privacy-close-btn')?.addEventListener('click', () => {
 });
 
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !drawer.hidden) {
-    setMenu(false);
-    menu.focus();
-  }
   if (event.key === '/' && !event.altKey && !event.ctrlKey && !event.metaKey &&
       !(event.target as Element).closest('input, textarea, select, [contenteditable]')) {
     const visibleSearch = searchBoxes.find(box => box.getClientRects().length > 0);

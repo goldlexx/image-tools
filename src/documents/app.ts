@@ -3,19 +3,23 @@ import '../ui/fonts.css';
 import '../ui/styles.css';
 import './basic.css';
 import { isBasicDocumentId, isExtendedDocumentId, isSecurityDocumentId, isOverlayDocumentId } from './registry.ts';
-import { icon } from '../ui/icons.ts';
 import { required } from '../ui/dom.ts';
-import { applyThemePreference, readInitialTheme, saveThemePreference } from '../ui/theme.ts';
+import { readInitialTheme, saveThemePreference } from '../ui/theme.ts';
+import { applyHeaderTheme, bindHeaderMenu, renderHeader, renderFooter, sectionLinks } from '../ui/shell.ts';
+import { mountDocumentCatalog } from './catalog-ui.ts';
 
 // No import of the image SPA or analytics. Tool modules only on their own route.
-const toggle = required<HTMLButtonElement>('theme-toggle');
 const en = document.documentElement.lang === 'en';
-function setTheme(dark: boolean) {
-  applyThemePreference(dark);
-  toggle.innerHTML = icon(dark ? 'sun' : 'moon');
-  toggle.setAttribute('aria-label', dark ? (en ? 'Switch to light theme' : 'Переключить на светлую тему') : (en ? 'Switch to dark theme' : 'Переключить на тёмную тему'));
-}
+const lang=en?'en':'ru',basePath=import.meta.env.BASE_URL;
+// Also keep the raw Vite development template usable.
+const headerSlot=document.getElementById('shared-header-slot');
+if(headerSlot)headerSlot.outerHTML=renderHeader(lang,basePath,'documents')+sectionLinks(lang,basePath,'documents');
+const footerSlot=document.getElementById('shared-footer-slot');
+if(footerSlot)footerSlot.outerHTML=renderFooter(lang,basePath,true);
+const toggle=required<HTMLButtonElement>('theme-toggle');
+function setTheme(dark:boolean){applyHeaderTheme(lang,dark);}
 setTheme(readInitialTheme());
+bindHeaderMenu(required<HTMLButtonElement>('mobile-menu-toggle'),required('mobile-drawer'));
 toggle.addEventListener('click', () => {
   const dark = document.documentElement.dataset.theme !== 'dark';
   setTheme(dark);
@@ -45,8 +49,8 @@ if(workspace&&tool&&isOverlayDocumentId(tool)) {
   void import('./overlay-workspace.ts').then(({mountOverlayWorkspace})=>mountOverlayWorkspace(workspace,en?'en':'ru',tool)).catch(()=>{workspace.textContent=en?'Unable to load the PDF workspace. Reload or prepare components online.':'Не удалось загрузить рабочую область PDF. Перезагрузите страницу или загрузите компоненты онлайн.';});
 }
 
+// The small shared filter controller does not load a PDF engine. Mount it
+// synchronously so rapid navigation cannot abandon a pending catalog import.
 if (document.getElementById('documents-catalog')) {
-  void import('./catalog-ui.ts').then(({ mountDocumentCatalog }) => {
-    mountDocumentCatalog(en ? 'en' : 'ru', import.meta.env.BASE_URL);
-  });
+  mountDocumentCatalog(lang,basePath);
 }
