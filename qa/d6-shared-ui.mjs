@@ -1,3 +1,6 @@
+import {toggleTheme} from './theme.mjs';
+import {searchTools} from '../src/ui/tool-search.ts';
+import { catalogDirections as directions, directionPath } from '../src/directions.ts';
 // Targeted shared-UI checks. Run component checks independently of a production build:
  // node qa/d6-shared-ui.mjs --static-only
  // After npm run build: node qa/d6-shared-ui.mjs (one Chromium, no PDF processing).
@@ -9,13 +12,13 @@ import { getLocale, SUPPORT_DONATE_URL, localizedToolPath } from '../src/i18n.ts
 import { documentCatalogItems, documentFaq, catalogContent, renderDocumentHtml } from '../src/documents/catalog.ts';
 import { photoCatalogItems, renderPhotoCatalogSections } from '../src/ui/catalog.ts';
 import { catalogMatches, faqBody } from '../src/ui/catalog-components.ts';
-import { renderHeader, renderFooter, sectionLinks, directions } from '../src/ui/shell.ts';
+import { renderHeader, renderFooter } from '../src/ui/shell.ts';
 import { documentsPath, documentToolPath } from '../src/documents/registry.ts';
 import { base } from '../scripts/base.mjs';
 
 const expected=['pdf-merge','pdf-compress','photo-to-pdf','pdf-split'];
 const count=(html,re)=>(html.match(re)??[]).length;
-const hrefs=html=>[...html.matchAll(/<a class="(?:feat-card|compact-tile|fast-chip(?: fast-chip--accent)?)" href="([^"]+)"/g)].map(m=>m[1]);
+const hrefs=html=>[...html.matchAll(/<a class="tool-card (?:feat-card|compact-tile)" href="([^"]+)"/g)].map(m=>m[1]);
 const template=await readFile(new URL('../documents.html',import.meta.url),'utf8');
 let passed=0;
 function pass(name){passed++;console.log('PASS D6.2 '+name);}
@@ -25,9 +28,9 @@ for(const b of ['/','/image-tools/'])for(const lang of ['ru','en']){
  assert.equal(photos.length,12);assert.equal(photos.filter(x=>x.featured).length,4);
  assert.equal(docs.find(x=>x.id==='photo-to-pdf').href,b.slice(0,-1)+localizedToolPath('photo-to-pdf',lang));
  const html=catalogContent(lang,b);
- assert.deepEqual(hrefs(html).slice(0,4),featured.map(x=>x.href));assert.deepEqual(hrefs(html).slice(4,8),featured.map(x=>x.href));
- assert.equal(count(html,/class="feat-card"/g),4);assert.equal(count(html,/class="compact-tile"/g),10);
- assert.equal(count(renderPhotoCatalogSections(lang,b),/class="feat-card"/g),4);
+ assert.deepEqual(hrefs(html).slice(0,4),featured.map(x=>x.href));assert.equal(new Set(hrefs(html)).size,14);
+ assert.equal(count(html,/class="tool-card feat-card"/g),4);assert.equal(count(html,/class="tool-card compact-tile"/g),10);
+ assert.equal(count(renderPhotoCatalogSections(lang,b),/class="tool-card feat-card"/g),4);
  pass(b+' '+lang+' catalog order, links and cardinality');
  const filtered=catalogMatches(docs,'security','',lang);
  assert.equal(filtered.showFeatured,false);assert.deepEqual(filtered.visible.map(x=>x.id).sort(),['pdf-protect','pdf-unlock']);
@@ -44,12 +47,16 @@ for(const b of ['/','/image-tools/'])for(const lang of ['ru','en']){
  for(const h of [docHtml,toolHtml]){assert(h.includes('Content-Security-Policy'));assert(h.includes('no-referrer'));assert(h.includes('GOLDLEXX TOOLS'));assert(h.includes(SUPPORT_DONATE_URL));assert(!h.includes('id="privacy-settings-btn"'));assert(!h.includes('shared-header-slot'));assert(!h.includes('shared-footer-slot'));assert(!h.includes('<!--DOCUMENT_'));}
  assert(toolHtml.includes('id="tool-title"'));assert(toolHtml.includes('data-document-tool="pdf-merge"'));
  pass(b+' '+lang+' static FAQ and private pages');
- for(const dir of directions){const shell=renderHeader(lang,b,dir.id)+sectionLinks(lang,b,dir.id);assert.equal(count(shell,/id="theme-toggle"/g),1);assert.equal(count(shell,/id="mobile-menu-toggle"/g),1);assert.equal(count(shell,/aria-current="true"/g),1);}
- for(const privateView of [false,true]){const footer=renderFooter(lang,b,privateView);assert(footer.includes('GOLDLEXX TOOLS'));assert.equal(count(footer,/id="support-link"/g),1);assert(footer.includes('href="'+SUPPORT_DONATE_URL+'" target="_blank" rel="noopener noreferrer"'));assert.equal(footer.includes('id="privacy-settings-btn"'),!privateView);assert(footer.includes('href="'+b.slice(0,-1)+documentsPath(lang)+'"'));assert(footer.includes('href="'+b.slice(0,-1)+localizedToolPath('home',lang)+'"'));assert(!/href="[^"]*\/(?:video|audio)\//.test(footer));}
+ for(const dir of directions){const shell=renderHeader(lang,b,dir.id);assert.equal(count(shell,/id="theme-toggle"/g),1);assert.equal(count(shell,/id="mobile-menu-toggle"/g),1);assert.equal(count(shell,/aria-current="true"/g),2);}
+ for(const privateView of [false,true]){const footer=renderFooter(lang,b,privateView);assert(footer.includes('GOLDLEXX TOOLS'));assert.equal(count(footer,/id="support-link"/g),1);assert(footer.includes('href="'+SUPPORT_DONATE_URL+'" target="_blank" rel="noopener noreferrer"'));assert.equal(footer.includes('id="privacy-settings-btn"'),!privateView);assert(footer.includes('href="'+b.slice(0,-1)+documentsPath(lang)+'"'));assert(footer.includes('href="'+b.slice(0,-1)+directionPath('images',lang)+'"'));assert(!/href="[^"]*\/(?:video|audio)\//.test(footer));}
  pass(b+' '+lang+' shared header/footer and no unreleased links');
 }
-assert.equal(faqBody('<Q>',[['<script>','x & y']]),'<h2>&lt;Q&gt;</h2><div class="u-faq__list"><details class="u-faq__item"><summary>&lt;script&gt;</summary><p>x &amp; y</p></details></div>');
+assert.equal(faqBody('<Q>',[['<script>','x & y']]),'<details class="u-faq__group"><summary>&lt;Q&gt;</summary><div class="u-faq__list"><details class="u-faq__item"><summary>&lt;script&gt;</summary><p>x &amp; y</p></details></div></details>');
 pass('FAQ escapes markup');
+assert.deepEqual(searchTools('ru','/','склеить pdf').map(x=>x.id),['pdf-merge']);
+assert.equal(searchTools('en','/','HEIC').some(x=>x.id==='heic-to-jpg'),true);
+assert.equal(searchTools('en','/','').length,25);
+pass('global search matches names, synonyms and formats');
 if(process.argv.includes('--static-only')){console.log('D6.2 component checks: '+passed+' PASS');process.exit(0);}
 const { chromium }=await import('playwright');
 const dist=resolve('dist'),mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.woff2':'font/woff2','.wasm':'application/wasm','.svg':'image/svg+xml','.png':'image/png','.txt':'text/plain; charset=utf-8','.json':'application/json','.xml':'application/xml'};
@@ -69,7 +76,7 @@ try{
  await ctx.route('**/*',r=>{if(r.request().url().startsWith(origin+'/'))return r.continue();external.push(r.request().url());return r.abort();});
  const page=await ctx.newPage();page.on('pageerror',e=>errors.push(String(e)));
  for(const lang of ['ru','en']){
-  const photo=localizedToolPath('home',lang),docs=documentsPath(lang);
+  const photo=directionPath('images',lang),docs=documentsPath(lang);
   for(const [rel,isPrivate,workspace] of [[photo,false,false],[docs,true,false],[localizedToolPath('photo-to-pdf',lang),true,true],[documentToolPath('pdf-merge',lang),true,true]]){
    privatePage=isPrivate;external.length=0;errors.length=0;
    // Photo QA starts without analytics consent. Private routes retain prior consent.
@@ -102,7 +109,7 @@ try{
    if(isPrivate){assert.equal(await page.evaluate(()=>typeof window.ym),'undefined');assert.equal(await page.locator('meta[http-equiv="Content-Security-Policy"]').count(),1);}
    for(const width of [320,1440])for(const theme of ['light','dark']){
     await page.setViewportSize({width,height:900});
-    if(await page.locator('html').getAttribute('data-theme')!==theme)await page.locator('#theme-toggle').click();
+    if(await page.locator('html').getAttribute('data-theme')!==theme)await toggleTheme(page);
     assert.equal(await page.locator('html').getAttribute('data-theme'),theme);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),rel+' '+width+' '+theme);
     assert(await support.isVisible());
@@ -121,14 +128,14 @@ try{
     const cards=page.locator('#documents-featured .feat-card');
     const ordered=documentCatalogItems(lang,base).filter(x=>x.featured).map(x=>x.href);
     assert.deepEqual(await cards.evaluateAll(a=>a.map(x=>x.getAttribute('href'))),ordered);
-    assert.deepEqual(await page.locator('#documents-catalog .fast-chip').evaluateAll(a=>a.map(x=>x.getAttribute('href'))),ordered);
+    assert.equal(await page.locator('#documents-catalog .fast-chip').count(),0);
     assert.equal(await page.locator('#documents-compact .compact-tile').count(),10);
     await page.locator('#document-categories [data-cat="security"]').click();assert.equal(await page.locator('#documents-compact .compact-tile').count(),2);assert(await page.locator('#documents-featured').isHidden());
-    await page.locator('#document-tool-search').fill('__no_matches__');await page.locator('#documents-empty').waitFor();await page.locator('#documents-reset').click();assert.equal(await page.locator('#documents-compact .compact-tile').count(),10);
-    assert.equal(await page.locator('#home-faq details').count(),6);
+    await page.locator('#tool-search-toggle').click();await page.locator('#global-tool-search').fill('__no_matches__');assert.equal(await page.locator('#tool-search-dialog .search-result').count(),0);await page.locator('#global-tool-search').press('Escape');await page.locator('#document-categories [data-cat=all]').click();assert.equal(await page.locator('#documents-compact .compact-tile').count(),10);
+    assert.equal(await page.locator('#home-faq .u-faq__item').count(),6);
    }
-   if(!workspace){const faq=page.locator('#home-faq details').first(),summary=faq.locator('summary');await summary.focus();await page.keyboard.press('Enter');assert.equal(await faq.evaluate(x=>x.open),true);await page.keyboard.press('Enter');assert.equal(await faq.evaluate(x=>x.open),false);}
-   if(isPrivate){const privacy=page.locator('.footer-privacy');await privacy.locator('summary').focus();await page.keyboard.press('Enter');assert.equal(await privacy.evaluate(x=>x.open),true);assert.deepEqual(external,[]);}
+   if(!workspace){const faq=page.locator('#home-faq .u-faq__group'),summary=faq.locator(':scope > summary');await summary.focus();await page.keyboard.press('Enter');assert.equal(await faq.evaluate(x=>x.open),true);await page.keyboard.press('Enter');assert.equal(await faq.evaluate(x=>x.open),false);}
+   if(isPrivate){await page.locator('#site-privacy-trigger').press('Enter');assert(await page.locator('dialog[open]').isVisible());await page.keyboard.press('Escape');assert.deepEqual(external,[]);}
    assert.deepEqual(errors,[]);pass('Chromium '+rel+' mobile/desktop light/dark, controls and privacy');
   }
  }

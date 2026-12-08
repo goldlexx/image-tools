@@ -1,3 +1,4 @@
+import {directionPath} from '../src/directions.ts';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -18,7 +19,7 @@ export async function verifySeoArtifacts(distDir, base, originUrl) {
   assert.equal(sitemapRes.status, 200, 'sitemap.xml status');
   const sitemapXml = await sitemapRes.text();
   const locCount = (sitemapXml.match(/<loc>/g) ?? []).length;
-  assert.equal(locCount, 54, 'sitemap should list 26 photo and home URLs, 2 document catalogs and 26 PDF tool URLs');
+  assert.equal(locCount, 56, 'sitemap should list 26 photo and home URLs, 2 document catalogs, 2 portal URLs and 26 PDF tool URLs');
   assert.ok(!sitemapXml.includes('<lastmod>'), 'sitemap must omit synthetic per-build lastmod tags');
 
   for (const ogLang of ['ru', 'en']) {
@@ -46,8 +47,8 @@ export async function verifySeoArtifacts(distDir, base, originUrl) {
     const t = getLocale(lang);
     const ids = ['home', ...tools.map(tool => tool.id)];
     for (const id of ids) {
-      const urlPath = baseNoSlash + localizedToolPath(id, lang);
-      const rel = (lang === 'en' ? 'en/' : '') + (id === 'home' ? '' : `${id}/`) + 'index.html';
+      const urlPath = baseNoSlash + (id==='home'?directionPath('images',lang):localizedToolPath(id,lang));
+      const rel = (lang === 'en' ? 'en/' : '') + (id === 'home' ? 'photo/' : `${id}/`) + 'index.html';
       const html = await readFile(resolve(distDir, rel), 'utf8');
       assert.match(html, new RegExp(`<html lang="${lang}"`), `${rel} html lang`);
       const esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -55,8 +56,8 @@ export async function verifySeoArtifacts(distDir, base, originUrl) {
       const expectedDesc = esc(id === 'home' ? t.homeSeoDescription : t.tools[id].seoDescription);
       assert.ok(html.includes(`<title>${expectedTitle}</title>`), `${rel} title`);
       assert.ok(html.includes(`content="${expectedDesc}"`), `${rel} meta description`);
-      const ruHref = siteOrigin + baseNoSlash + localizedToolPath(id, 'ru');
-      const enHref = siteOrigin + baseNoSlash + localizedToolPath(id, 'en');
+      const ruHref = siteOrigin + baseNoSlash + (id==='home'?directionPath('images','ru'):localizedToolPath(id,'ru'));
+      const enHref = siteOrigin + baseNoSlash + (id==='home'?directionPath('images','en'):localizedToolPath(id,'en'));
       const canonical = lang === 'en' ? enHref : ruHref;
       assert.ok(html.includes(`<link rel="canonical" href="${canonical}">`), `${rel} canonical`);
       assert.ok(html.includes(`<link rel="alternate" hreflang="ru" href="${ruHref}">`), `${rel} hreflang ru`);
@@ -82,7 +83,7 @@ export async function verifySeoArtifacts(distDir, base, originUrl) {
 }
 
 export async function verifyI18nInteractive(page, url, axeCheck) {
-  await page.goto(url + '/en/');
+  await page.goto(url + '/en/photo/');
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
   assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), getLocale('en').homeH1);
   assert.equal(await page.locator('#u-featured-grid a').count(), 4);

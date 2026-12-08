@@ -5,7 +5,8 @@ import './basic.css';
 import { isBasicDocumentId, isExtendedDocumentId, isSecurityDocumentId, isOverlayDocumentId } from './registry.ts';
 import { required } from '../ui/dom.ts';
 import { readInitialTheme, saveThemePreference } from '../ui/theme.ts';
-import { applyHeaderTheme, bindHeaderMenu, renderHeader, renderFooter, sectionLinks } from '../ui/shell.ts';
+import { applyHeaderTheme, bindHeaderMenu, renderHeader, renderFooter, bindPrivatePrivacy } from '../ui/shell.ts';
+import { bindToolSearch } from '../ui/tool-search.ts';
 import { mountDocumentCatalog } from './catalog-ui.ts';
 
 // No import of the image SPA or analytics. Tool modules only on their own route.
@@ -13,13 +14,15 @@ const en = document.documentElement.lang === 'en';
 const lang=en?'en':'ru',basePath=import.meta.env.BASE_URL;
 // Also keep the raw Vite development template usable.
 const headerSlot=document.getElementById('shared-header-slot');
-if(headerSlot)headerSlot.outerHTML=renderHeader(lang,basePath,'documents')+sectionLinks(lang,basePath,'documents');
+if(headerSlot)headerSlot.outerHTML=renderHeader(lang,basePath,'documents');
 const footerSlot=document.getElementById('shared-footer-slot');
 if(footerSlot)footerSlot.outerHTML=renderFooter(lang,basePath,true);
 const toggle=required<HTMLButtonElement>('theme-toggle');
 function setTheme(dark:boolean){applyHeaderTheme(lang,dark);}
 setTheme(readInitialTheme());
 bindHeaderMenu(required<HTMLButtonElement>('mobile-menu-toggle'),required('mobile-drawer'));
+bindToolSearch(()=>lang,basePath,()=>'documents');
+bindPrivatePrivacy(()=>lang);
 toggle.addEventListener('click', () => {
   const dark = document.documentElement.dataset.theme !== 'dark';
   setTheme(dark);

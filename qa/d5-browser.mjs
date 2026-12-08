@@ -1,3 +1,4 @@
+import {toggleTheme} from './theme.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
@@ -47,7 +48,7 @@ async function pagePreview(page,index){
  await sel(page,'preview-page').selectOption(String(index));await page.waitForFunction(()=>document.querySelector('[data-doc-cancel]').disabled&&document.querySelector('[data-doc-preview-canvas]').width>0,null,{timeout:55000});assert.equal(await sel(page,'error').innerText(),'');
 }
 try{
- await record('static','54 URLs and 14 document cards',async()=>{const sitemap=await(await fetch(root+'sitemap.xml')).text();assert.equal((sitemap.match(/<loc>/g)??[]).length,54);for(const lang of ['ru','en'])for(const id of overlayDocumentIds){assert(sitemap.includes(documentToolPath(id,lang)));assert.equal((await fetch(route(id,lang))).status,200);}});
+ await record('static','56 URLs and 14 document cards',async()=>{const sitemap=await(await fetch(root+'sitemap.xml')).text();assert.equal((sitemap.match(/<loc>/g)??[]).length,56);for(const lang of ['ru','en'])for(const id of overlayDocumentIds){assert(sitemap.includes(documentToolPath(id,lang)));assert.equal((await fetch(route(id,lang))).status,200);}});
  for(const [name,type] of Object.entries({chromium,firefox,webkit})){
   if(process.env.D5_BROWSER&&process.env.D5_BROWSER!==name)continue;let browser,ctx;release=1;
   try{
@@ -81,7 +82,7 @@ try{
    await record(name,'signed, encrypted and damaged PDF rejected',async()=>{for(const id of overlayDocumentIds){await open(page,id);await sel(page,'input').setInputFiles(resolve('qa/fixtures/d2-p1/signed.pdf'));await page.waitForFunction(()=>document.querySelector('[data-doc-error]').textContent,null,{timeout:55000});assert.match(await sel(page,'error').innerText(),/signature/i);assert(await sel(page,'run').isDisabled());}for(const file of ['input-encrypted.pdf','damaged.pdf']){await open(page,'pdf-watermark');await sel(page,'input').setInputFiles(resolve('qa/fixtures/d2-p1/'+file));await page.waitForFunction(()=>document.querySelector('[data-doc-error]').textContent,null,{timeout:55000});assert(await sel(page,'run').isDisabled());}});
    await record(name,'keyboard, both themes, mobile and WCAG automated checks',async()=>{
     for(const lang of ['ru','en'])for(const id of overlayDocumentIds){await open(page,id,lang);await pick(page);await page.setViewportSize({width:320,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));for(const theme of ['dark','light']){
-     if(await page.locator('html').getAttribute('data-theme')!==theme)await page.locator('#theme-toggle').click();
+     if(await page.locator('html').getAttribute('data-theme')!==theme)await toggleTheme(page);
      await page.evaluate(axe.source);const result=await page.evaluate(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return window.axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});});assert.deepEqual(result.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary,checks:n.any.map(c=>({id:c.id,data:c.data}))}))})),[],`${name} ${lang} ${id} ${theme} at 320px`);
     }}
    });

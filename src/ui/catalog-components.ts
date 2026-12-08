@@ -13,27 +13,13 @@ type CatalogCard = {
   badge?: string;
 };
 
-export function catalogCard(item: CatalogCard, featured: boolean, action: string) {
-  const { title, description, meta, badge } = item;
+export function catalogCard(item: CatalogCard, featured: boolean, _action: string) {
   const link = `href="${escapeCatalogText(item.href)}"${item.nav ? ` data-nav="${item.nav}"` : ''}`;
-  const symbol = `<span class="cat-icon cat-icon--${item.category}">${icon(item.iconName, 18)}</span>`;
-  if (featured) return `
-    <a class="feat-card" ${link}>
-      <div>
-        <div class="feat-card__top">${symbol}${badge ? `<span class="u-badge">${escapeCatalogText(badge)}</span>` : ''}</div>
-        <h3>${escapeCatalogText(title)}</h3>
-        <p>${escapeCatalogText(description)}</p>
-      </div>
-      <span class="feat-card__foot">${escapeCatalogText(action)}</span>
-    </a>`;
-  return `
-    <a class="compact-tile" ${link}>
-      ${symbol}
-      <div class="compact-tile__body">
-        <div class="compact-tile__title">${escapeCatalogText(title)}</div>
-        <div class="compact-tile__meta">${escapeCatalogText(meta)}</div>
-      </div>
-    </a>`;
+  return `<a class="tool-card ${featured?'feat-card':'compact-tile'}" ${link}>
+    <span class="tool-card__icon">${icon(item.iconName,24)}</span>
+    <div><h3 class="compact-tile__title">${escapeCatalogText(item.title)}</h3>
+    <p>${escapeCatalogText(item.description)}</p><small>${escapeCatalogText(item.meta)}</small></div>
+  </a>`;
 }
 
 export function catalogTab(id: string, label: string, count: number, active: boolean) {
@@ -59,17 +45,21 @@ export function catalogMatches(items:readonly CatalogItem[],category:string,sear
 type CatalogLabels={featured:string;other:(n:number)=>string;found:(n:number)=>string;empty:string;reset:string;action:string};
 export function catalogSections(items:readonly CatalogItem[],ids:CatalogIds,labels:CatalogLabels){
   const featured=items.filter(i=>i.featured),compact=items.filter(i=>!i.featured),grid=ids.gridClass??'';
-  return '<section id="'+ids.featuredSection+'" class="u-section" aria-labelledby="'+ids.featuredHeading+'"><h2 class="u-section-title" id="'+ids.featuredHeading+'">'+escapeCatalogText(labels.featured)+'</h2><div class="featured-grid'+grid+'"'+(ids.featuredGrid?' id="'+ids.featuredGrid+'"':'')+'>'+featured.map(i=>catalogCard(i,true,labels.action)).join('')+'</div></section>'+
-    '<section class="u-section" aria-labelledby="'+ids.otherHeading+'"><h2 class="u-section-title" id="'+ids.otherHeading+'" aria-live="polite">'+escapeCatalogText(labels.other(compact.length))+'</h2><div class="compact-grid'+grid+'" id="'+ids.compactGrid+'">'+compact.map(i=>catalogCard(i,false,labels.action)).join('')+'</div><div id="'+ids.empty+'" class="u-empty" hidden><p'+(ids.emptyText?' id="'+ids.emptyText+'"':'')+'>'+escapeCatalogText(labels.empty)+'</p><button type="button" class="btn btn--secondary btn--sm" id="'+ids.reset+'">'+escapeCatalogText(labels.reset)+'</button></div></section>';
+  return '<section class="u-section catalog-directory" aria-labelledby="'+ids.featuredHeading+'"><h2 class="u-section-title" id="'+ids.featuredHeading+'">'+escapeCatalogText(labels.featured)+'</h2>'+
+    '<div class="tool-card-grid"><div id="'+ids.featuredSection+'" class="tool-card-group"><div class="featured-grid'+grid+'"'+(ids.featuredGrid?' id="'+ids.featuredGrid+'"':'')+'>'+featured.map(i=>catalogCard(i,true,labels.action)).join('')+'</div></div>'+
+    '<div class="compact-grid'+grid+'" id="'+ids.compactGrid+'">'+compact.map(i=>catalogCard(i,false,labels.action)).join('')+'</div></div>'+
+    '<p class="sr-only" id="'+ids.otherHeading+'" aria-live="polite">'+escapeCatalogText(labels.other(compact.length))+'</p>'+
+    '<div id="'+ids.empty+'" class="u-empty" hidden><p'+(ids.emptyText?' id="'+ids.emptyText+'"':'')+'>'+escapeCatalogText(labels.empty)+'</p><button type="button" class="btn btn--secondary btn--sm" id="'+ids.reset+'">'+escapeCatalogText(labels.reset)+'</button></div></section>';
 }
 export function searchField(id:string,label:string,placeholder:string,options:{labelId?:string;shortcut?:boolean;className?:string}={}){
   return '<div class="cmd-search'+(options.className?' '+options.className:'')+'"><span class="cmd-search__icon">'+icon('search')+'</span><label for="'+id+'"'+(options.labelId?' id="'+options.labelId+'"':'')+' class="sr-only">'+escapeCatalogText(label)+'</label><input id="'+id+'" type="search" class="cmd-search__input" placeholder="'+escapeCatalogText(placeholder)+'">'+(options.shortcut?'<kbd class="cmd-search__kbd" aria-hidden="true">/</kbd>':'')+'</div>';
 }
-export function quickChips(items:readonly {href:string;title:string;iconName:string;id?:string;nav?:string}[],label:string,id?:string){
-  return '<div class="top-4-chips"'+(id?' id="'+id+'"':'')+' aria-label="'+escapeCatalogText(label)+'">'+items.map((i,n)=>'<a class="fast-chip'+(n===0?' fast-chip--accent':'')+'" href="'+escapeCatalogText(i.href)+'"'+(i.id?' id="'+i.id+'"':'')+(i.nav?' data-nav="'+i.nav+'"':'')+'><span>'+icon(i.iconName,18)+'</span><span>'+escapeCatalogText(i.title)+'</span></a>').join('')+'</div>';
-}
 export function faqBody(title:string,entries:readonly (readonly [string,string])[],headingId?:string) {
-  return '<h2'+(headingId?' id="'+headingId+'"':'')+'>'+escapeCatalogText(title)+'</h2><div class="u-faq__list">'+entries.map(([q,a])=>'<details class="u-faq__item"><summary>'+escapeCatalogText(q)+'</summary><p>'+escapeCatalogText(a)+'</p></details>').join('')+'</div>';
+  return '<details class="u-faq__group"><summary'+(headingId?' id="'+headingId+'"':'')+'>'+escapeCatalogText(title)+'</summary><div class="u-faq__list">'+entries.map(([q,a])=>'<details class="u-faq__item"><summary>'+escapeCatalogText(q)+'</summary><p>'+escapeCatalogText(a)+'</p></details>').join('')+'</div></details>';
+}
+export function relatedLinks(title:string,items:readonly {href:string;title:string;iconName:string;nav?:string}[]) {
+  return '<nav class="u-related" aria-label="'+escapeCatalogText(title)+'"><h2>'+escapeCatalogText(title)+'</h2><div class="u-related__grid">'+
+    items.map(item=>'<a class="u-related__link" href="'+escapeCatalogText(item.href)+'"'+(item.nav?' data-nav="'+escapeCatalogText(item.nav)+'"':'')+'>'+icon(item.iconName,20)+'<strong>'+escapeCatalogText(item.title)+'</strong></a>').join('')+'</div></nav>';
 }
 type FilterConfig = {ids:CatalogIds;tabs:HTMLElement;searchBoxes:HTMLInputElement[];items:()=>readonly CatalogItem[];groups:()=>readonly CatalogGroup[];lang:()=>string;labels:()=>CatalogLabels;onSearch?:()=>void;resetCategoryOnSearch?:boolean;focusReset?:'search'|'tab'};
 export function bindCatalogFilters(c:FilterConfig) {
