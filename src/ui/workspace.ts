@@ -7,6 +7,8 @@ import { toolRegistry, tools, type Tool, type ToolId } from '../tools.ts';
 import { collageBarMarkup } from './collage.ts';
 import { bindDrop, hydrateIcons, required } from './dom.ts';
 import { icon } from './icons.ts';
+import { faqBody } from './catalog-components.ts';
+import { workspaceHeading } from './shell.ts';
 import { settingsPanel } from './settings.ts';
 import { mountCompression, printOriginal, type CompressionDockState } from './compression.ts';
 import { cropBarMarkup } from './crop.ts';
@@ -49,12 +51,7 @@ export function renderToolSeoSection(tool: Tool, lang: Lang, basePath: string = 
             ${toolLoc.steps.map(step => `<li>${step}</li>`).join('')}
           </ol>
         </div>
-        <div class="u-faq">
-          <h2>${t.toolFaqTitle}</h2>
-          <div class="u-faq__list">
-            ${toolLoc.faq.map(([q, a]) => `<details class="u-faq__item"><summary>${q}</summary><p>${a}</p></details>`).join('')}
-          </div>
-        </div>
+        <div class="u-faq">${faqBody(t.toolFaqTitle,toolLoc.faq)}</div>
         <nav class="u-related" aria-label="${t.relatedToolsTitle}">
           <h2>${t.relatedToolsTitle}</h2>
           <div class="u-related__grid">
@@ -90,14 +87,7 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
               <button type="button" class="btn btn--primary" id="mobile-dock-btn" disabled>${toolLoc.actionLabel}</button>
             </div>`;
   return `
-    <div class="subbar">
-      <div class="container subbar__inner">
-        <div class="subbar__left">
-          <a class="btn btn--ghost btn--sm" href="${homeHref}" data-nav="home">${icon('arrowLeft')} ${t.backToCatalog}</a>
-          <h1 class="subbar__title" id="tool-title" tabindex="-1">${toolLoc.heading}</h1>
-        </div>
-      </div>
-    </div>
+    ${workspaceHeading(toolLoc.heading,t.backToCatalog,homeHref,{nav:'home'})}
     <div class="container ws-body">
       <div id="tool-alert" class="u-alert u-alert--err" role="alert" hidden></div>
       <div id="standalone-drop" class="u-drop-panel"></div>

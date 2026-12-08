@@ -11,19 +11,9 @@
 </head>
 <body>
   <a class="skip-link" href="#main-content" tabindex="0"><!--DOCUMENT_SKIP--></a>
-  <header class="site-header">
-    <div class="container site-header__inner documents-header">
-      <!--DOCUMENT_BRAND-->
-      <!--DOCUMENT_QUICK_NAV-->
-      <div class="header-right">
-        <!--DOCUMENT_LANGUAGE-->
-        <button type="button" class="icon-btn" id="theme-toggle" aria-label="DOCUMENT_THEME_LABEL"><span data-icon="moon"></span></button>
-      </div>
-    </div>
-  </header>
-  <!--DOCUMENT_SECTIONS-->
+  <div id="shared-header-slot"></div>
   <main class="main-shell" id="main-content" tabindex="-1"><!--DOCUMENT_CONTENT--></main>
-  <footer class="site-footer"><div class="container site-footer__inner"><div><strong>DOCUMENT TOOLS</strong></div><div class="site-footer__nav"><!--DOCUMENT_LICENSES--></div></div></footer>
+  <div id="shared-footer-slot"></div>
   <script type="module" src="/src/documents/app.ts"></script>
 </body>
 </html>

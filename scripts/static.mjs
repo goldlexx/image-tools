@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto';
 import { access, mkdir, readFile, readdir, writeFile, rm } from 'node:fs/promises';
-import { DEFAULT_SITE_ORIGIN, SUPPORT_DONATE_URL, getLocale, localizedToolPath } from '../src/i18n.ts';
+import { DEFAULT_SITE_ORIGIN, getLocale, localizedToolPath } from '../src/i18n.ts';
 import { tools } from '../src/tools.ts';
 import { icon } from '../src/ui/icons.ts';
-import { renderCatalogCard, renderCategoryTabsHtml } from '../src/ui/catalog.ts';
+import { renderPhotoCatalogSections, renderCategoryTabsHtml } from '../src/ui/catalog.ts';
+import { faqBody } from '../src/ui/catalog-components.ts';
+import { renderHeader, renderFooter, renderPhotoChips, sectionLinks, workspaceHeading } from '../src/ui/shell.ts';
 import { renderCropSsr, renderToolSeoSection } from '../src/ui/workspace.ts';
 import { base } from './base.mjs';
 import { documentsPath, documentToolPath, activeDocumentTools, isActiveDocumentId } from '../src/documents/registry.ts';
-import { renderDocumentHtml, sectionLinks } from '../src/documents/catalog.ts';
+import { renderDocumentHtml } from '../src/documents/catalog.ts';
 import { documentPrivacyHead } from '../src/documents/privacy.ts';
 import { verifiedPdfAssets, approvedPdfAssets } from './pdf-assets.mjs';
 
@@ -49,24 +51,16 @@ function setAttrById(html, id, attr, value) {
   });
 }
 
+function replaceSlot(html,id,content) {
+  const slot='<div id="'+id+'"></div>';
+  if(!html.includes(slot))throw new Error('Missing shared UI slot: '+id);
+  return html.replace(slot,()=>content);
+}
 function renderHomeSections(html, lang) {
-  const t = getLocale(lang);
-  const tabsHtml = renderCategoryTabsHtml(lang);
-  const featured = tools.filter(tool => tool.featured);
-  const compact = tools.filter(tool => !tool.featured);
-  const featuredHtml = featured.map(tool => renderCatalogCard(tool, true, lang, base)).join('');
-  const compactHtml = compact.map(tool => renderCatalogCard(tool, false, lang, base)).join('');
-  const faqHtml = `<h2 id="home-faq-title">${escapeHtml(t.faqTitle)}</h2>
-    <div class="u-faq__list">
-      ${t.homeFaq.map(([q, a]) => `<details class="u-faq__item"><summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p></details>`).join('')}
-    </div>`;
-
-  let out = html;
-  out = replaceElementInnerById(out, 'u-cat-tabs', tabsHtml);
-  out = replaceElementInnerById(out, 'u-featured-grid', featuredHtml);
-  out = replaceElementInnerById(out, 'u-compact-grid', compactHtml);
-  out = replaceElementInnerById(out, 'u-all-heading', escapeHtml(t.otherToolsCount(compact.length)));
-  out = replaceElementInnerById(out, 'home-faq', faqHtml);
+  const t=getLocale(lang);
+  let out=replaceElementInnerById(html,'u-cat-tabs',renderCategoryTabsHtml(lang));
+  out=replaceSlot(out,'catalog-sections-slot',renderPhotoCatalogSections(lang,base));
+  out=replaceElementInnerById(out,'home-faq',faqBody(t.faqTitle,t.homeFaq,'home-faq-title'));
   return out;
 }
 
@@ -76,14 +70,7 @@ function renderToolSsr(tool, lang) {
   const loc = t.tools[tool.id];
   const homeHref = base.slice(0, -1) + localizedToolPath('home', lang);
   return `
-    <div class="subbar">
-      <div class="container subbar__inner">
-        <div class="subbar__left">
-          <a class="btn btn--ghost btn--sm" href="${homeHref}" data-nav="home">${icon('arrowLeft')} ${escapeHtml(t.backToCatalog)}</a>
-          <h1 class="subbar__title" id="tool-title" tabindex="-1">${escapeHtml(loc.heading)}</h1>
-        </div>
-      </div>
-    </div>
+    ${workspaceHeading(loc.heading,t.backToCatalog,homeHref,{nav:'home'})}
     <div class="container ws-body">
       <div class="u-drop-panel">
         <div class="u-dropzone">
@@ -98,72 +85,22 @@ function renderToolSsr(tool, lang) {
 
 function applyLocaleToShell(html, lang, tool, isNotFound = false) {
   const t = getLocale(lang);
-  const navId = tool ? tool.id : 'home';
   let out = html.replace(/<html lang="[^"]*"/i, `<html lang="${lang}"`);
 
   out = replaceElementInnerById(out, 'skip-link', escapeHtml(t.skipLink));
-  out = setAttrById(out, 'brand-link', 'aria-label', t.brandAria);
-  out = setAttrById(out, 'brand-link', 'href', base.slice(0, -1) + localizedToolPath('home', lang));
-
-  out = replaceElementInnerById(out, 'global-search-label', escapeHtml(t.searchLabel));
-  out = setAttrById(out, 'global-tool-search', 'placeholder', t.searchPlaceholder);
-  out = replaceElementInnerById(out, 'mobile-search-label', escapeHtml(t.mobileSearchLabel));
-  out = setAttrById(out, 'mobile-tool-search', 'placeholder', t.mobileSearchPlaceholder);
-
-  out = setAttrById(out, 'quick-header-nav', 'aria-label', t.navAria);
-  out = replaceElementInnerById(out, 'qnav-home', escapeHtml(t.navCatalog));
-  out = setAttrById(out, 'qnav-home', 'href', base.slice(0, -1) + localizedToolPath('home', lang));
-  out = replaceElementInnerById(out, 'qnav-compress', escapeHtml(t.navCompress));
-  out = setAttrById(out, 'qnav-compress', 'href', base.slice(0, -1) + localizedToolPath('compress', lang));
-  out = replaceElementInnerById(out, 'qnav-crop', escapeHtml(t.navCrop));
-  out = setAttrById(out, 'qnav-crop', 'href', base.slice(0, -1) + localizedToolPath('crop', lang));
-
-  out = replaceElementInnerById(out, 'mnav-home', escapeHtml(t.mobileAllTools));
-  out = setAttrById(out, 'mnav-home', 'href', base.slice(0, -1) + localizedToolPath('home', lang));
-  out = replaceElementInnerById(out, 'mnav-compress', escapeHtml(t.mobileCompress));
-  out = setAttrById(out, 'mnav-compress', 'href', base.slice(0, -1) + localizedToolPath('compress', lang));
-  out = replaceElementInnerById(out, 'mnav-crop', escapeHtml(t.mobileCrop));
-  out = setAttrById(out, 'mnav-crop', 'href', base.slice(0, -1) + localizedToolPath('crop', lang));
-
-  out = setAttrById(out, 'local-pill', 'title', t.localPillTitle);
-  out = replaceElementInnerById(out, 'local-pill-text', escapeHtml(t.localPill));
-  out = setAttrById(out, 'mobile-menu-toggle', 'aria-label', t.menuLabel);
-  out = setAttrById(out, 'theme-toggle', 'aria-label', t.themeToDark);
-  out = setAttrById(out, 'theme-toggle', 'title', t.themeTitle);
-
-  const ruSwitchHref = base.slice(0, -1) + localizedToolPath(navId, 'ru');
-  const enSwitchHref = base.slice(0, -1) + localizedToolPath(navId, 'en');
-  out = setAttrById(out, 'lang-switch', 'aria-label', t.langSwitchAria);
-  out = replaceElementInnerById(
-    out,
-    'lang-switch',
-    `<a class="lang-switch__btn" href="${ruSwitchHref}" data-lang-switch="ru"${lang === 'ru' ? ' aria-current="true"' : ''}>RU</a>`
-    + `<a class="lang-switch__btn" href="${enSwitchHref}" data-lang-switch="en"${lang === 'en' ? ' aria-current="true"' : ''}>EN</a>`,
-  );
+  const privateView=tool?.id==='photo-to-pdf';
+  out=replaceSlot(out,'shared-header-slot',renderHeader(lang,base,'images',tool?.id)+sectionLinks(lang,base,privateView?'documents':'images'));
+  out=replaceElementInnerById(out,'mobile-search-label',escapeHtml(t.mobileSearchLabel));
+  out=setAttrById(out,'mobile-tool-search','placeholder',t.mobileSearchPlaceholder);
 
   out = replaceElementInnerById(out, 'utility-title', escapeHtml(t.homeH1));
   out = replaceElementInnerById(out, 'utility-sub', escapeHtml(t.homeSub));
-  out = setAttrById(out, 'top-4-chips', 'aria-label', t.quickActionsAria);
-  for (const [id, toolId, label] of [
-    ['chip-compress', 'compress', t.chipCompress],
-    ['chip-crop', 'crop', t.chipCrop],
-    ['chip-target', 'compress-target', t.chipTarget],
-    ['chip-convert', 'convert', t.chipConvert],
-  ]) {
-    out = setAttrById(out, id, 'href', base.slice(0, -1) + localizedToolPath(toolId, lang));
-    out = out.replace(
-      new RegExp(`(<a[^>]*\\bid="${id}"[^>]*>[\\s\\S]*?<span>)([\\s\\S]*?)(<\\/span>\\s*<\\/a>)`, 'i'),
-      `$1${escapeHtml(label)}$3`,
-    );
-  }
+  out=replaceSlot(out,'photo-chips-slot',renderPhotoChips(lang,base));
 
   out = replaceElementInnerById(out, 'home-drop-title', escapeHtml(t.dropTitle));
   out = replaceElementInnerById(out, 'home-drop-sub', escapeHtml(t.dropSubtitle));
   out = replaceElementInnerById(out, 'home-drop-btn', escapeHtml(t.dropButton));
   out = setAttrById(out, 'u-cat-tabs', 'aria-label', t.catTabsAria);
-  out = replaceElementInnerById(out, 'u-featured-heading', escapeHtml(t.featuredTitle));
-  out = replaceElementInnerById(out, 'u-empty-text', escapeHtml(t.emptySearch));
-  out = replaceElementInnerById(out, 'u-reset-filter', escapeHtml(t.resetFilters));
   out = replaceElementInnerById(out, 'privacy-strong', escapeHtml(t.privacyStrong));
   out = replaceElementInnerById(out, 'privacy-body', escapeHtml(t.privacyBody));
 
@@ -172,23 +109,7 @@ function applyLocaleToShell(html, lang, tool, isNotFound = false) {
   out = replaceElementInnerById(out, 'not-found-home', escapeHtml(t.mobileAllTools));
   out = setAttrById(out, 'not-found-home', 'href', base.slice(0, -1) + localizedToolPath('home', lang));
 
-  out = replaceElementInnerById(out, 'fnav-home', escapeHtml(t.navCatalog));
-  out = setAttrById(out, 'fnav-home', 'href', base.slice(0, -1) + localizedToolPath('home', lang));
-  out = replaceElementInnerById(out, 'fnav-compress', escapeHtml(t.mobileCompress));
-  out = setAttrById(out, 'fnav-compress', 'href', base.slice(0, -1) + localizedToolPath('compress', lang));
-  out = replaceElementInnerById(out, 'fnav-crop', escapeHtml(t.mobileCrop));
-  out = setAttrById(out, 'fnav-crop', 'href', base.slice(0, -1) + localizedToolPath('crop', lang));
-  out = replaceElementInnerById(out, 'fnav-licenses', escapeHtml(t.footerLicenses));
-  out = replaceElementInnerById(out, 'privacy-settings-btn', escapeHtml(t.footerPrivacy));
-  out = setAttrById(out, 'support-link', 'href', SUPPORT_DONATE_URL);
-  out = setAttrById(out, 'support-link', 'title', t.footerSupportTitle);
-  out = replaceElementInnerById(out, 'support-link-text', escapeHtml(t.footerSupport));
-
-  out = out.replace(/<nav class="container section-nav"[^>]*>[\s\S]*?<\/nav>/, sectionLinks(lang, base, tool?.id === 'photo-to-pdf' ? 'documents' : 'images'));
-  if (tool?.id === 'photo-to-pdf') {
-    out = out.replace('id="privacy-settings-btn"', 'id="privacy-settings-btn" hidden')
-      .replace('id="support-link"', 'id="support-link" hidden');
-  }
+  out=replaceSlot(out,'shared-footer-slot',renderFooter(lang,base,privateView));
   out = renderHomeSections(out, lang);
 
   if (tool && !isNotFound) {

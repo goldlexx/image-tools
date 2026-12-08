@@ -105,7 +105,7 @@ try {
       await page.evaluate(()=>{window.__d1Realm='old';});requests.length=0;errors.length=0;
       await page.locator('#section-documents').click();await page.waitForURL(url+'/documents/');await page.waitForLoadState('networkidle');
       assert.equal(await page.evaluate(()=>typeof window.__d1Realm),'undefined');assert.equal((await privateAssertions(page)).ym,'undefined');
-      await page.locator('.documents-grid .compact-tile[href$="/photo-to-pdf/"]').click();await page.waitForURL(url+'/photo-to-pdf/');await page.locator('#tool-file-input').waitFor({state:'attached'});
+      await page.locator('.documents-grid .feat-card[href$="/photo-to-pdf/"]').click();await page.waitForURL(url+'/photo-to-pdf/');await page.locator('#tool-file-input').waitFor({state:'attached'});
       assert.deepEqual(await privateAssertions(page),{ym:'undefined',csp:true,consent:'allowed'});assert.ok(await page.locator('#privacy-settings-btn').isHidden());
       await page.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/alpha.png'));await page.locator('#compress-start').click();await page.locator('#compress-download').waitFor();
       const downloadP=page.waitForEvent('download');await page.locator('#compress-download').click();const download=await downloadP;const bytes=await readFile(await download.path());assert.equal(bytes.subarray(0,5).toString(),'%PDF-');
@@ -121,7 +121,7 @@ try {
       await page.waitForFunction(()=>window.__d1Metrica===true);
       await page.locator('#section-documents').click();
       await page.waitForURL(url+'/documents/');
-      await page.locator('.documents-grid .compact-tile[href$="/photo-to-pdf/"]').click();
+      await page.locator('.documents-grid .feat-card[href$="/photo-to-pdf/"]').click();
       await page.waitForURL(url+'/photo-to-pdf/');
       await page.locator('#tool-file-input').waitFor({state:'attached'});
       const assertPrivate=async()=>assert.deepEqual(await privateAssertions(page),{ym:'undefined',csp:true,consent:'allowed'});

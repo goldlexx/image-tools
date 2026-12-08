@@ -31,6 +31,7 @@ jobs:
           VITE_YM_ID: '99999999'
         run: |
           npm run build
+          node qa/d6-shared-ui.mjs
           node qa/d5-unit.mjs
           node qa/d5-engine.mjs
           node qa/d5-browser.mjs
