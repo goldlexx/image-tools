@@ -6,13 +6,13 @@
 
 | WASM | Источник и проверка | SHA-256 |
 |---|---|---|
-| `libheif.wasm` | `libheif-js@1.23.5`, npm-коммит `d8ec4bc3bc5bf8055975577bccbbc7e1d7313c2d`. Байты совпали с официальным `libheif.tar.gz` Emscripten v1.23.5. | `184d3d20f8323877f13e9f5254f9c6a0ce272c9a3a2f823b0b2bcd2ee9f73f80` |
+| `libheif.wasm` | `libheif-js@1.23.7`, npm-коммит `58e826020e6d52021d9351427a4c037cbc554212`. Байты совпали с официальным `libheif.tar.gz` Emscripten v1.23.7. | `9bf5bc3831018db9c8a44772afe4bdd4580d958564284178de141985606e3ede` |
 | `avif_dec.wasm` | `@jsquash/avif@2.1.1`, однопоточный декодер. | `5c35dde23dfd862088a49a6b8a9fe81f9f9a1a46aaa27de7efd7baa7611c4b47` |
 | `avif_enc.wasm` | `@jsquash/avif@2.1.1`, однопоточный энкодер. | `d9f2a95164362af48558d176e619becfd49dd97b50b86c679b47100860522b3d` |
 | `qpdf.wasm` | QPDF 12.4.3. Байты совпали с принятым `P1_QPDF_RESEARCH.zip`, рецепт и уведомления хранятся в `vendor/qpdf/`. | `865132a9e8150e98e0b784dc343c7b54825da7107b32d98e6816203ea3ddc06c` |
 | PDF.js WASM и файлы движка | `pdfjs-dist@6.5.438`. Build допускает только список и хеши из принятого манифеста. | `scripts/pdf-assets-approved.json` |
 
-- **HEIC.** [Сборка Emscripten v1.23.5](https://github.com/catdad-experiments/libheif-emscripten/releases/tag/v1.23.5) использует libheif `413e2a8`, libde265 `1.0.15` и SDK Emscripten `3.1.61`. У опубликованного npm-пакета JS-обвязка минифицирована на этапе упаковки, поэтому её байты отличаются от обвязки из upstream-архива. Исходники и инструкция упаковки доступны в указанном npm-коммите. Бэкенды libaom и uncompressed codec выключены по умолчанию в этой сборке. Привязка известных вопросов безопасности к этим двум бэкендам не подтверждает защищённость всего декодера.
+- **HEIC.** [Сборка Emscripten v1.23.7](https://github.com/catdad-experiments/libheif-emscripten/releases/tag/v1.23.7) использует libheif `12a259a`, libde265 `1.0.15` и SDK Emscripten `3.1.61`. У опубликованного npm-пакета JS-обвязка минифицирована на этапе упаковки, поэтому её байты отличаются от обвязки из upstream-архива. Исходники и инструкция упаковки доступны в указанном npm-коммите. Бэкенды libaom и uncompressed codec выключены по умолчанию в этой сборке. В 1.23.7 исправлен применимый к поставляемому HEVC-декодеру риск чрезмерной работы при обработке нескольких кадров в одном элементе. [GHSA-2g6j-vhr6-6wrj](https://github.com/strukturag/libheif/security/advisories/GHSA-2g6j-vhr6-6wrj).
 - **AVIF.** [Рецепт сборки jSquash](https://github.com/jamsinclair/jSquash/blob/b7fa9ac9ec02f224847ad23d19d115f9e296a368/packages/avif/codec/Makefile) фиксирует libavif `1.0.1`, libaom `3.7.0` и `libsharpyuv` из libwebp `e2c85878f6a33f29948b43d3492d9cdaf801aa54` для энкодера. SHA-256 сняты с установленных npm-бинарников. Побайтовая независимая пересборка и патентная проверка не выполнялись.
 - **Поставка.** Общий файл `public/THIRD-PARTY-NOTICES.txt` перечисляет исходники, тексты и расположение отдельных уведомлений. Для заявления о соблюдении LGPL нужна отдельная проверка способа предоставления соответствующих исходников и замены компонента в публикуемой сборке. Вопрос о патентах HEVC рассматривается отдельно.
 
