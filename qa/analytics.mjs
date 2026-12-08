@@ -27,11 +27,11 @@ export async function verifyAnalytics(browser, cleanDistUrl, base) {
   cleanPage.on('request', req => {
     if (req.url().includes('mc.yandex.ru')) cleanYmRequests++;
   });
-  await cleanPage.goto(cleanDistUrl + '/');
+  await cleanPage.goto(cleanDistUrl + '/photo/');
   await cleanPage.locator('#privacy-settings-btn').click();
   await cleanPage.locator('#privacy-allow-btn').click();
   await cleanPage.locator('#privacy-close-btn').click();
-  await cleanPage.locator('#qnav-compress').click();
+  await cleanPage.locator('#u-featured-grid a[data-nav=compress]').click();
   await cleanPage.waitForURL('**/compress/');
   assert.equal(cleanYmRequests, 0, 'Unconfigured VITE_YM_ID must make 0 Yandex Metrica requests');
   await cleanCtx.close();
@@ -95,8 +95,10 @@ export async function verifyAnalytics(browser, cleanDistUrl, base) {
 
     const page = await ctx.newPage();
     // Phase A: Before consent -> ZERO Yandex Metrica requests & calls even after full workflow
-    await page.goto(url + '/');
-    await page.locator('#qnav-compress').click();
+    await page.goto(url + '/photo/');
+    await page.locator('#tool-search-toggle').click();
+    await page.locator('#global-tool-search').fill('Сжатие фотографий');
+    await page.locator('#tool-search-dialog [data-nav=compress]').click();
     await page.locator('#tool-file-input').waitFor({ state: 'attached' });
     await page.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/alpha.png'));
     await page.locator('#compress-start').click();
@@ -166,7 +168,9 @@ export async function verifyAnalytics(browser, cleanDistUrl, base) {
     await page.locator('#privacy-deny-btn').click();
     await page.locator('#privacy-close-btn').click();
     assert.equal(await page.evaluate(key => localStorage.getItem(key), CONSENT_STORAGE_KEY), 'denied');
-    await page.locator('#qnav-compress').click();
+    await page.locator('#tool-search-toggle').click();
+    await page.locator('#global-tool-search').fill('Сжатие фотографий');
+    await page.locator('#tool-search-dialog [data-nav=compress]').click();
     await page.waitForURL('**/compress/');
     await page.waitForTimeout(100);
     const afterDeny = await page.evaluate(() => window.__qaYmLog);

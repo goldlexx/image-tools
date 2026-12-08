@@ -1,3 +1,5 @@
+import { directionPath } from '../src/directions.ts';
+import { renderPortal } from '../src/portal-content.ts';
 import { createHash } from 'node:crypto';
 import { access, mkdir, readFile, readdir, writeFile, rm } from 'node:fs/promises';
 import { DEFAULT_SITE_ORIGIN, getLocale, localizedToolPath } from '../src/i18n.ts';
@@ -5,9 +7,9 @@ import { tools } from '../src/tools.ts';
 import { icon } from '../src/ui/icons.ts';
 import { renderPhotoCatalogSections, renderCategoryTabsHtml } from '../src/ui/catalog.ts';
 import { faqBody } from '../src/ui/catalog-components.ts';
-import { renderHeader, renderFooter, renderPhotoChips, sectionLinks, workspaceHeading } from '../src/ui/shell.ts';
+import { renderHeader, renderFooter, workspaceHeading } from '../src/ui/shell.ts';
 import { renderCropSsr, renderToolSeoSection } from '../src/ui/workspace.ts';
-import { base, includeDocuments, includePhotos, outDir } from './base.mjs';
+import { base, includeDocuments, includePhotos, includePortal, outDir } from './base.mjs';
 import { documentsPath, documentToolPath, activeDocumentTools, isActiveDocumentId } from '../src/documents/registry.ts';
 import { renderDocumentHtml } from '../src/documents/catalog.ts';
 import { documentPrivacyHead } from '../src/documents/privacy.ts';
@@ -69,9 +71,9 @@ function renderToolSsr(tool, lang) {
   if (tool.panel === 'crop') return renderCropSsr(tool, lang, base);
   const t = getLocale(lang);
   const loc = t.tools[tool.id];
-  const homeHref = base.slice(0, -1) + localizedToolPath('home', lang);
+  const homeHref = base.slice(0, -1) + directionPath('images',lang);
   return `
-    ${workspaceHeading(loc.heading,t.backToCatalog,homeHref,{nav:'home'})}
+    ${workspaceHeading(loc.heading,t.backToCatalog,homeHref,{nav:'home',description:loc.description})}
     <div class="container ws-body">
       <div class="u-drop-panel">
         <div class="u-dropzone">
@@ -90,13 +92,11 @@ function applyLocaleToShell(html, lang, tool, isNotFound = false) {
 
   out = replaceElementInnerById(out, 'skip-link', escapeHtml(t.skipLink));
   const privateView=tool?.id==='photo-to-pdf';
-  out=replaceSlot(out,'shared-header-slot',renderHeader(lang,base,'images',tool?.id)+sectionLinks(lang,base,privateView?'documents':'images'));
-  out=replaceElementInnerById(out,'mobile-search-label',escapeHtml(t.mobileSearchLabel));
-  out=setAttrById(out,'mobile-tool-search','placeholder',t.mobileSearchPlaceholder);
+  if(privateView)out=out.replace('data-direction="images"','data-direction="documents"');
+  out=replaceSlot(out,'shared-header-slot',renderHeader(lang,base,'images',tool?.id));
 
   out = replaceElementInnerById(out, 'utility-title', escapeHtml(t.homeH1));
   out = replaceElementInnerById(out, 'utility-sub', escapeHtml(t.homeSub));
-  out=replaceSlot(out,'photo-chips-slot',renderPhotoChips(lang,base));
 
   out = replaceElementInnerById(out, 'home-drop-title', escapeHtml(t.dropTitle));
   out = replaceElementInnerById(out, 'home-drop-sub', escapeHtml(t.dropSubtitle));
@@ -108,7 +108,7 @@ function applyLocaleToShell(html, lang, tool, isNotFound = false) {
   out = replaceElementInnerById(out, 'not-found-title', escapeHtml(t.notFoundTitle));
   out = replaceElementInnerById(out, 'not-found-body', escapeHtml(t.notFoundBody));
   out = replaceElementInnerById(out, 'not-found-home', escapeHtml(t.mobileAllTools));
-  out = setAttrById(out, 'not-found-home', 'href', base.slice(0, -1) + localizedToolPath('home', lang));
+  out = setAttrById(out, 'not-found-home', 'href', base.slice(0, -1) + directionPath('images',lang));
 
   out=replaceSlot(out,'shared-footer-slot',renderFooter(lang,base,privateView));
   out = renderHomeSections(out, lang);
@@ -142,8 +142,8 @@ function buildSeoHead(lang, tool, isNotFound = false) {
   const title = tool ? t.tools[tool.id].seoTitle : t.homeSeoTitle;
   const desc = tool ? t.tools[tool.id].seoDescription : t.homeSeoDescription;
   const navId = tool ? tool.id : 'home';
-  const ruPath = base.slice(0, -1) + localizedToolPath(navId, 'ru');
-  const enPath = base.slice(0, -1) + localizedToolPath(navId, 'en');
+  const ruPath = base.slice(0, -1) + (navId==='home'?directionPath('images','ru'):localizedToolPath(navId,'ru'));
+  const enPath = base.slice(0, -1) + (navId==='home'?directionPath('images','en'):localizedToolPath(navId,'en'));
   const ruUrl = origin + ruPath;
   const enUrl = origin + enPath;
   const canonicalUrl = lang === 'en' ? enUrl : ruUrl;
@@ -257,8 +257,8 @@ const precache = new Map();
 const sitemapEntries = [];
 
 if (includePhotos) for (const lang of ['ru', 'en']) {
-  const homeUrlPath = base.slice(0, -1) + localizedToolPath('home', lang);
-  const homeRelDir = lang === 'en' ? 'en/' : '';
+  const homeUrlPath = base.slice(0, -1) + directionPath('images',lang);
+  const homeRelDir = directionPath('images',lang).slice(1);
   if (homeRelDir) await mkdir(new URL(homeRelDir, dist), { recursive: true });
   await writeFile(new URL(homeRelDir + 'index.html', dist), buildPageHtml(cleanShell, lang, undefined, false));
   precache.set(homeUrlPath, homeRelDir + 'index.html');
@@ -274,6 +274,17 @@ if (includePhotos) for (const lang of ['ru', 'en']) {
   }
 }
 
+if (includePortal) {
+  const template=await readFile(new URL('portal.html',dist),'utf8');
+  for(const lang of ['ru','en']){
+    const path=directionPath('portal',lang),relDir=path.slice(1);
+    if(relDir)await mkdir(new URL(relDir,dist),{recursive:true});
+    await writeFile(new URL(relDir+'index.html',dist),renderPortal(template,lang,base,origin));
+    precache.set(base+relDir,relDir+'index.html');
+    sitemapEntries.push({id:'portal',lang,urlPath:base.slice(0,-1)+path});
+  }
+  await rm(new URL('portal.html',dist));
+}
 if (includeDocuments) {
   const documentsTemplate = await readFile(new URL('documents.html', dist), 'utf8');
   for (const lang of ['ru', 'en']) {
@@ -304,18 +315,18 @@ if (includeDocuments) {
   await rm(new URL('documents.html', dist));
 }
 const notFound = includePhotos ? buildPageHtml(cleanShell, 'ru', undefined, true)
-  : '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="robots" content="noindex"><title>404</title><h1>Страница не найдена</h1><a href="'+base+'documents/">Документы</a></html>';
+  : '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="robots" content="noindex"><title>404</title><h1>Страница не найдена</h1><a href="'+base+(includePortal?'':'documents/')+'">'+(includePortal?'GOLDLEXX TOOLS':'Документы')+'</a></html>';
 await writeFile(new URL('404.html', dist), notFound);
 
 const robotsTxt = `User-agent: *\nAllow: /\n\nSitemap: ${origin}${base}sitemap.xml\n`;
 await writeFile(new URL('robots.txt', dist), robotsTxt);
 
 const sitemapUrls = sitemapEntries.map(({ id, lang, urlPath }) => {
-  const pathFor = l => id === 'documents' ? documentsPath(l) : isActiveDocumentId(id) ? documentToolPath(id,l) : localizedToolPath(id, l);
+  const pathFor = l => id === 'portal' ? directionPath('portal',l) : id === 'home' ? directionPath('images',l) : id === 'documents' ? documentsPath(l) : isActiveDocumentId(id) ? documentToolPath(id,l) : localizedToolPath(id, l);
   const ruHref = origin + base.slice(0, -1) + pathFor('ru');
   const enHref = origin + base.slice(0, -1) + pathFor('en');
   const loc = origin + urlPath;
-  const priority = id === 'home' ? (lang === 'ru' ? '1.0' : '0.9') : '0.8';
+  const priority = id === 'portal' ? (lang === 'ru' ? '1.0' : '0.9') : '0.8';
   return `  <url>
     <loc>${loc}</loc>
     <priority>${priority}</priority>

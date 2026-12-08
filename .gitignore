@@ -1,6 +1,7 @@
 node_modules/
 dist/
 /dist-photo/
+/dist-portal/
 /dist-documents/
 qa-results/
 playwright-report/
