@@ -1,4 +1,5 @@
 import {toggleTheme} from './theme.mjs';
+import {swUpdateProbe} from './sw-update.mjs';
 // Run after standard production build; all browsers use the accepted local engines.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -11,8 +12,9 @@ import {activeDocumentIds,extendedDocumentIds,plannedDocumentTools,documentToolP
 import {approvedPdfAssets,sha256} from '../scripts/pdf-assets.mjs';
 const out=resolve(process.env.D3_BROWSER_RESULTS??'qa-results/d3-browser');await mkdir(out,{recursive:true});
 const dist=resolve('dist'),fixture=name=>resolve('qa/fixtures',name),checks=[],requests=[],serverRequests=[],external=[],versions={};let release=1,phase="setup";
+const updates=swUpdateProbe(base,"d3");
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.wasm':'application/wasm','.woff2':'font/woff2','.txt':'text/plain; charset=utf-8','.xml':'application/xml','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.bcmap':'application/octet-stream'};
-const server=createServer(async(req,res)=>{serverRequests.push({phase,method:req.method,url:req.url,body:!!req.headers['content-length']});try{const path=new URL(req.url,'http://127.0.0.1').pathname;if(req.method!=='GET'||!path.startsWith(base))return res.writeHead(404).end();const target=resolve(dist,'./'+decodeURIComponent(path.slice(base.length))+(path.endsWith('/')?'index.html':''));if(!target.startsWith(dist+sep))return res.writeHead(404).end();let data=await readFile(target);if(path===base+'sw.js'&&release>1)data=Buffer.from(data.toString().replace('const version = "',`const version = "d3-${release}-`));res.writeHead(200,{'Content-Type':mime[extname(target)]??'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(data);}catch{res.writeHead(404).end();}});
+const server=createServer(async(req,res)=>{serverRequests.push({phase,method:req.method,url:req.url,body:!!req.headers['content-length']});try{const url=new URL(req.url,'http://127.0.0.1'),path=url.pathname;if(req.method!=='GET'||!path.startsWith(base))return res.writeHead(404).end();if(updates.respond(url,res))return;const target=resolve(dist,'./'+decodeURIComponent(path.slice(base.length))+(path.endsWith('/')?'index.html':''));if(!target.startsWith(dist+sep))return res.writeHead(404).end();let data=await readFile(target);if(path===base+"sw.js")data=updates.decorate(data,release);res.writeHead(200,{'Content-Type':mime[extname(target)]??'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-QA-Release':String(release)}).end(data);}catch{res.writeHead(404).end();}});
 const proxy=createServer((req,res)=>{external.push([req.method,req.url]);res.writeHead(502).end();});proxy.on('connect',(req,socket)=>{external.push(['CONNECT',req.url]);socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');});
 await Promise.all([new Promise(r=>server.listen(0,'127.0.0.1',r)),new Promise(r=>proxy.listen(0,'127.0.0.1',r))]);
 const port=server.address().port,origin='http://127.0.0.1:'+port,root=origin+base,route=(id,lang='en')=>origin+base.slice(0,-1)+documentToolPath(id,lang);
@@ -29,7 +31,8 @@ async function open(page,id,lang='en'){
  }
  assert.equal((await page.goto(route(id,lang),{waitUntil:'domcontentloaded'})).status(),200);await sel(page,'input').waitFor({state:'attached'});assert.equal(await page.locator('html').getAttribute('lang'),lang);assert.equal(await page.evaluate(()=>typeof window.ym),'undefined');assert.equal(await page.locator('meta[http-equiv="Content-Security-Policy"]').count(),1);}
 async function pick(page,file,count){await sel(page,'input').setInputFiles(fixture(file));await page.waitForFunction(count=>document.querySelectorAll('[data-doc-pages] .doc-page').length===count&&document.querySelector('[data-doc-cancel]').disabled,count,{timeout:50000});assert.equal(await sel(page,'error').innerText(),'');}
-async function run(page,count){await sel(page,'run').click();await page.waitForFunction(count=>document.querySelectorAll('[data-doc-results] .doc-result').length===count&&document.querySelector('[data-doc-cancel]').disabled,count,{timeout:50000});assert.equal(await sel(page,'error').innerText(),'');}
+async function run(page,count){await sel(page,'run').click();await waitForResult(page,count);}
+async function waitForResult(page,count){await page.waitForFunction(count=>document.querySelectorAll('[data-doc-results] .doc-result').length===count&&document.querySelector('[data-doc-cancel]').disabled,count,{timeout:50000});assert.equal(await sel(page,'error').innerText(),'');}
 async function error(page,message){await page.waitForFunction(()=>document.querySelector('[data-doc-error]').textContent.length>0&&document.querySelector('[data-doc-cancel]').disabled,null,{timeout:50000});assert.match(await sel(page,'error').innerText(),message);assert.equal(await sel(page,'results').locator('button').count(),0);}
 async function download(page,button){const [d]=await Promise.all([page.waitForEvent('download'),button.click()]);assert.equal(await d.failure(),null);return {name:d.suggestedFilename(),bytes:await readFile(await d.path())};}
 const result=(page,i)=>sel(page,'results').locator('.doc-result').nth(i);
@@ -50,11 +53,23 @@ try{
    await ctx.addInitScript(()=>{window.d3Workers=[];window.d3Urls=new Map();window.d3Canvases=new Set();
     const toBlob=HTMLCanvasElement.prototype.toBlob;
     HTMLCanvasElement.prototype.toBlob=function(...args){
-     window.d3Canvases.add(this);window.d3ObserveCanvas?.(this);
+     window.d3Canvases.add(this);
+     if(window.d3ObserveCanvas?.(this)){
+      // Real native encoding; delay only the first callback to ensure the
+      // update installs while the real job remains active.
+      const [callback,...rest]=args;
+      return toBlob.call(this,blob=>{
+       window.d3Encoded=blob?{type:blob.type,size:blob.size}:null;
+       window.d3ReleasePng=()=>{window.d3ReleasePng=undefined;callback(blob);};
+      },...rest);
+     }
      return toBlob.apply(this,args);
     };window.d3Writes=[];window.d3Csp=[];window.d3Held=[];window.d3Hold=false;const Native=Worker;window.Worker=class extends Native{constructor(url,opts){super(url,opts);this.record={url:String(url),terminated:false};window.d3Workers.push(this.record);}postMessage(...args){if(window.d3Hold&&args[0]?.job?.operation==='pdf-organize'){window.d3HeldWorker=this.record;window.d3Held.push(()=>super.postMessage(...args));return;}return super.postMessage(...args);}terminate(){this.record.terminated=true;return super.terminate();}};const create=URL.createObjectURL,revoke=URL.revokeObjectURL;URL.createObjectURL=function(b){const u=create.call(this,b);window.d3Urls.set(u,{size:b.size,revoked:false});return u;};URL.revokeObjectURL=function(u){const r=window.d3Urls.get(u);if(r)r.revoked=true;return revoke.call(this,u);};for(const [p,k] of [[Storage.prototype,'setItem'],[IDBFactory.prototype,'open'],[Cache.prototype,'put']]){const orig=p[k];p[k]=function(...args){const record={kind:k,key:typeof args[0]==='string'?args[0]:args[0]?.url};window.d3Writes.push(record);void window.d3RecordPrivacy?.(record);return orig.apply(this,args);};}addEventListener('securitypolicyviolation',e=>{window.d3Csp.push([e.violatedDirective,e.blockedURI]);void window.d3RecordPrivacy?.({kind:'csp',key:e.violatedDirective});});});
-   const page=await ctx.newPage();
-   await page.exposeFunction('d3NextRelease',()=>{release=3;});
+   const pageErrors=[],privacyEvents=[];
+   await ctx.exposeFunction('d3NextRelease',()=>{release=3;});
+   await ctx.exposeFunction('d3RecordPrivacy',value=>privacyEvents.push(value));
+   const newPage=async()=>{const p=await ctx.newPage();p.on('pageerror',e=>pageErrors.push({phase,error:String(e)}));return p;};
+   let page=await newPage();
    async function offline(task){
     if(name==='firefox'){
      await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
@@ -65,7 +80,6 @@ try{
      try{await task();}finally{await ctx.setOffline(false);}
     }
    }
-   const pageErrors=[],privacyEvents=[];page.on('pageerror',e=>pageErrors.push({phase,error:String(e)}));await page.exposeFunction('d3RecordPrivacy',value=>privacyEvents.push(value));
    await record(name,'empty D3 routes lazy, RU/EN theme keyboard and WCAG',async()=>{const n=requests.length;await open(page,'pdf-text');await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     for(const lang of ['ru','en'])for(const id of extendedDocumentIds){await open(page,id,lang);for(const w of [320,768,1440]){await page.setViewportSize({width:w,height:900});for(const theme of ['light','dark']){if(await page.locator('html').getAttribute('data-theme')!==theme)await toggleTheme(page);assert.equal(await page.locator('html').getAttribute('data-theme'),theme);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.evaluate(axe.source);const v=await page.evaluate(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));await Promise.all(document.getAnimations().filter(a=>Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a=>a.finished.catch(()=>{})));return(await window.axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})).violations.map(x=>({id:x.id,nodes:x.nodes.map(n=>[n.target,n.failureSummary])}));});assert.deepEqual(v,[],`${id} ${lang} ${w} ${theme}`);}}await page.locator('#theme-toggle').focus();await page.keyboard.press('Tab');assert(await page.locator(':focus').count());}assert(!requests.slice(n).some(r=>r.url.includes('/pdf-engines/')));});
    await record(name,'read-only tools prepare PDF.js without loading QPDF',async()=>{const before=requests.length;await open(page,'pdf-text');await page.waitForFunction(()=>!!navigator.serviceWorker.controller);await sel(page,'offline').click();await page.waitForFunction(()=>document.querySelector('[data-doc-offline-status]').textContent.includes('cached for offline use'),null,{timeout:50000});await pick(page,'d3/p0-bilingual.pdf',2);await run(page,1);const paths=await page.evaluate(async()=>{const a=[];for(const k of await caches.keys())a.push(...(await(await caches.open(k)).keys()).map(r=>new URL(r.url).pathname));return a;});assert(paths.includes(base+'pdf-engines/pdfjs/build/pdf.worker.mjs'));assert(!paths.some(x=>x.includes('/pdf-engines/engine/')));assert(!requests.slice(before).some(r=>r.url.includes('/pdf-engines/engine/')));});
@@ -100,39 +114,86 @@ try{
    await record(name,'accepted P0 bilingual and 100 pages, CMap text',async()=>{for(const [f,n,pattern] of [['p0-bilingual.pdf',2,/Привет PDF/],['p0-100-pages.pdf',100,/100/],['p0-cmap.pdf',1,/日本/]]){await open(page,'pdf-text');await pick(page,'d3/'+f,n);await run(page,1);const value=await sel(page,'text').inputValue();assert.match(value,pattern);if(n===100){for(let i=1;i<=100;i++)assert(value.includes('Page '+String(i).padStart(3,'0')));}}});
    await record(name,'signed read allowed, signed mutation blocked, encrypted and damaged errors',async()=>{await open(page,'pdf-text');await pick(page,'d2-p1/signed.pdf',3);await run(page,1);assert.match(await sel(page,'text').inputValue(),/Привет PDF/);await open(page,'pdf-to-images');await pick(page,'d2-p1/signed.pdf',3);await sel(page,'none').click();await sel(page,'pages').locator('input').first().check();await sel(page,'dpi').selectOption('96');await run(page,1);await open(page,'pdf-organize');await sel(page,'input').setInputFiles(fixture('d2-p1/signed.pdf'));await error(page,/digital signature/);for(const id of extendedDocumentIds)for(const [f,p] of [['input-encrypted.pdf',/password protected/],['damaged.pdf',/Unable to read PDF/]]){await open(page,id);await sel(page,'input').setInputFiles(fixture('d2-p1/'+f));await error(page,p);assert(await sel(page,'run').isDisabled());}});
    await record(name,'cancel actual read and repeat; Worker and Blob URL cleanup',async()=>{await open(page,'pdf-to-images');await pick(page,'d2-p1/pages.pdf',100);await sel(page,'dpi').selectOption('200');await sel(page,'run').click();await sel(page,'cancel').click();await error(page,/cancelled/);await sel(page,'none').click();await sel(page,'pages').locator('input').first().check();await sel(page,'dpi').selectOption('96');await run(page,1);await download(page,result(page,0));await sel(page,'clear').click();await page.waitForFunction(()=>document.querySelector('[data-doc-clear]').disabled&&window.d3Workers.every(w=>w.terminated)&&[...window.d3Urls.values()].every(u=>u.revoked));assert(await page.evaluate(()=>window.d3Workers.length>0&&window.d3Canvases.size>0&&[...window.d3Canvases].every(c=>c.width===0&&c.height===0)));});
-   await record(name,'offline PDF.js-only preparation, cache no PDF, same-pack update while job',async()=>{await open(page,'pdf-text');await page.waitForFunction(()=>!!navigator.serviceWorker.controller);await sel(page,'offline').click();await page.waitForFunction(()=>document.querySelector('[data-doc-offline-status]').textContent.includes('cached for offline use'),null,{timeout:50000});const cached=await page.evaluate(async()=>{const paths=[];for(const key of await caches.keys())paths.push(...(await(await caches.open(key)).keys()).map(r=>new URL(r.url).pathname));return paths;});assert(cached.includes(base+'pdf-engines/pdfjs/build/pdf.worker.mjs'));assert(!cached.some(x=>x.endsWith('.pdf')));await offline(async()=>{await open(page,'pdf-text');await pick(page,'d3/p0-bilingual.pdf',2);await run(page,1);assert.match(await sel(page,'text').inputValue(),/Привет PDF/);await open(page,'pdf-to-images');await pick(page,'d3/mixed.pdf',3);await sel(page,'dpi').selectOption('96');await run(page,3);});await open(page,'pdf-organize');await sel(page,'offline').click();await page.waitForFunction(()=>document.querySelector('[data-doc-offline-status]').textContent.includes('cached for offline use'),null,{timeout:50000});await offline(async()=>{await open(page,'pdf-organize');await pick(page,'d3/mixed.pdf',3);await sel(page,'ack').check();await run(page,1);});await open(page,'pdf-organize');await pick(page,'d3/mixed.pdf',3);await sel(page,'ack').check();await page.evaluate(()=>{window.d3Hold=true;window.d3ReloadMarker=true;});await sel(page,'run').click();await page.waitForFunction(()=>window.d3Held.length===1);release=2;await page.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();const switched=new Promise(resolve=>navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));await registration.update();
-    let timer;try{await Promise.race([switched,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('SW did not take control')),18000);})]);}finally{clearTimeout(timer);}});assert(await sel(page,'cancel').isEnabled());assert(await page.evaluate(()=>window.d3ReloadMarker));await page.evaluate(()=>{window.d3Hold=false;for(const send of window.d3Held.splice(0))send();});await page.waitForFunction(()=>document.querySelector('[data-doc-results] .doc-result')&&window.d3ReloadMarker,null,{timeout:50000});await offline(async()=>{await open(page,'pdf-text');await pick(page,'d3/p0-bilingual.pdf',2);await run(page,1);});});
-   await record(name,'100 full-resolution PNG pages and SW activation during live rendering',async()=>{
-    await open(page,'pdf-to-images');await page.waitForFunction(()=>!!navigator.serviceWorker.controller);await pick(page,'d3/p0-100-pages.pdf',100);
+   await record(name,'offline PDF.js-only preparation, cache no PDF, same-pack update while job',async()=>{await open(page,'pdf-text');await page.waitForFunction(()=>!!navigator.serviceWorker.controller);await sel(page,'offline').click();await page.waitForFunction(()=>document.querySelector('[data-doc-offline-status]').textContent.includes('cached for offline use'),null,{timeout:50000});const cached=await page.evaluate(async()=>{const paths=[];for(const key of await caches.keys())paths.push(...(await(await caches.open(key)).keys()).map(r=>new URL(r.url).pathname));return paths;});assert(cached.includes(base+'pdf-engines/pdfjs/build/pdf.worker.mjs'));assert(!cached.some(x=>x.endsWith('.pdf')));await offline(async()=>{await open(page,'pdf-text');await pick(page,'d3/p0-bilingual.pdf',2);await run(page,1);assert.match(await sel(page,'text').inputValue(),/Привет PDF/);await open(page,'pdf-to-images');await pick(page,'d3/mixed.pdf',3);await sel(page,'dpi').selectOption('96');await run(page,3);});await open(page,'pdf-organize');await sel(page,'offline').click();await page.waitForFunction(()=>document.querySelector('[data-doc-offline-status]').textContent.includes('cached for offline use'),null,{timeout:50000});await offline(async()=>{await open(page,'pdf-organize');await pick(page,'d3/mixed.pdf',3);await sel(page,'ack').check();await run(page,1);});await open(page,'pdf-organize');await pick(page,'d3/mixed.pdf',3);await sel(page,'ack').check();const previous=await updates.capture(page);assert(previous.packPaths.includes(base+'pdf-engines/engine/qpdf.wasm'));await page.evaluate(()=>{window.d3Hold=true;window.d3ReloadMarker=true;});await sel(page,'run').click();await page.waitForFunction(()=>window.d3Held.length===1);release=2;
+    await page.evaluate(async()=> (await navigator.serviceWorker.getRegistration()).update());
+    await updates.waitInstalled(page);await updates.assertWaiting(page,previous,release);
+    assert(await sel(page,'cancel').isEnabled());assert(await page.evaluate(()=>window.d3ReloadMarker));
+    await page.evaluate(()=>{window.d3Hold=false;for(const send of window.d3Held.splice(0))send();});
+    await waitForResult(page,1);assert(await page.evaluate(()=>window.d3ReloadMarker));
+    const organized=await download(page,result(page,0));
+    assert.deepEqual(await pdfInfo(page,organized.bytes),await pdfInfo(page,await readFile(fixture('d3/mixed.pdf'))));
+    await updates.assertWaiting(page,previous,release);
+    await updates.closeLastAndActivate(page,release);
+    page=await newPage();await open(page,'pdf-text');await updates.assertActivated(page,previous,release);
+    await offline(async()=>{await open(page,'pdf-text');await pick(page,'d3/p0-bilingual.pdf',2);await run(page,1);assert.match(await sel(page,'text').inputValue(),/Привет PDF/);});
+    return {update:'installed while busy; activated after close',pack:previous.pack};
+   });
+   await record(name,'100 full-resolution PNG pages and deferred SW activation during live rendering',async()=>{
+    await open(page,'pdf-to-images');await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+    // Make targeted D3_CASE runs self-contained.
+    await sel(page,'offline').click();await page.waitForFunction(()=>document.querySelector('[data-doc-offline-status]').textContent.includes('cached for offline use'),null,{timeout:50000});
+    await pick(page,'d3/p0-100-pages.pdf',100);
     await sel(page,'format').selectOption('image/png');await sel(page,'dpi').selectOption('300');
-    await page.evaluate(()=>{
-     window.d3Timeline=[];
-     navigator.serviceWorker.addEventListener('controllerchange',()=>window.d3Timeline.push('activated'),{once:true});
-     window.d3ObserveCanvas=canvas=>{
-      if(canvas.width!==834||canvas.height!==834||window.d3Timeline.length)return;
-      window.d3Timeline.push('rendering');
-      void window.d3NextRelease().then(async()=>{
-       const registration=await navigator.serviceWorker.getRegistration();
-       await registration.update();
-      }).catch(e=>window.d3Timeline.push(String(e)));
-     };
-    });
-    await run(page,100);
-    const timeline=await page.evaluate(()=>[...window.d3Timeline,'complete']);
-    assert.deepEqual(timeline,['rendering','activated','complete']);
-    const archive=await download(page,sel(page,'zip')), entries=zipEntries(archive.bytes);
-    assert.equal(entries.length,100);
-    entries.forEach(({name,bytes},i)=>{
-     assert.equal(name,`p0-100-pages-page-${i+1}.png`);
-     assert.deepEqual([bytes.readUInt32BE(16),bytes.readUInt32BE(20)],[834,834]);
-    });
-    for(const i of [0,49,99]){
-     const pixels=await imageInfo(page,entries[i].bytes,'image/png');
-     assert.equal(pixels.corner[3],0);assert(pixels.nonwhite>100);
-    }
-    assert.notDeepEqual(entries[0].bytes,entries[99].bytes);
-    await page.waitForFunction(()=>window.d3Canvases.size>0&&[...window.d3Canvases].every(c=>c.width===0&&c.height===0));
-    return {pages:100,pixels:[834,834],timeline};
+    const previous=await updates.capture(page),other=await newPage();
+    try{
+     const response=await other.goto(route('pdf-text'),{waitUntil:'domcontentloaded'});
+     assert.equal(response?.headers()['x-qa-release'],String(release));
+     await sel(other,'input').waitFor({state:'attached'});
+     const otherPrevious=await updates.capture(other);assert.equal(otherPrevious.shells[0],previous.shells[0]);
+     await page.evaluate(()=>{
+      window.d3Timeline=[];
+      navigator.serviceWorker.addEventListener('controllerchange',()=>window.d3Timeline.push('activated-too-early'),{once:true});
+      window.d3ObserveCanvas=canvas=>{
+       if(canvas.width!==834||canvas.height!==834||window.d3Timeline.length)return false;
+       window.d3Timeline.push('rendering');
+       void window.d3NextRelease().then(async()=>{
+        const registration=await navigator.serviceWorker.getRegistration();await registration.update();
+       }).catch(e=>{window.d3UpdateError=String(e);});
+       return true;
+      };
+     });
+     await sel(page,'run').click();
+     await page.waitForFunction(()=>typeof window.d3ReleasePng==='function'||window.d3UpdateError);
+     assert.equal(await page.evaluate(()=>window.d3UpdateError),undefined);
+     const encoded=await page.evaluate(()=>window.d3Encoded);
+     assert(encoded?.type==='image/png'&&encoded.size>0,'First native full-resolution PNG must exist');
+     await updates.waitInstalled(page);await updates.assertWaiting(page,previous,release);
+     await updates.assertWaiting(other,otherPrevious,release);
+     assert(await sel(page,'cancel').isEnabled());
+     await page.evaluate(()=>{window.d3Timeline.push('waiting');window.d3ReleasePng();});
+     await waitForResult(page,100);
+     const timeline=await page.evaluate(()=>[...window.d3Timeline,'complete']);
+     assert.deepEqual(timeline,['rendering','waiting','complete']);
+     const archive=await download(page,sel(page,'zip')),entries=zipEntries(archive.bytes);
+     assert.equal(entries.length,100);
+     entries.forEach(({name,bytes},i)=>{
+      assert.equal(name,'p0-100-pages-page-'+(i+1)+'.png');
+      assert.deepEqual([bytes.readUInt32BE(16),bytes.readUInt32BE(20)],[834,834]);
+     });
+     let firstPixels;
+     for(const i of [0,49,99]){
+      const pixels=await imageInfo(page,entries[i].bytes,'image/png');
+      assert.equal(pixels.corner[3],0);assert(pixels.nonwhite>100);
+      if(i===0)firstPixels=pixels;
+     }
+     assert.notDeepEqual(entries[0].bytes,entries[99].bytes);
+     await page.waitForFunction(()=>window.d3Canvases.size>0&&[...window.d3Canvases].every(c=>c.width===0&&c.height===0));
+     await updates.assertWaiting(page,previous,release);
+     await page.close();
+     await updates.assertWaiting(other,otherPrevious,release);
+     await updates.closeLastAndActivate(other,release);
+     timeline.push('activated');
+     page=await newPage();await open(page,'pdf-to-images');await updates.assertActivated(page,previous,release);
+     await offline(async()=>{
+      await open(page,'pdf-to-images');await pick(page,'d3/p0-100-pages.pdf',100);
+      await sel(page,'none').click();await sel(page,'pages').locator('input').first().check();
+      await sel(page,'format').selectOption('image/png');await sel(page,'dpi').selectOption('300');
+      await run(page,1);
+      assert.deepEqual(await imageInfo(page,(await download(page,result(page,0))).bytes,'image/png'),firstPixels);
+     });
+     assert.deepEqual(timeline,['rendering','waiting','complete','activated']);
+     return {pages:100,pixels:[834,834],timeline,pack:previous.pack};
+    }finally{if(!other.isClosed())await other.close();}
    });
    await record(name,'organize held worker cancellation and successful retry',async()=>{
     await open(page,'pdf-organize');await pick(page,'d3/mixed.pdf',3);
