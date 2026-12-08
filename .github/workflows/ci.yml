@@ -71,7 +71,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/document-oracle"
           oracle="$RUNNER_TEMP/document-oracle/bin/python"
-          "$oracle" -m pip install --disable-pip-version-check Pillow==12.3.0 PyMuPDF==1.26.7 pypdf==6.1.1
+          "$oracle" -m pip install --disable-pip-version-check Pillow==12.3.0 PyMuPDF==1.26.7 pypdf==6.1.1 cryptography==46.0.5
           node qa/d2-engine.mjs
           "$oracle" qa/d2-verify.py
           node qa/d3-engine.mjs
