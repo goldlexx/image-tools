@@ -2,9 +2,8 @@ import { directionHref } from '../directions.ts';
 import { allTools } from '../tools.ts';
 import { getLocale, localizedToolPath, type Lang } from '../i18n.ts';
 import { icon } from '../ui/icons.ts';
-import { catalogTabs, catalogSections, documentCatalogIds, quickChips, searchField, faqBody, escapeCatalogText as esc, type CatalogItem } from '../ui/catalog-components.ts';
-import { renderHeader, renderFooter, sectionLinks, workspaceHeading } from '../ui/shell.ts';
-export { sectionLinks } from '../ui/shell.ts';
+import { catalogTabs, catalogSections, documentCatalogIds, faqBody, relatedLinks, escapeCatalogText as esc, type CatalogItem } from '../ui/catalog-components.ts';
+import { renderHeader, renderFooter, workspaceHeading } from '../ui/shell.ts';
 import { documentsPath, documentToolPath, isActiveDocumentId, type ActiveDocumentId } from './registry.ts';
 import { basicCopy, toolWarning } from './basic-copy.ts';
 import { documentPrivacyHead } from './privacy.ts';
@@ -55,7 +54,7 @@ export function documentCatalogItems(lang: Lang, base: string) {
     if (!isActiveDocumentId(item.id)) return [];
     const loc = basicCopy[lang][item.id];
     const category = toolCategories[item.id];
-    const meta = catalogGroups[category][lang];
+    const meta = item.id==='pdf-to-images'?'PDF → JPG / PNG':item.id==='pdf-text'?'PDF → TXT':'PDF';
     return [{
       id, href: base.slice(0, -1) + documentToolPath(item.id, lang), iconName: item.id,
       category, title: loc.title, description: loc.description, meta, badge: meta,
@@ -68,7 +67,7 @@ export function documentCatalogItems(lang: Lang, base: string) {
 }
 
 export const documentCatalogGroups=(lang:Lang)=>Object.entries(catalogGroups).map(([id,labels])=>({id,label:labels[lang]}));
-export function documentCatalogLabels(lang:Lang){const locale=getLocale(lang);return {featured:locale.featuredTitle,other:locale.otherToolsCount,found:locale.foundCount,empty:lang==='ru'?'Инструмент не найден. Попробуйте другой запрос.':'No matching tools. Try another query.',reset:locale.resetFilters,action:documentCopy[lang].open};}
+export function documentCatalogLabels(lang:Lang){const locale=getLocale(lang);return {featured:lang==='ru'?'Все инструменты':'All tools',other:locale.otherToolsCount,found:locale.foundCount,empty:lang==='ru'?'Инструмент не найден. Попробуйте другой запрос.':'No matching tools. Try another query.',reset:locale.resetFilters,action:documentCopy[lang].open};}
 export const documentFaq = {
   ru: [
     ['Бесплатны ли инструменты?', 'Да. Все доступные инструменты бесплатны, без регистрации и подписки.'],
@@ -89,10 +88,7 @@ export const documentFaq = {
 } as const;
 export function catalogContent(lang:Lang,base:string){
   const t=documentCopy[lang],locale=getLocale(lang),items=documentCatalogItems(lang,base);
-  const featured=items.filter(i=>i.featured);
-  return '<div class="container utility-home documents-home" id="documents-catalog"><div class="action-ribbon"><div class="action-ribbon__intro"><h1 class="utility-h1">'+esc(t.title)+'</h1><p class="utility-sub">'+esc(t.description)+'</p>'+
-    quickChips(featured,locale.quickActionsAria)+'</div>'+
-    searchField('document-tool-search',locale.searchLabel,lang==='ru'?'Найти инструмент: PDF, пароль, страницы…':'Find a tool: PDF, password, pages…',{className:'document-search'})+'</div>'+
+  return '<div class="container utility-home documents-home" id="documents-catalog"><div class="action-ribbon"><div class="action-ribbon__intro"><h1 class="utility-h1">'+esc(t.title)+'</h1><p class="utility-sub">'+esc(t.description)+'</p></div></div>'+
     '<div class="directory-toolbar"><div class="cat-tabs" id="document-categories" role="group" aria-label="'+esc(locale.catTabsAria)+'">'+catalogTabs(items,documentCatalogGroups(lang))+'</div></div>'+
     catalogSections(items,documentCatalogIds,documentCatalogLabels(lang))+
     '<div class="privacy-bar"><span class="privacy-bar__icon">'+icon('shield')+'</span><p>'+esc(t.privacy)+'</p></div><section class="u-faq home-faq" id="home-faq" aria-labelledby="home-faq-title">'+faqBody(locale.faqTitle,documentFaq[lang],'home-faq-title')+'</section></div>';
@@ -108,12 +104,13 @@ export function renderDocumentHtml(template: string, lang: Lang, base: string, o
     .replace('<!--DOCUMENT_HEAD-->', head)
     .replace('<!--DOCUMENT_PRIVACY-->', documentPrivacyHead)
     .replace('<!--DOCUMENT_SKIP-->', t.skip)
-    .replace('<div id="shared-header-slot"></div>', renderHeader(lang,base,'documents',tool)+sectionLinks(lang,base,'documents'))
+    .replace('<div id="shared-header-slot"></div>', renderHeader(lang,base,'documents',tool))
     .replace('<!--DOCUMENT_CONTENT-->', tool ? toolContent(tool,lang,base) : catalogContent(lang,base))
-    .replace('<div id="shared-footer-slot"></div>',renderFooter(lang,base,true,!!tool));
+    .replace('<div id="shared-footer-slot"></div>',renderFooter(lang,base,true));
 }
 
 function toolContent(tool: ActiveDocumentId, lang: Lang, base: string) {
-  const t = basicCopy[lang][tool], ru = lang === 'ru';
-  return `<div class="container doc-tool">${workspaceHeading(t.title,ru?'К документам':'Documents',base.slice(0,-1)+documentsPath(lang),{inline:true})}<p class="utility-sub">${esc(t.description)}</p><div id="document-workspace" data-document-tool="${tool}"><p>${ru?'Загрузка рабочей области…':'Loading workspace…'}</p><noscript>${ru?'Для локальной обработки необходим JavaScript.':'JavaScript is required for local processing.'}</noscript></div><section class="doc-tool__help" aria-labelledby="doc-how"><h2 id="doc-how">${ru?'Как использовать':'How to use'}</h2><p>${esc(t.how)}</p><p>${esc(toolWarning(tool,lang))}</p></section><div class="privacy-bar"><span class="privacy-bar__icon">${icon('shield')}</span><p>${documentCopy[lang].privacy}</p></div></div>`;
+  const t = basicCopy[lang][tool], ru = lang === 'ru', locale=getLocale(lang);
+  const related=documentCatalogItems(lang,base).filter(item=>item.id!==tool).slice(0,4);
+  return `<div class="container doc-tool">${workspaceHeading(t.title,ru?'К документам':'Documents',base.slice(0,-1)+documentsPath(lang),{inline:true,description:t.description})}<div id="document-workspace" data-document-tool="${tool}"><p>${ru?'Загрузка рабочей области…':'Loading workspace…'}</p><noscript>${ru?'Для локальной обработки необходим JavaScript.':'JavaScript is required for local processing.'}</noscript></div><section class="doc-tool__help" aria-labelledby="doc-how"><h2 id="doc-how">${ru?'Как использовать':'How to use'}</h2><p>${esc(t.how)}</p><p>${esc(toolWarning(tool,lang))}</p></section><section class="u-faq">${faqBody(locale.toolFaqTitle,documentFaq[lang])}</section>${relatedLinks(locale.relatedToolsTitle,related)}<div class="privacy-bar"><span class="privacy-bar__icon">${icon('shield')}</span><p>${documentCopy[lang].privacy}</p></div></div>`;
 }

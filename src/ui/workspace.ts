@@ -1,3 +1,4 @@
+import { directionPath } from '../directions.ts';
 import { COLLAGE_MAX_FILES } from '../core/collage.ts';
 import { describeIssue } from '../core/errors.ts';
 import { formatSize, heifImages, inspectFiles, maxFiles, previewUrl, standardImages } from '../core/files.ts';
@@ -7,7 +8,7 @@ import { toolRegistry, tools, type Tool, type ToolId } from '../tools.ts';
 import { collageBarMarkup } from './collage.ts';
 import { bindDrop, hydrateIcons, required } from './dom.ts';
 import { icon } from './icons.ts';
-import { faqBody } from './catalog-components.ts';
+import { faqBody, relatedLinks } from './catalog-components.ts';
 import { workspaceHeading } from './shell.ts';
 import { settingsPanel } from './settings.ts';
 import { mountCompression, printOriginal, type CompressionDockState } from './compression.ts';
@@ -52,19 +53,7 @@ export function renderToolSeoSection(tool: Tool, lang: Lang, basePath: string = 
           </ol>
         </div>
         <div class="u-faq">${faqBody(t.toolFaqTitle,toolLoc.faq)}</div>
-        <nav class="u-related" aria-label="${t.relatedToolsTitle}">
-          <h2>${t.relatedToolsTitle}</h2>
-          <div class="u-related__grid">
-            ${related.map(rel => {
-              const rLoc = t.tools[rel.id];
-              const rHref = prefix + localizedToolPath(rel.id, lang);
-              return `<a class="u-related__link" href="${rHref}" data-nav="${rel.id}">
-                <span class="cat-icon cat-icon--${rel.category}">${icon(rel.icon, 16)}</span>
-                <span><strong>${rLoc.title}</strong><small>${rLoc.badge}</small></span>
-              </a>`;
-            }).join('')}
-          </div>
-        </nav>
+        ${relatedLinks(t.relatedToolsTitle,related.map(rel=>({title:t.tools[rel.id].title,href:prefix+localizedToolPath(rel.id,lang),iconName:rel.icon,nav:rel.id})))}
       </section>`;
 }
 
@@ -73,7 +62,7 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
   const ws = t.ws;
   const toolLoc = t.tools[tool.id];
   const prefix = basePath.slice(0, -1);
-  const homeHref = prefix + localizedToolPath('home', lang);
+  const homeHref = prefix + directionPath('images',lang);
   const target = tool.id === 'compress-target';
   const resize = tool.id === 'resize';
   const crop = tool.id === 'crop';
@@ -87,7 +76,7 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
               <button type="button" class="btn btn--primary" id="mobile-dock-btn" disabled>${toolLoc.actionLabel}</button>
             </div>`;
   return `
-    ${workspaceHeading(toolLoc.heading,t.backToCatalog,homeHref,{nav:'home'})}
+    ${workspaceHeading(toolLoc.heading,t.backToCatalog,homeHref,{nav:'home',description:toolLoc.description})}
     <div class="container ws-body">
       <div id="tool-alert" class="u-alert u-alert--err" role="alert" hidden></div>
       <div id="standalone-drop" class="u-drop-panel"></div>

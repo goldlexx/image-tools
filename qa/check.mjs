@@ -81,8 +81,9 @@ async function assertLayout(page, path, width, dark) {
   const title = page.getByRole('heading', { level: 1 });
   await title.waitFor();
   const tool = tools.find(item => item.id === slug);
-  assert.equal(await title.innerText(), tool ? t.tools[tool.id].heading : t.homeH1);
-  assert.equal(await page.title(), tool ? t.tools[tool.id].seoTitle : t.homeSeoTitle);
+  const portal=path==='/'||path==='/en/';
+  assert.equal(await title.innerText(), portal?'GOLDLEXX TOOLS':tool ? t.tools[tool.id].heading : t.homeH1);
+  assert.equal(await page.title(), portal?'GOLDLEXX TOOLS':tool ? t.tools[tool.id].seoTitle : t.homeSeoTitle);
   const fonts = await page.evaluate(async () => {
     const loaded = await document.fonts.load('700 16px "Manrope Variable"', 'Фото IMAGE');
     return [getComputedStyle(document.body).fontFamily, loaded.length, loaded.every(face => face.status === 'loaded')];
@@ -110,18 +111,18 @@ const corrupt = { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from
 try {
   assert.equal(tools.length, 12);
   assert.equal(new Set(tools.map(tool => tool.id)).size, tools.length);
-  const ruPaths = ['/', ...tools.map(tool => toolPath(tool.id))];
-  const enPaths = [localizedToolPath('home', 'en'), ...tools.map(tool => localizedToolPath(tool.id, 'en'))];
+  const ruPaths = ['/', '/photo/', ...tools.map(tool => toolPath(tool.id))];
+  const enPaths = ['/en/','/en/photo/', ...tools.map(tool => localizedToolPath(tool.id, 'en'))];
   const allRoutePaths = [...ruPaths, ...enPaths];
   for (const path of allRoutePaths) {
     const response = await fetch(url + path);
     assert.equal(response.status, 200, path);
     const html = await response.text();
-    assert.match(html, /\/assets\/index-.*\.js/);
+    assert.match(html, /\/assets\/(?:index|portal)-.*\.js/);
     report.staticRoutes++;
   }
   await verifySeoArtifacts(dist, base, url);
-  report.flows.push('SEO artifacts verified: 26 RU/EN static HTML pages, canonical/hreflang, JSON-LD, sitemap.xml, robots.txt, LGPL-3.0 notices');
+  report.flows.push('SEO artifacts verified: 28 RU/EN static HTML pages, canonical/hreflang, JSON-LD, sitemap.xml, robots.txt, LGPL-3.0 notices');
   for (const path of ['/unknown/', '/en/unknown/', '/compare/', '/variant-a/', '/variant-c/']) {
     assert.equal((await fetch(url + path)).status, 404, path);
   }
@@ -146,9 +147,9 @@ try {
   assert.equal((await missing.goto(url + '/unknown/')).status(),404);
   await missing.getByRole('heading',{name:'Страница не найдена'}).waitFor();
   await missing.getByRole('link',{name:'Все инструменты',exact:true}).click();
-  await missing.waitForURL(url + '/');
+  await missing.waitForURL(url + '/photo/');
   await missing.close();
-  const paths = ['/', ...tools.map(tool => toolPath(tool.id)), '/en/', '/en/compress/', '/en/crop/', '/en/heic-to-jpg/'];
+  const paths = ['/', '/photo/', '/en/photo/', ...tools.map(tool => toolPath(tool.id)), '/en/', '/en/compress/', '/en/crop/', '/en/heic-to-jpg/'];
   for (const dark of [false, true]) {
     const context = await chrome.newContext({ colorScheme: dark ? 'dark' : 'light', serviceWorkers: 'block' });
     const page = await context.newPage();
@@ -183,7 +184,7 @@ try {
   observe(page);
   const downloads = [];
   page.on('download', download => downloads.push(download.suggestedFilename()));
-  await page.goto(url + '/');
+  await page.goto(url + '/photo/');
   await page.keyboard.press('Tab');
   assert.equal(await page.locator(':focus').getAttribute('class'), 'skip-link');
   await page.keyboard.press('Enter');
@@ -191,15 +192,15 @@ try {
   await page.keyboard.press('/');
   assert.equal(await page.locator(':focus').getAttribute('id'), 'global-tool-search');
   await page.locator('#global-tool-search').fill('HEIC');
-  assert.equal(await page.locator('#u-compact-grid .compact-tile').count(), 1);
-  await page.locator('#u-compact-grid a').focus();
+  await page.locator('#tool-search-dialog [data-nav=heic-to-jpg]').focus();
   await page.keyboard.press('Enter');
   await page.waitForURL('**/heic-to-jpg/');
-  assert.equal(await page.locator(':focus').getAttribute('id'), 'tool-title');
+  await page.locator('#tool-title:focus').waitFor();
   await page.goBack();
-  assert.equal(await page.locator('#u-compact-grid .compact-tile').count(), 1);
+  await page.locator('#tool-search-toggle').click();
   await page.locator('#global-tool-search').fill('неизвестный-запрос');
-  await page.getByRole('button', { name: 'Сбросить фильтры' }).click();
+  assert.equal(await page.locator('#tool-search-dialog .search-result').count(),0);
+  await page.keyboard.press('Escape');
   assert.equal(await page.locator('#u-featured-grid a').count(), 4);
   await page.getByRole('button', { name: 'Конвертация (2)' }).click();
   assert.equal(await page.locator('#u-compact-grid a').count(), 2);
@@ -320,7 +321,7 @@ try {
   assert.ok(cachePaths.every(path => path.startsWith(base)));
   const expectedOfflinePages = [...allRoutePaths, '/documents/', '/en/documents/', ...['pdf-merge','pdf-split','pdf-rotate','pdf-organize','pdf-to-images','pdf-text','pdf-protect','pdf-unlock','pdf-compress','pdf-compress-target','pdf-watermark','pdf-signature','pdf-number'].flatMap(id=>[`/documents/${id}/`,`/en/documents/${id}/`]), '/favicon.svg', '/THIRD-PARTY-NOTICES.txt','/pdf-engine-manifest.json'].sort();
   assert.deepEqual(cachePaths.map(path => path.slice(base.length - 1)).filter(path => !/^\/(assets|fonts)\//.test(path)).sort(), expectedOfflinePages);
-  report.flows.push('Service worker controls production build, 6 offline direct navigations (RU+EN), 54-route cache allowlist and offline HEIC→JPG');
+  report.flows.push('Service worker controls production build, 6 offline direct navigations (RU+EN), 56-route cache allowlist and offline HEIC→JPG');
   await offline.close();
 
   await verifySwUpgrade(dist, base, chrome);

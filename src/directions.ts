@@ -11,15 +11,18 @@ export const directions = [
 
 export type Direction = typeof directions[number]['id'];
 export const catalogDirections = directions.filter(d => d.id === 'images' || d.id === 'documents');
-export function directionPath(direction: 'images' | 'documents' | 'portal', lang: Lang) {
-  return direction === 'documents' ? documentsPath(lang) : lang === 'en' ? '/en/' : '/';
-}
-
 declare const __GOLDLEXX_BUILD__: string | undefined;
 declare const process: {env: Record<string,string|undefined>} | undefined;
 const siteBuild = typeof __GOLDLEXX_BUILD__ !== 'undefined' ? __GOLDLEXX_BUILD__
   : typeof process !== 'undefined' ? process.env.IMAGE_TOOLS_DIRECTION : undefined;
+export function directionPath(direction: 'images' | 'documents' | 'portal', lang: Lang) {
+  if (direction === 'documents') return documentsPath(lang);
+  const prefix = lang === 'en' ? '/en/' : '/';
+  return direction === 'images' && siteBuild !== 'photo' ? prefix + 'photo/' : prefix;
+}
 export function directionHref(direction: 'images' | 'documents' | 'portal', base: string, pathname: string) {
-  const external = siteBuild === 'photo' && direction === 'documents' || siteBuild === 'documents' && direction === 'images';
+  const external = siteBuild === 'photo' && direction !== 'images'
+    || siteBuild === 'documents' && direction !== 'documents'
+    || siteBuild === 'portal' && direction !== 'portal';
   return (external ? 'https://' + directions[0].host : base.slice(0,-1)) + pathname;
 }

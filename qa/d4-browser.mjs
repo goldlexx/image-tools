@@ -1,3 +1,4 @@
+import {toggleTheme} from './theme.mjs';
 // Run after standard production build; all browsers use the accepted local engines.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -31,7 +32,7 @@ async function download(page,button){const [d]=await Promise.all([page.waitForEv
 const result=page=>sel(page,'results').locator('button').first();
 const password='QA-Привет-🔐-12345';
 try{
- await record('static','54 sitemap URLs, active and planned routes, engine hashes',async()=>{const sitemap=await(await fetch(root+'sitemap.xml')).text();assert.equal((sitemap.match(/<loc>/g)??[]).length,54);for(const lang of ['ru','en']){for(const id of activeDocumentIds){const r=await fetch(route(id,lang));assert.equal(r.status,200);assert((await r.text()).includes('Content-Security-Policy'));assert(sitemap.includes(documentToolPath(id,lang)));}for(const t of plannedDocumentTools){assert.equal((await fetch(route(t.id,lang))).status,404);assert(!sitemap.includes(documentToolPath(t.id,lang)));}}for(const [f,h] of Object.entries(approvedPdfAssets))assert.equal(sha256(await readFile(resolve(dist,'pdf-engines',f))),h);});
+ await record('static','56 sitemap URLs, active and planned routes, engine hashes',async()=>{const sitemap=await(await fetch(root+'sitemap.xml')).text();assert.equal((sitemap.match(/<loc>/g)??[]).length,56);for(const lang of ['ru','en']){for(const id of activeDocumentIds){const r=await fetch(route(id,lang));assert.equal(r.status,200);assert((await r.text()).includes('Content-Security-Policy'));assert(sitemap.includes(documentToolPath(id,lang)));}for(const t of plannedDocumentTools){assert.equal((await fetch(route(t.id,lang))).status,404);assert(!sitemap.includes(documentToolPath(t.id,lang)));}}for(const [f,h] of Object.entries(approvedPdfAssets))assert.equal(sha256(await readFile(resolve(dist,'pdf-engines',f))),h);});
  for(const [name,type] of Object.entries({chromium,firefox,webkit})){
   if(process.env.D4_BROWSER&&name!==process.env.D4_BROWSER)continue;
   let browser,ctx;release=1;try{
@@ -41,7 +42,7 @@ try{
    await ctx.addInitScript(()=>{try{localStorage.setItem('image-tools.analytics-consent.v1','allowed');}catch{}window.d4Workers=[];window.d4Held=[];window.d4Hold=false;const Native=Worker;window.Worker=class extends Native{constructor(...a){super(...a);this.record={terminated:false};window.d4Workers.push(this.record);}postMessage(...a){if(window.d4Hold&&a[0]?.job?.operation==='pdf-compress'){window.d4Held.push(()=>super.postMessage(...a));return;}return super.postMessage(...a);}terminate(){this.record.terminated=true;return super.terminate();}};for(const [p,k] of [[Storage.prototype,'setItem'],[IDBFactory.prototype,'open'],[Cache.prototype,'put']]){const original=p[k];p[k]=function(...a){void window.d4Privacy({kind:k,key:typeof a[0]==='string'?a[0]:a[0]?.url,value:k==='setItem'?String(a[1]):undefined});return original.apply(this,a);};}addEventListener('securitypolicyviolation',e=>void window.d4Privacy({kind:'csp',key:e.violatedDirective}));});
    const page=await ctx.newPage();
    await record(name,'empty routes, lazy engines, RU/EN, dark/light, 320px and axe',async()=>{const from=requests.length;for(const lang of ['ru','en'])for(const id of securityDocumentIds){await open(page,id,lang);await pick(page,'small.pdf');for(const width of [320,768,1440,1920]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}for(const scheme of ['dark','light']){
-    if(await page.locator('html').getAttribute('data-theme')!==scheme)await page.locator('#theme-toggle').click();
+    if(await page.locator('html').getAttribute('data-theme')!==scheme)await toggleTheme(page);
     assert.equal(await page.locator('html').getAttribute('data-theme'),scheme);
     await page.evaluate(axe.source);const a=await page.evaluate(async()=>{
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
