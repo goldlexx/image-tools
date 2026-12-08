@@ -246,7 +246,17 @@ export function mountCompression(
       batchZipUrl = undefined;
     }
   }
-  window.addEventListener('pagehide', releaseDownloads);
+  function onPageHide() {
+    releaseDownloads();
+    if(pdfMode){
+      running?.abort();
+      releaseAggregate();
+      releaseResult();
+      download.hidden=true;
+      if(!running){total='';photos.forEach(photo=>states.set(photo,c.queued));}
+    }
+  }
+  window.addEventListener('pagehide', onPageHide);
 
   function releaseResult() {
     endDrag();
@@ -1057,7 +1067,7 @@ export function mountCompression(
     dispose() {
       disposed = true;
       running?.abort();
-      window.removeEventListener('pagehide', releaseDownloads);
+      window.removeEventListener('pagehide', onPageHide);
       releaseDownloads();
       releaseAggregate();
       results.clear();

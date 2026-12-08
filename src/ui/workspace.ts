@@ -611,6 +611,12 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
   bindDrop(dropzone, files => void add(files));
   bindDrop(preview, files => void add(files));
   preview.addEventListener('dragstart', event => event.preventDefault());
+  const pdfPageHide=()=>releasePreview();
+  const pdfPageShow=(event:PageTransitionEvent)=>{if(event.persisted&&alive)render();};
+  if(tool.id==='photo-to-pdf'){
+    window.addEventListener('pagehide',pdfPageHide);
+    window.addEventListener('pageshow',pdfPageShow);
+  }
   render();
   return {
     add,
@@ -619,6 +625,10 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
     },
     dispose() {
       alive = false;
+      if(tool.id==='photo-to-pdf'){
+        window.removeEventListener('pagehide',pdfPageHide);
+        window.removeEventListener('pageshow',pdfPageShow);
+      }
       endTouchReorder();
       compression?.dispose();
       photos.length = 0;

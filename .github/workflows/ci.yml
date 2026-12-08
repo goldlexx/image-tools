@@ -26,11 +26,21 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps chromium firefox webkit
-      - name: Verify DOCUMENT TOOLS
+      - name: Verify A2-1 Photo to PDF
         env:
           VITE_YM_ID: '99999999'
         run: |
           npm run build
+          python3 -m venv "$RUNNER_TEMP/a2-1-oracle"
+          "$RUNNER_TEMP/a2-1-oracle/bin/python" -m pip install --disable-pip-version-check Pillow==12.3.0 PyMuPDF==1.26.7
+          "$RUNNER_TEMP/a2-1-oracle/bin/python" qa/a2-1-photo-fixtures.py
+          node qa/a2-1-photo-unit.mjs
+          node qa/a2-1-photo-browser.mjs
+          "$RUNNER_TEMP/a2-1-oracle/bin/python" qa/a2-1-photo-verify.py
+      - name: Verify DOCUMENT TOOLS
+        env:
+          VITE_YM_ID: '99999999'
+        run: |
           node qa/d6-shared-ui.mjs
           node qa/d2-browser.mjs
           node qa/d5-unit.mjs

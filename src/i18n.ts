@@ -678,7 +678,7 @@ export const locales: Record<Lang, LocalePack> = {
         seoDescription: 'Соберите от 1 до 20 снимков JPG, PNG или WebP в единый PDF-файл в браузере: формат A4 или по размеру кадра, настройка полей, ориентации и порядка страниц.',
         actionLabel: 'Создать PDF',
         downloadLabel: 'Скачать PDF',
-        note: 'PDF собирается локально на вашем устройстве в порядке очереди. Обычные JPEG встраиваются напрямую; PNG и повёрнутые снимки аккуратно нормализуются.',
+        note: 'PDF собирается локально в порядке очереди. Метаданные изображений удаляются. Обычные JPEG сохраняют сжатые данные и ориентацию; цветовые профили при необходимости преобразуются в sRGB, прозрачность сохраняется. Разрешение не уменьшается автоматически.',
         steps: [
           'Добавьте до 20 фотографий документов, сканов или чеков и расставьте страницы перетаскиванием или кнопками «Раньше / Позже».',
           'Выберите размер страниц («A4» или «По размеру фото»), ориентацию и отступы (поля) в миллиметрах.',
@@ -686,7 +686,7 @@ export const locales: Record<Lang, LocalePack> = {
         ],
         faq: [
           ['Как изменить порядок страниц в PDF?', 'Перетаскивайте вкладки файлов мышью или пальцем за ручку ⋮⋮ либо используйте кнопки «← Раньше» и «Позже →».'],
-          ['Сжимаются ли фото при добавлении в PDF?', 'Стандартные JPEG с прямой ориентацией встраиваются в PDF напрямую без повторного перекодирования.'],
+          ['Сжимаются ли фото при добавлении в PDF?', 'Обычные проверенные JPEG встраиваются без повторного JPEG-сжатия, включая зеркальные и повёрнутые снимки. Изображения с ICC/CMYK и WebP преобразуются в пиксели sRGB без повторного JPEG-сжатия. При превышении расчётного бюджета памяти разделите пакет или уменьшите изображения.'],
           ['Подходят ли мобильные фото документов для формата A4?', 'Да, при выборе A4 фотография пропорционально вписывается в лист с выбранными полями, не выходя за границы печати.'],
         ],
       },
@@ -1367,7 +1367,7 @@ export const locales: Record<Lang, LocalePack> = {
         seoDescription: 'Merge 1 to 20 JPG, PNG, or WebP document photos into one multi-page PDF locally: A4 or photo-fit sizing, custom margins, orientation, and page ordering.',
         actionLabel: 'Create PDF',
         downloadLabel: 'Download PDF',
-        note: 'PDF assembly runs locally on your device in queue order. Upright JPEG photos embed directly; rotated shots and PNG alpha are normalized cleanly.',
+        note: 'PDF assembly runs locally in queue order. Image metadata is removed. Standard JPEGs keep their compressed data and orientation; color profiles are converted to sRGB when necessary, and transparency is preserved. Resolution is not reduced automatically.',
         steps: [
           'Upload up to 20 photos of documents or receipts and reorder pages by dragging tabs or using "Earlier / Later".',
           'Pick "A4" or "Fit to photo" page sizing, page orientation, and millimeter margins.',
@@ -1375,7 +1375,7 @@ export const locales: Record<Lang, LocalePack> = {
         ],
         faq: [
           ['How do I reorder PDF pages?', 'Drag queue items by the ⋮⋮ handle or use the "← Earlier" and "Later →" buttons below the preview.'],
-          ['Are JPEG photos re-compressed when embedded?', 'Standard upright JPEGs are embedded directly into the PDF without re-encoding.'],
+          ['Are JPEG photos re-compressed when embedded?', 'Standard verified JPEGs are embedded without JPEG re-encoding, including mirrored and rotated photos. ICC/CMYK images and WebP are converted to sRGB pixels without another JPEG compression. If the estimated memory budget is exceeded, split the batch or resize the images.'],
           ['Does A4 mode crop edges of tall phone scans?', 'No. Images scale proportionally inside your chosen margin bounds so no document text is clipped.'],
         ],
       },
