@@ -8,7 +8,45 @@ permissions:
   contents: read
 
 jobs:
+  d3-update-gate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        base: ['/', '/image-tools/']
+        include:
+          - base: '/'
+            artifact: root
+          - base: '/image-tools/'
+            artifact: subpath
+    env:
+      IMAGE_TOOLS_BASE: ${{ matrix.base }}
+      VITE_YM_ID: '99999999'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run build
+      - name: Verify the two D3 SW update cases before full regression
+        env:
+          D3_SW_ONLY: '1'
+          D3_BROWSER_RESULTS: qa-results/d3-sw-target
+        run: node qa/d3-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d3-sw-target-${{ matrix.artifact }}
+          path: qa-results/d3-sw-target/results.json
+          if-no-files-found: warn
+
   verify:
+    needs: d3-update-gate
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -56,6 +94,7 @@ jobs:
       - run: npm run qa
 
   document-engines:
+    needs: d3-update-gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6

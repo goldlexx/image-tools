@@ -2,6 +2,7 @@
 // changes, production changes, or interception of document bytes.
 import assert from 'node:assert/strict';
 import {EventEmitter,once} from 'node:events';
+import {setTimeout as delay} from 'node:timers/promises';
 
 export function swUpdateProbe(base,label){
  const activations=new EventEmitter();
@@ -21,17 +22,44 @@ export function swUpdateProbe(base,label){
  }
  async function state(page){
   return page.evaluate(async ({base,prefix})=>{
-   const registration=await navigator.serviceWorker.getRegistration(),controller=navigator.serviceWorker.controller;
    const response=await fetch(base+'pdf-engine-manifest.json');
    const pack=response.headers.get('X-Goldlexx-PDF-Cache');await response.body?.cancel();
    const keys=(await caches.keys()).filter(k=>k.startsWith(prefix));
    const packPaths=pack&&keys.includes(pack)?(await(await caches.open(pack)).keys()).map(r=>new URL(r.url).pathname).sort():[];
    const cachedPaths=[];
    for(const key of keys)cachedPaths.push(...(await(await caches.open(key)).keys()).map(r=>new URL(r.url).pathname));
-   return {keys,shells:keys.filter(k=>!k.startsWith(prefix+'pdf-')),pack,packPaths,cachedPaths,
-    active:registration?.active?.state,waiting:registration?.waiting?.state,
-    controller:controller?.state,same:controller===window.qaPreviousController,changes:window.qaControllerChanges};
+   return {keys,shells:keys.filter(k=>!k.startsWith(prefix+'pdf-')),pack,packPaths,cachedPaths};
   },{base,prefix});
+ }
+ // Read lifecycle fields together, immediately after getRegistration resolves.
+ // Do not retain a registration across asynchronous cache/manifest I/O.
+ // Poll from Node so assertions consume the exact resolved sample, not a second
+ // registration object obtained after a successful waitForFunction.
+ async function lifecycle(page){
+  return page.evaluate(async()=>{
+   const registration=await navigator.serviceWorker.getRegistration();
+   const controller=navigator.serviceWorker.controller;
+   return {active:registration?.active?.state??null,waiting:registration?.waiting?.state??null,
+    installing:registration?.installing?.state??null,controller:controller?.state??null,
+    same:controller===window.qaPreviousController,changes:window.qaControllerChanges??null};
+  });
+ }
+ function assertOld(sample){
+  assert.equal(sample.same,true,'Old tab lost its controller: '+JSON.stringify(sample));
+  assert.equal(sample.changes,0,'Unexpected controllerchange: '+JSON.stringify(sample));
+  assert.equal(sample.controller,'activated','Old controller ceased to be active');
+ }
+ async function waitLifecycle(page,description,predicate,old=false){
+  const deadline=performance.now()+timeout;
+  let sample;
+  do{
+   sample=await lifecycle(page);
+   if(old)assertOld(sample);
+   if(predicate(sample))return sample;
+   if(performance.now()>=deadline)break;
+   await delay(50);
+  }while(performance.now()<deadline);
+  assert.fail(description+': '+JSON.stringify(sample));
  }
  function checkPack(current,previous){
   assert.equal(current.pack,previous.pack,'Unchanged PDF pack identity changed');
@@ -46,23 +74,31 @@ export function swUpdateProbe(base,label){
    navigator.serviceWorker.addEventListener('controllerchange',()=>window.qaControllerChanges++);
   });
   const previous=await state(page);
-  assert.equal(previous.active,'activated');assert.equal(previous.controller,'activated');
-  assert.equal(previous.waiting,undefined,'Unexpected pending update before test');
+  const observed=await waitLifecycle(page,'Initial active registration not visible',x=>x.active==='activated',true);
+  assert.equal(observed.waiting,null,'Unexpected pending update before test');
+  assert.equal(observed.installing,null,'Unexpected installing update before test');
   assert.equal(previous.shells.length,1);
   assert(previous.pack?.startsWith(prefix+'pdf-')&&previous.packPaths.length>0,'Expected prepared PDF pack');
   checkPack(previous,previous);return previous;
  }
  const nextShell=(previous,release)=>prefix+label+'-'+release+'-'+previous.shells[0].slice(-16);
  async function waitInstalled(page){
-  await page.waitForFunction(async()=> (await navigator.serviceWorker.getRegistration())?.waiting?.state==='installed',null,{timeout});
+  return waitLifecycle(page,'Update did not reach waiting/installed with old controller intact',
+   x=>x.waiting==='installed'&&x.active==='activated',true);
  }
  async function assertWaiting(page,previous,release){
+  // Separate cache I/O from lifecycle observations, like the successful D2/D5
+  // checks. Every checkpoint must independently observe a real waiting worker.
+  // Never treat a missing waiting worker as success or tolerate a controller
+  // change: assertOld checks both identity and the persistent event count.
+  const before=await waitInstalled(page);
   const current=await state(page);
-  assert.equal(current.waiting,'installed');
-  assert.equal(current.active,'activated');assert.equal(current.controller,'activated');
-  assert.equal(current.same,true,'Old tab lost its controller');assert.equal(current.changes,0,'Unexpected controllerchange');
   assert.deepEqual(current.shells.sort(),[previous.shells[0],nextShell(previous,release)].sort());
   checkPack(current,previous);
+  const after=await waitInstalled(page);
+  assert.equal(before.waiting,'installed');assert.equal(after.waiting,'installed');
+  assertOld(before);assertOld(after);
+  return {before,after,pack:current.pack,shells:current.shells};
  }
  async function closeLastAndActivate(page,release){
   // Subscribe before the final old client closes. Marker originates in the
@@ -70,14 +106,11 @@ export function swUpdateProbe(base,label){
   await Promise.all([once(activations,String(release),{signal:AbortSignal.timeout(timeout)}),page.close()]);
  }
  async function assertActivated(page,previous,release){
-  await page.waitForFunction(async()=>{
-   const registration=await navigator.serviceWorker.getRegistration();
-   return navigator.serviceWorker.controller?.state==='activated'&&registration?.active?.state==='activated'&&!registration.waiting;
-  },null,{timeout});
+  await waitLifecycle(page,'New release did not activate',x=>x.controller==='activated'&&x.active==='activated'&&!x.waiting&&!x.installing);
   const response=await page.reload();
   assert.equal(response?.headers()['x-qa-release'],String(release),'New tab did not load new release');
   const current=await state(page);
-  assert.equal(current.controller,'activated');assert.equal(current.waiting,undefined);
+  await waitLifecycle(page,'Activation not settled after reload',x=>x.controller==='activated'&&x.active==='activated'&&!x.waiting&&!x.installing);
   assert.deepEqual(current.shells,[nextShell(previous,release)],'Old release cache not removed or new cache missing');
   checkPack(current,previous);
  }
