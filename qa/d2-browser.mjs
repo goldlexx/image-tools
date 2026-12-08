@@ -265,11 +265,14 @@ try{
        }else if(data.type==='complete'||data.type==='error')window.d2Timeline.push(data.type);
       };
      });
+     await page.evaluate(async()=>{window.d2PreviousWaiting=(await navigator.serviceWorker.getRegistration()).waiting;});
      await page.exposeFunction('d2UpdateRelease',()=>{release=3;});
      await page.evaluate(()=>window.d2Checkpoint='split');
      await run(page,100);
-     await page.waitForFunction(async()=>Boolean((await navigator.serviceWorker.getRegistration()).waiting)&&
-       (await caches.keys()).some(k=>k.includes('d2-qa-3-')));
+     await page.waitForFunction(async()=>{
+      const waiting=(await navigator.serviceWorker.getRegistration()).waiting;
+      return waiting?.state==='installed'&&waiting!==window.d2PreviousWaiting;
+     });
      assert.deepEqual(await page.evaluate(()=>window.d2Timeline),['processing','complete']);
      assert.equal(zipEntries((await download(page,sel(page,'zip'))).bytes).length,100);
      const timing=await page.evaluate(()=>window.d2Workers.map(w=>({operation:w.operation,elapsed:w.elapsed,events:w.events.length,first:w.events[0],last:w.events.at(-1)})));
@@ -278,9 +281,13 @@ try{
      assert.equal(await other.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration()).waiting)),true);
     } finally { await other.close(); }
     await open(page,'pdf-split');
-    await page.waitForFunction(async()=>!(await navigator.serviceWorker.getRegistration()).waiting);
+    await page.waitForFunction(async()=>{
+     const registration=await navigator.serviceWorker.getRegistration();
+     return registration.active?.state==='activated'&&!registration.waiting;
+    });
     assert.equal((await page.reload()).headers()['x-qa-release'],'3');
     assert.ok(!(await page.evaluate(()=>caches.keys())).some(k=>k.includes('d2-qa-2-')));
+    await pick(page,['rich.pdf']);
    },page);
    await record('document routes: no outbound requests, no user file storage, real dedicated Worker termination',async()=>{
     const req=requests.filter(r=>r.browser===name&&r.phase!=='lazy engine loading on image/catalog and empty document pages');assert(req.every(r=>local(r.url)&&r.method==='GET'&&!r.post),JSON.stringify(req.filter(r=>!local(r.url)||r.method!=='GET'||r.post)));assert(!req.some(r=>/rich\.pdf|small\.pdf|signed\.pdf|pages\.pdf/.test(r.url)));const info=await page.evaluate(async()=>({ym:typeof window.ym,consent:localStorage.getItem('image-tools.analytics-consent.v1'),keys:Object.keys(localStorage),dbs:typeof indexedDB.databases==='function'?await indexedDB.databases():[],violations:window.d2Violations,writes:window.d2Writes,workers:window.d2Workers}));assert.equal(info.ym,'undefined');assert.equal(info.consent,'allowed');assert(info.keys.every(k=>['image-tools.analytics-consent.v1','image-tools-theme'].includes(k)));assert.deepEqual(info.dbs,[]);assert.deepEqual(info.violations,[]);assert(info.workers.some(w=>w.type==='module'&&w.terminated));assert(!info.writes.some(w=>w.key==='open'||/\.pdf($|\?)/.test(w.name??'')));assert.deepEqual(pageErrors,[]);
