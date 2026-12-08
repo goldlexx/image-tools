@@ -1,3 +1,4 @@
+import { toggleTheme } from './theme.mjs';
 // Real built application; real Worker/Canvas, actual downloads. No deployment.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -111,7 +112,7 @@ try{
      await open(p,lang);await pick(p,sources(['exif-6.jpg']));
      for(const width of [320,1440]){
       await p.setViewportSize({width,height:900});
-      const old=await p.locator('html').getAttribute('data-theme');await p.locator('#theme-toggle').click();
+      const old=await p.locator('html').getAttribute('data-theme');await toggleTheme(p);
       assert.notEqual(await p.locator('html').getAttribute('data-theme'),old);
       assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
      }
