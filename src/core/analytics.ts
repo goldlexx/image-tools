@@ -26,7 +26,7 @@ const privatePath = (path = typeof location === 'undefined' ? '' : location.path
 // Capture the document boundary at startup, even if a future route mistakenly uses pushState.
 const privateRealm = privatePath();
 const counterId = privateRealm ? undefined : readCounterId();
-const initialReferrer = typeof document !== 'undefined' ? document.referrer : '';
+const initialReferrer = typeof document !== 'undefined' ? document.referrer.split(/[?#]/, 1)[0] : '';
 
 let scriptEl: HTMLScriptElement | undefined;
 let loaded = false;
@@ -58,6 +58,11 @@ function syncMetrica(pathname?: string) {
   if (!counterId || privateRealm || privatePath() || (pathname && privatePath(pathname))) return;
   if (!canTrack()) {
     pendingGoals.length = 0;
+    if (!loaded && scriptEl) {
+      scriptEl.onload = scriptEl.onerror = null;
+      scriptEl.remove();
+      scriptEl = undefined;
+    }
     sentHitUrl = '';
     if (active) {
       window.ym?.(counterId, 'destruct');
@@ -84,7 +89,7 @@ function syncMetrica(pathname?: string) {
     scriptEl.src = 'https://mc.yandex.ru/metrika/tag.js';
     scriptEl.onload = () => {
       loaded = true;
-      syncMetrica(pendingPath || (location.pathname + location.search));
+      syncMetrica(pendingPath || (location.pathname));
     };
     scriptEl.onerror = () => {
       scriptEl?.remove();
@@ -110,7 +115,7 @@ function syncMetrica(pathname?: string) {
     active = true;
   }
 
-  const target = pathname ?? (pendingPath || (location.pathname + location.search));
+  const target = pathname ?? (pendingPath || (location.pathname));
   if (target && target !== sentHitUrl) {
     const referer = sentHitUrl ? location.origin + sentHitUrl : initialReferrer;
     window.ym(counterId, 'hit', location.origin + target, { referer });
@@ -136,9 +141,10 @@ export function setAnalyticsConsent(value: AnalyticsConsentState): AnalyticsCons
 
 export function trackPageView(pathname: string) {
   if (privateRealm || privatePath() || privatePath(pathname)) return;
-  pendingPath = pathname;
+  const path = pathname.split(/[?#]/, 1)[0];
+  pendingPath = path;
   if (!counterId) return;
-  if (canTrack()) syncMetrica(pathname);
+  if (canTrack()) syncMetrica(path);
 }
 
 export function trackGoal(
@@ -148,7 +154,7 @@ export function trackGoal(
   if (privateRealm || privatePath() || params?.tool === 'photo-to-pdf' || !counterId || !canTrack()) return;
   if (!active || !loaded || !window.ym) {
     pendingGoals.push({ goal, params });
-    syncMetrica(location.pathname + location.search);
+    syncMetrica(location.pathname);
     return;
   }
   window.ym(counterId, 'reachGoal', goal, params);

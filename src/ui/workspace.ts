@@ -203,6 +203,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
   let alive = true;
   let busy = false;
   let pending: HTMLImageElement | undefined;
+  let heifPreview: AbortController | undefined;
   let url: string | undefined;
   let replacement: LocalPhoto | undefined;
   let draggedIndex: number | undefined;
@@ -281,6 +282,8 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
   }
 
   function releasePreview() {
+    heifPreview?.abort();
+    heifPreview = undefined;
     pending?.removeAttribute('src');
     pending = undefined;
     previewImage.replaceChildren();
@@ -428,9 +431,10 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
           && photo.header && photo.header.width * photo.header.height <= pixelLimit) {
         try {
           message.textContent = photo.mime === 'image/avif' ? ws.openingAvifPreview : ws.openingHeifPreview;
+          const signal = photo.mime === 'image/avif' ? undefined : (heifPreview = new AbortController()).signal;
           const previewBlob = photo.mime === 'image/avif'
             ? await (await import('../core/avif.ts')).renderAvifPreviewBlob(photo.original, photo.header.orientation)
-            : await (await import('../core/heif.ts')).renderHeifPreviewBlob(photo.original);
+            : await (await import('../core/heif-preview.ts')).renderHeifPreviewBlob(photo.original, signal!);
           if (pending !== image || !alive) return;
           if (url) URL.revokeObjectURL(url);
           url = URL.createObjectURL(previewBlob);

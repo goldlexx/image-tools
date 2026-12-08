@@ -5,8 +5,8 @@ for (let i = 0; i < 256; i++) {
   CRC_TABLE[i] = c >>> 0;
 }
 
-export function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
+export function crc32(bytes: Uint8Array, previous = 0): number {
+  let crc = previous ^ 0xffffffff;
   for (let i = 0; i < bytes.length; i++) {
     crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
   }
@@ -34,13 +34,16 @@ function deduplicateName(name: string, used: Set<string>): string {
  * Builds an uncompressed (STORE) ZIP archive from processed Blobs without
  * loading all archives into a single contiguous array in memory.
  */
-export async function buildZipBlob(entries: readonly { name: string; blob: Blob }[]): Promise<Blob> {
+export async function buildZipBlob(entries: readonly { name: string; blob: Blob }[], signal?: AbortSignal): Promise<Blob> {
   const encoder = new TextEncoder();
   const usedNames = new Set<string>();
   const parts: BlobPart[] = [];
   const centralRecords: Uint8Array[] = [];
   let offset = 0;
-  let totalBytes = 0;
+  if (entries.length > 65535) throw new Error('ZIP entry count exceeds ZIP32 limit');
+  if (entries.reduce((bytes, entry) => bytes + entry.blob.size, 0) > 128 * 1024 * 1024) {
+    throw new Error('ZIP size exceeds 128 MiB limit');
+  }
 
   const now = new Date();
   const dosTime = ((now.getHours() & 0x1f) << 11) | ((now.getMinutes() & 0x3f) << 5) | ((now.getSeconds() >> 1) & 0x1f);
@@ -49,13 +52,15 @@ export async function buildZipBlob(entries: readonly { name: string; blob: Blob 
   for (const entry of entries) {
     const uniqueName = deduplicateName(entry.name, usedNames);
     const nameBytes = encoder.encode(uniqueName);
-    const data = new Uint8Array(await entry.blob.arrayBuffer());
-    const size = data.byteLength;
-    totalBytes += size;
-    if (totalBytes > 128 * 1024 * 1024) {
-      throw new Error('ZIP size exceeds 128 MiB limit');
+    if (nameBytes.length > 65535) throw new Error('ZIP entry name exceeds ZIP32 limit');
+    const size = entry.blob.size;
+    let crc = 0;
+    for (let at = 0; at < size; at += 1024 * 1024) {
+      signal?.throwIfAborted();
+      const chunk = await entry.blob.slice(at, at + 1024 * 1024).arrayBuffer();
+      signal?.throwIfAborted();
+      crc = crc32(new Uint8Array(chunk), crc);
     }
-    const crc = crc32(data);
 
     const localHeader = new Uint8Array(30 + nameBytes.length);
     const lv = new DataView(localHeader.buffer);
@@ -72,7 +77,7 @@ export async function buildZipBlob(entries: readonly { name: string; blob: Blob 
     lv.setUint16(28, 0, true);
     localHeader.set(nameBytes, 30);
 
-    parts.push(localHeader, data);
+    parts.push(localHeader, entry.blob);
 
     const central = new Uint8Array(46 + nameBytes.length);
     const cv = new DataView(central.buffer);
@@ -117,5 +122,6 @@ export async function buildZipBlob(entries: readonly { name: string; blob: Blob 
   ev.setUint16(20, 0, true);
   parts.push(eocd);
 
+  signal?.throwIfAborted();
   return new Blob(parts, { type: 'application/zip' });
 }
