@@ -22,7 +22,7 @@ const server=createServer(async(req,res)=>{
  if(req.method!=='GET'||!pathname.startsWith(base))return res.writeHead(404).end();
  const target=resolve(dist,'./'+decodeURIComponent(pathname.slice(base.length))+(pathname.endsWith('/')?'index.html':''));
  if(!target.startsWith(dist+sep))return res.writeHead(404).end();
- try{let b=await readFile(target);if(release>1&&pathname===base+'sw.js')b=Buffer.from(b.toString().replace('const version = "',`const version = "d2-qa-${release}-`));if(release>1&&extname(target)==='.html')b=Buffer.from(b.toString().replace('</head>',`<meta name="d2-qa-release" content="${release}"></head>`));res.writeHead(200,{'Content-Type':mime[extname(target)]??'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(b);}catch{res.writeHead(404,{'Content-Type':'text/html'}).end(await readFile(resolve(dist,'404.html')));}
+ try{let b=await readFile(target);if(release>1&&pathname===base+'sw.js')b=Buffer.from(b.toString().replace('const version = "',`const version = "d2-qa-${release}-`));res.writeHead(200,{'Content-Type':mime[extname(target)]??'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-QA-Release':String(release)}).end(b);}catch{res.writeHead(404,{'Content-Type':'text/html'}).end(await readFile(resolve(dist,'404.html')));}
 });
 const proxy=createServer((req,res)=>{external.push([req.method,req.url]);res.writeHead(502).end();});proxy.on('connect',(req,socket)=>{external.push(['CONNECT',req.url]);socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');});
 await Promise.all([new Promise(r=>server.listen(0,'127.0.0.1',r)),new Promise(r=>proxy.listen(0,'127.0.0.1',r))]);
@@ -32,7 +32,7 @@ const route=(id,lang='en')=>prefix+documentToolPath(id,lang);
 const sel=(page,key)=>page.locator(`[data-doc-${key}]`);
 const liveSwOnly=process.env.D2_LIVE_SW_ONLY==='1';
 async function record(name,fn,page){
- if(liveSwOnly&&!['SW update while pending document job, unchanged pack retained and no reload','SW activation after QPDF starts a live 100-page split'].includes(name))return;
+ if(liveSwOnly&&!['SW update while pending document job, unchanged pack retained and no reload','SW waits for both tabs after QPDF starts a live 100-page split'].includes(name))return;
  phase=name;
  try{const evidence=await fn();results.push({browser:browserName,name,status:'PASS',evidence});console.log('PASS',browserName,name);}
  catch(e){
@@ -101,7 +101,6 @@ try{
    // Only existing image analytics may request this intercept; it must never be reached by document pages.
    await ctx.route('https://mc.yandex.ru/**',r=>r.fulfill({status:200,contentType:'application/javascript',body:'window.ym=()=>{};window.d2Metrika=true;'}));
    page=await ctx.newPage();const pageErrors=[];page.on('pageerror',e=>pageErrors.push(String(e)));
-   await page.exposeFunction('d2StartThirdRelease',()=>{release=3;});
    await record('lazy engine loading on image/catalog and empty document pages',async()=>{
     const start=requests.length;assert.equal((await page.goto(root)).status(),200);await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     for(const url of [root+'compress/',root+'documents/',route('pdf-merge'),route('pdf-split'),route('pdf-rotate')]){assert.equal((await page.goto(url)).status(),200);if(url.endsWith('/compress/')){await page.locator('#tool-file-input').waitFor({state:'attached'});await page.evaluate(()=>localStorage.setItem('image-tools.analytics-consent.v1','allowed'));}if(url.includes('pdf-'))await sel(page,'input').waitFor({state:'attached'});}
@@ -234,39 +233,54 @@ try{
    await record('SW update while pending document job, unchanged pack retained and no reload',async()=>{
     await open(page,'pdf-split');await page.waitForFunction(()=>!!navigator.serviceWorker.controller);await pick(page,['rich.pdf']);await sel(page,'ranges').fill('1, 3');await sel(page,'ack').check();const keys=await page.evaluate(()=>caches.keys());const pack=keys.find(k=>k.includes('-pdf-'));assert(pack);await page.evaluate(()=>{window.d2Hold='pdf-split';window.d2Sentinel='active';});await sel(page,'run').click();await page.waitForFunction(()=>window.d2Held.length===1);release=2;
     await page.evaluate(async()=>{window.d2PreviousController=navigator.serviceWorker.controller;const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
-     // Cache deletion precedes clients.claim(): require the new controller to
-     // be activated before releasing the held job and opening the next page.
-     await page.waitForFunction(async()=>navigator.serviceWorker.controller!==window.d2PreviousController&&navigator.serviceWorker.controller?.state==='activated'&&(await caches.keys()).some(k=>k.includes('d2-qa-2-'))&&!((await caches.keys()).some(k=>k.startsWith('image-tools-static-')&&!k.includes('-pdf-')&&!k.includes('d2-qa-2-'))),null,{timeout:30000});assert.equal(await page.evaluate(()=>window.d2Sentinel),'active');assert(await sel(page,'cancel').isEnabled());assert((await page.evaluate(()=>caches.keys())).includes(pack));assert.equal(await page.locator('meta[name="d2-qa-release"]').count(),0);await page.evaluate(()=>{window.d2Hold=false;for(const fn of window.d2Held.splice(0))fn();});await page.waitForFunction(()=>document.querySelectorAll('[data-doc-results] .doc-result').length===1,null,{timeout:50000});assert.equal(await page.evaluate(()=>window.d2Sentinel),'active');assert.equal((await download(page,sel(page,'results').locator('.doc-result'))).bytes.subarray(0,5).toString(),'%PDF-');
+    await page.waitForFunction(async()=>Boolean((await navigator.serviceWorker.getRegistration()).waiting));
+    assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller===window.d2PreviousController),true);
+    assert.equal(await page.evaluate(()=>window.d2Sentinel),'active');
+    assert(await sel(page,'cancel').isEnabled());
+    assert((await page.evaluate(()=>caches.keys())).includes(pack));
+    assert((await page.evaluate(()=>caches.keys())).some(k=>k.includes('d2-qa-2-')));
+    await page.evaluate(()=>{window.d2Hold=false;for(const fn of window.d2Held.splice(0))fn();});
+    await page.waitForFunction(()=>document.querySelectorAll('[data-doc-results] .doc-result').length===1,null,{timeout:50000});
+    assert.equal(await page.evaluate(()=>window.d2Sentinel),'active');
+    assert.equal((await download(page,sel(page,'results').locator('.doc-result'))).bytes.subarray(0,5).toString(),'%PDF-');
    },page);
-   await record('SW activation after QPDF starts a live 100-page split',async()=>{
-    await open(page,'pdf-split');await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
-    await page.evaluate(()=>window.d2Checkpoint='preflight');
-    await pick(page,['pages.pdf']);
-    await page.evaluate(()=>window.d2Checkpoint='ready');
-    await page.locator('[name="doc-split-mode"][value="pages"]').check();
-    await page.evaluate(()=>{
-     window.d2Timeline=[];
-     navigator.serviceWorker.addEventListener('controllerchange',()=>window.d2Timeline.push('activated'),{once:true});
-     window.d2ObserveProgress=data=>{
-      if(data.type==='progress'&&data.progress.stage==='process'&&data.progress.completed===0){
-       window.d2Timeline.push('processing');
-       void window.d2StartThirdRelease().then(async()=>{
-        const registration=await navigator.serviceWorker.getRegistration();
-        await registration.update();
-       }).catch(error=>window.d2Timeline.push(String(error)));
-      }else if(data.type==='complete'||data.type==='error')window.d2Timeline.push(data.type);
-     };
-    });
-    await page.evaluate(()=>window.d2Checkpoint='split');
-    await run(page,100);
-    await page.evaluate(()=>window.d2Checkpoint='download');
-    const timeline=await page.evaluate(()=>window.d2Timeline);
-    assert.deepEqual(timeline,['processing','activated','complete']);
-    const result=await download(page,sel(page,'zip'));
-    assert.equal(zipEntries(result.bytes).length,100);
-    const timing=await page.evaluate(()=>window.d2Workers.map(w=>({operation:w.operation,elapsed:w.elapsed,events:w.events.length,first:w.events[0],last:w.events.at(-1)})));
-    console.log('D2 SW TIMING',JSON.stringify({browser:name,timeline,timing}));
-    return {timeline,timing};
+   await record('SW waits for both tabs after QPDF starts a live 100-page split',async()=>{
+    const other=await ctx.newPage();
+    try {
+     assert.equal((await other.goto(route('pdf-split'))).headers()['x-qa-release'],'1');
+     await open(page,'pdf-split');
+     await page.evaluate(()=>window.d2Checkpoint='preflight');
+     await pick(page,['pages.pdf']);
+     await page.locator('[name="doc-split-mode"][value="pages"]').check();
+     await page.evaluate(()=>{
+      window.d2Timeline=[];
+      navigator.serviceWorker.addEventListener('controllerchange',()=>window.d2Timeline.push('activated'),{once:true});
+      window.d2ObserveProgress=data=>{
+       if(data.type==='progress'&&data.progress.stage==='process'&&data.progress.completed===0){
+        window.d2Timeline.push('processing');
+        void window.d2UpdateRelease().then(async()=>{
+         const registration=await navigator.serviceWorker.getRegistration();
+         await registration.update();
+        }).catch(error=>window.d2Timeline.push(String(error)));
+       }else if(data.type==='complete'||data.type==='error')window.d2Timeline.push(data.type);
+      };
+     });
+     await page.exposeFunction('d2UpdateRelease',()=>{release=3;});
+     await page.evaluate(()=>window.d2Checkpoint='split');
+     await run(page,100);
+     await page.waitForFunction(async()=>Boolean((await navigator.serviceWorker.getRegistration()).waiting)&&
+       (await caches.keys()).some(k=>k.includes('d2-qa-3-')));
+     assert.deepEqual(await page.evaluate(()=>window.d2Timeline),['processing','complete']);
+     assert.equal(zipEntries((await download(page,sel(page,'zip'))).bytes).length,100);
+     const timing=await page.evaluate(()=>window.d2Workers.map(w=>({operation:w.operation,elapsed:w.elapsed,events:w.events.length,first:w.events[0],last:w.events.at(-1)})));
+     console.log('D2 SW TIMING',JSON.stringify({browser:name,timing}));
+     await page.goto('about:blank');
+     assert.equal(await other.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration()).waiting)),true);
+    } finally { await other.close(); }
+    await open(page,'pdf-split');
+    await page.waitForFunction(async()=>!(await navigator.serviceWorker.getRegistration()).waiting);
+    assert.equal((await page.reload()).headers()['x-qa-release'],'3');
+    assert.ok(!(await page.evaluate(()=>caches.keys())).some(k=>k.includes('d2-qa-2-')));
    },page);
    await record('document routes: no outbound requests, no user file storage, real dedicated Worker termination',async()=>{
     const req=requests.filter(r=>r.browser===name&&r.phase!=='lazy engine loading on image/catalog and empty document pages');assert(req.every(r=>local(r.url)&&r.method==='GET'&&!r.post),JSON.stringify(req.filter(r=>!local(r.url)||r.method!=='GET'||r.post)));assert(!req.some(r=>/rich\.pdf|small\.pdf|signed\.pdf|pages\.pdf/.test(r.url)));const info=await page.evaluate(async()=>({ym:typeof window.ym,consent:localStorage.getItem('image-tools.analytics-consent.v1'),keys:Object.keys(localStorage),dbs:typeof indexedDB.databases==='function'?await indexedDB.databases():[],violations:window.d2Violations,writes:window.d2Writes,workers:window.d2Workers}));assert.equal(info.ym,'undefined');assert.equal(info.consent,'allowed');assert(info.keys.every(k=>['image-tools.analytics-consent.v1','image-tools-theme'].includes(k)));assert.deepEqual(info.dbs,[]);assert.deepEqual(info.violations,[]);assert(info.workers.some(w=>w.type==='module'&&w.terminated));assert(!info.writes.some(w=>w.key==='open'||/\.pdf($|\?)/.test(w.name??'')));assert.deepEqual(pageErrors,[]);

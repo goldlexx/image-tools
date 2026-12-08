@@ -11,7 +11,7 @@ import { base } from './base.mjs';
 import { documentsPath, documentToolPath, activeDocumentTools, isActiveDocumentId } from '../src/documents/registry.ts';
 import { renderDocumentHtml } from '../src/documents/catalog.ts';
 import { documentPrivacyHead } from '../src/documents/privacy.ts';
-import { verifiedPdfAssets, approvedPdfAssets } from './pdf-assets.mjs';
+import { verifiedPdfAssets, approvedPdfAssets, sha256 } from './pdf-assets.mjs';
 
 const dist = new URL('../dist/', import.meta.url);
 // Refuse any production build whose accepted engine pack is missing.
@@ -365,6 +365,11 @@ const packHash=createHash('sha256');
 for(const name of verifiedEngines)packHash.update(name).update(approvedPdfAssets[name]);
 const pdfPackVersion=packHash.digest('hex').slice(0,16);
 const hash = createHash('sha256').update(worker);
-for (const [url, file] of [...shellPrecache, ...photoPrecache, ...pdfLazy]) hash.update(url).update(await readFile(new URL(file, dist)));
+const assetHashes = {};
+for (const [url, file] of [...shellPrecache, ...photoPrecache, ...pdfLazy]) {
+  const digest = sha256(await readFile(new URL(file, dist)));
+  assetHashes[url] = digest;
+  hash.update(url).update(digest);
+}
 await writeFile(new URL('sw.js', dist),
-  `const version = "${hash.digest('hex').slice(0, 16)}";\nconst shellPrecache = ${JSON.stringify([...shellPrecache.keys()])};\nconst photoPrecache = ${JSON.stringify([...photoPrecache.keys()])};\nconst pdfLazy = ${JSON.stringify([...pdfLazy.keys()])};\nconst pdfPackVersion = "${pdfPackVersion}";\n${worker}`);
+  `const version = "${hash.digest('hex').slice(0, 16)}";\nconst shellPrecache = ${JSON.stringify([...shellPrecache.keys()])};\nconst photoPrecache = ${JSON.stringify([...photoPrecache.keys()])};\nconst pdfLazy = ${JSON.stringify([...pdfLazy.keys()])};\nconst pdfPackVersion = "${pdfPackVersion}";\nconst assetHashes = ${JSON.stringify(assetHashes)};\n${worker}`);

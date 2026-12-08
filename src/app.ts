@@ -28,7 +28,6 @@ import { base, route } from './ui/routes.ts';
 
 interface WorkspaceHandle {
   add(files: File[]): Promise<void>;
-  isBusy(): boolean;
   dispose(): void;
 }
 
@@ -57,11 +56,6 @@ let currentLang: Lang = detectLangFromPath(location.pathname, base);
 let currentTool: Tool | undefined;
 let current: WorkspaceHandle | undefined;
 let renderToken = 0;
-let pendingSwReload = false;
-
-function hasActiveWork() {
-  return Boolean(current?.isBusy());
-}
 
 function setMenu(open: boolean) {
   setHeaderMenu(menu,drawer,open);
@@ -241,9 +235,6 @@ function applyRenderedView(
   if (tool && wsMod) {
     current = wsMod.mountWorkspace(workspace, tool, nextLang);
     if (!isDocumentPath(location.pathname, base)) trackGoal('tool_open', { tool: tool.id, lang: nextLang });
-  } else if (pendingSwReload && !hasActiveWork()) {
-    location.reload();
-    return;
   }
 
   if (focus) {
@@ -416,17 +407,6 @@ void render();
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   const sw = navigator.serviceWorker;
-  const hadController = Boolean(sw.controller);
-  let reloadedForController = false;
-  sw.addEventListener('controllerchange', () => {
-    if (!hadController || reloadedForController) return;
-    if (hasActiveWork()) {
-      pendingSwReload = true;
-      return;
-    }
-    reloadedForController = true;
-    location.reload();
-  });
   void sw.register(base + 'sw.js', { scope: base, updateViaCache: 'none' })
     .then(registration => registration.update().catch(() => undefined))
     .catch(() => {

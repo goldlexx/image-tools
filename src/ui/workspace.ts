@@ -625,9 +625,6 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
   render();
   return {
     add,
-    isBusy() {
-      return Boolean(busy || compression?.running || photos.length > 0);
-    },
     dispose() {
       alive = false;
       endTouchReorder();
