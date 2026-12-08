@@ -1,8 +1,5 @@
 name: GitHub Pages
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -14,13 +11,29 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pages: read
+      actions: read
     steps:
+      - name: Require successful CI for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          conclusion=$(gh api --method GET "repos/$REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f branch=main -f event=push -f head_sha="$RELEASE_SHA" -F per_page=1 \
+            --jq '.workflow_runs[0].conclusion // "missing"')
+          if [ "$conclusion" != success ]; then
+            echo "::error::CI for $RELEASE_SHA must succeed before publishing (conclusion: $conclusion)."
+            exit 1
+          fi
       - uses: actions/checkout@v6
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -29,7 +42,7 @@ jobs:
       - name: Read Pages configuration
         id: pages
         uses: actions/configure-pages@v5
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: IMAGE_TOOLS_BASE="${PAGES_PATH%/}/" npm run build
         env:
           PAGES_PATH: ${{ steps.pages.outputs.base_path }}
