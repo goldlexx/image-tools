@@ -75,6 +75,7 @@
 
 /* Direction palettes share the same semantic roles, including the workspace accent. */
 :root[data-direction="documents"] {
+  --ink-muted: #536278;
   --accent: #6d28a3;
   --accent-hover: #581c87;
   --accent-ink: #ffffff;
@@ -82,6 +83,7 @@
 }
 
 :root[data-direction="documents"][data-theme="dark"] {
+  --ink-muted: #9cacc1;
   --accent: #c4a0ff;
   --accent-hover: #ddc5ff;
   --accent-ink: #241337;
