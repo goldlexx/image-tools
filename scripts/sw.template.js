@@ -5,18 +5,41 @@ const paths = new Set(precache);
 const pdfPaths = new Set(pdfLazy);
 const pdfCacheName = prefix + 'pdf-' + (typeof pdfPackVersion === 'string' ? pdfPackVersion : version);
 
+const pdfManifestPath = new URL('pdf-engine-manifest.json', self.registration.scope).pathname;
+function fromRelease(response, path) {
+  if (path !== pdfManifestPath) return response;
+  const headers = new Headers(response.headers);
+  headers.set('X-Goldlexx-PDF-Cache', pdfCacheName);
+  return new Response(response.body, { headers });
+}
+
+async function verified(response, path) {
+  if (!response?.ok || response.redirected || response.type === 'opaque') return false;
+  const bytes = await response.arrayBuffer();
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('') === assetHashes[path];
+}
+
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
-    const cache = await caches.open(cacheName);
-    await cache.addAll(precache.map(path => new Request(path, { cache: 'reload' })));
-    await self.skipWaiting();
+    try {
+      const cache = await caches.open(cacheName);
+      await cache.addAll(precache.map(path => new Request(path, { cache: 'reload' })));
+      for (const path of precache) {
+        if (!await verified(await cache.match(path), path)) throw new Error('Release asset changed: ' + path);
+      }
+    } catch (error) {
+      await caches.delete(cacheName);
+      throw error;
+    }
+    // The browser activates after the last client of the previous release closes.
   })());
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const names = await caches.keys();
-    await Promise.all(names.filter(name => name.startsWith(prefix) && name !== cacheName && name !== pdfCacheName).map(name => caches.delete(name)));
+    if (!self.registration.installing && !self.registration.waiting) await Promise.all(names.filter(name => name.startsWith(prefix) && name !== cacheName && name !== pdfCacheName).map(name => caches.delete(name)));
     await self.clients.claim();
   })());
 });
@@ -32,28 +55,24 @@ self.addEventListener('fetch', event => {
     event.respondWith((async () => {
       const cache = await caches.open(pdfCacheName);
       const cached = await cache.match(path);
-      if (cached) return cached;
-      const fresh = await fetch(request);
-      if (fresh.ok && !fresh.redirected && fresh.type !== 'opaque') await cache.put(path, fresh.clone());
+      if (cached && await verified(cached.clone(), path)) return cached;
+      const fresh = await fetch(new Request(request, { cache: 'reload' }));
+      if (!await verified(fresh.clone(), path)) return Response.error();
+      await cache.put(path, fresh.clone());
       return fresh;
     })());
     return;
   }
   const key = request.mode === 'navigate' && !paths.has(path) ? path + '/' : path;
   if (!paths.has(key)) return;
-  if (request.mode === 'navigate') {
-    event.respondWith((async () => {
-      const cache = await caches.open(cacheName);
-      try {
-        const fresh = await fetch(new Request(request, { cache: 'no-cache' }));
-        if (fresh.ok) {
-          void cache.put(key, fresh.clone());
-          return fresh;
-        }
-      } catch { /* Offline fallback handled via precache lookup below. */ }
-      return (await cache.match(key)) ?? fetch(request);
-    })());
-    return;
-  }
-  event.respondWith(caches.open(cacheName).then(async cache => (await cache.match(key)) ?? fetch(request)));
+  event.respondWith((async () => {
+    const cache = await caches.open(cacheName);
+    const cached = await cache.match(key);
+    if (cached) return fromRelease(cached, key);
+    // An evicted entry can only be restored with the bytes of this release.
+    const fresh = await fetch(new Request(key, { cache: 'reload' }));
+    if (!await verified(fresh.clone(), key)) return Response.error();
+    await cache.put(key, fresh.clone());
+    return fromRelease(fresh, key);
+  })());
 });

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { EventEmitter, once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 
@@ -17,6 +18,8 @@ const MIME = {
 export async function verifySwUpgrade(distDir, base, browser) {
   const rootDir = resolve(distDir);
   let phase = 'v1';
+  const activations = new EventEmitter();
+  const waitForActivation = version => once(activations,version,{signal:AbortSignal.timeout(15000)});
   const v1Html = `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>OLD 1.x</title></head>
 <body><h1 id="v1-marker">IMAGE TOOLS 1.x Legacy</h1>
 <script>if('serviceWorker'in navigator){navigator.serviceWorker.register('${base}sw.js',{scope:'${base}'});}</script>
@@ -39,6 +42,7 @@ self.addEventListener('fetch', e => {
     }
     if (!request.pathname.startsWith(base)) return res.writeHead(404).end();
     const rel = decodeURIComponent(request.pathname.slice(base.length));
+    if(rel==='qa-activation/') { res.writeHead(204).end();activations.emit(request.searchParams.get('version'));return; }
 
     if (phase === 'v1') {
       if (rel === 'sw.js') {
@@ -54,16 +58,15 @@ self.addEventListener('fetch', e => {
     try {
       let body = await readFile(filePath);
       const ext = extname(filePath);
-      if (phase === 'v2_1') {
-        if (rel === 'sw.js') {
-          body = Buffer.from(body.toString('utf8').replace('const version = "', 'const version = "21-'), 'utf8');
-        } else if (ext === '.html') {
-          body = Buffer.from(body.toString('utf8').replace('</head>', '<meta name="qa-release" content="2.1"></head>'), 'utf8');
-        }
+      if (rel === 'sw.js') {
+        let sw=body.toString('utf8');
+        if(phase==='v2_1')sw=sw.replace('const version = "','const version = "21-');
+        body=Buffer.from(sw+`\nself.addEventListener('activate',event=>event.waitUntil(fetch(${JSON.stringify(base+'qa-activation/?version='+phase)})));`);
       }
       res.writeHead(200, {
         'Content-Type': MIME[ext] ?? 'application/octet-stream',
         'Cache-Control': 'no-store',
+        'X-QA-Release': phase,
       }).end(body);
     } catch {
       const notFound = await readFile(resolve(rootDir, '404.html'));
@@ -91,27 +94,17 @@ self.addEventListener('fetch', e => {
       const reg = await navigator.serviceWorker.getRegistration();
       await reg?.update();
     });
-    // Wait until new SW activates via skipWaiting + clients.claim and evicts v1 cache
-    const deadline = Date.now() + 15000;
-    let upgraded = false;
-    while (Date.now() < deadline) {
-      upgraded = await page.evaluate(async () => {
-        const reg = await navigator.serviceWorker.getRegistration();
-        const keys = await caches.keys();
-        return Boolean(reg?.active) && !reg?.installing && !reg?.waiting && !keys.some(k => k.endsWith('-v1legacy'));
-      });
-      if (upgraded) break;
-      await page.waitForTimeout(100);
-    }
-    assert.ok(upgraded, 'Upgraded 2.0 service worker must activate and evict legacy v1 cache');
-
-    // Next normal page visit must immediately render 2.0 UI without manual hard refresh
-    const freshTab = await context.newPage();
-    await freshTab.goto(url + '/');
-    await freshTab.locator('#lang-switch').waitFor();
-    assert.equal(await freshTab.locator('#v1-marker').count(), 0);
-    await freshTab.close();
+    await page.waitForFunction(async()=> (await navigator.serviceWorker.getRegistration())?.waiting?.state==='installed');
+    assert.equal(await page.locator('#v1-marker').count(),1);
+    assert.ok((await page.evaluate(()=>caches.keys())).some(key=>key.endsWith('-v1legacy')));
+    const v2Active=waitForActivation('v2');
     await page.close();
+    await v2Active;
+    const freshTab=await context.newPage();
+    assert.equal((await freshTab.goto(url+'/')).headers()['x-qa-release'],'v2');
+    assert.equal(await freshTab.locator('#v1-marker').count(),0);
+    assert.ok(!(await freshTab.evaluate(()=>caches.keys())).some(key=>key.endsWith('-v1legacy')));
+    await freshTab.close();
 
     // Phase 3: Active 2.0 user with loaded photo/processing must NOT be interrupted by 2.0 -> 2.1 SW update
     const workPage = await context.newPage();
@@ -121,25 +114,16 @@ self.addEventListener('fetch', e => {
     await workPage.waitForFunction(() => document.getElementById('photo-name')?.textContent === 'alpha.png');
 
     phase = 'v2_1';
-    const switchedPromise = workPage.evaluate(() => new Promise(res => {
-      navigator.serviceWorker.addEventListener('controllerchange', () => res(true), { once: true });
-    }));
-    await workPage.evaluate(async () => {
-      const reg = await navigator.serviceWorker.getRegistration();
-      await reg?.update();
-    });
-    await switchedPromise;
-    // Loaded photo & tool state MUST remain intact without forced reload!
-    assert.equal(await workPage.locator('#photo-name').innerText(), 'alpha.png');
-    assert.equal(await workPage.locator('meta[name="qa-release"]').count(), 0, 'Busy workspace must not force-reload during photo work');
+    await workPage.evaluate(async()=>{ await (await navigator.serviceWorker.getRegistration()).update(); });
+    await workPage.waitForFunction(async()=> (await navigator.serviceWorker.getRegistration())?.waiting?.state==='installed');
+    assert.equal(await workPage.locator('#photo-name').innerText(),'alpha.png');
     await workPage.locator('#compress-start').click();
-    await workPage.locator('#compress-download').waitFor({ timeout: 20000 });
-
-    // Clean idle visit in a new tab gets 2.1 immediately via Network-First HTML navigation
-    const idlePage = await context.newPage();
-    await idlePage.goto(url + '/');
-    await idlePage.locator('#lang-switch').waitFor();
-    assert.equal(await idlePage.locator('meta[name="qa-release"]').getAttribute('content'), '2.1');
+    await workPage.locator('#compress-download').waitFor({timeout:20000});
+    const v21Active=waitForActivation('v2_1');
+    await workPage.close();
+    await v21Active;
+    const idlePage=await context.newPage();
+    assert.equal((await idlePage.goto(url+'/')).headers()['x-qa-release'],'v2_1');
 
     // Offline resilience still works with the upgraded 2.1 SW
     await context.setOffline(true);
@@ -147,7 +131,6 @@ self.addEventListener('fetch', e => {
     assert.equal(await idlePage.locator('html').getAttribute('lang'), 'en');
     await idlePage.locator('#compress-start').waitFor({ state: 'attached' });
 
-    await workPage.close();
     await idlePage.close();
   } finally {
     await context.close();
