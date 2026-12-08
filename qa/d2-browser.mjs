@@ -31,7 +31,27 @@ const local=u=>u.startsWith(origin+'/')||u.startsWith('blob:'+origin+'/')||u.sta
 const route=(id,lang='en')=>prefix+documentToolPath(id,lang);
 const sel=(page,key)=>page.locator(`[data-doc-${key}]`);
 const liveSwOnly=process.env.D2_LIVE_SW_ONLY==='1';
-async function record(name,fn,page){if(liveSwOnly&&!['SW update while pending document job, unchanged pack retained and no reload','SW activation after QPDF starts a live 100-page split'].includes(name))return;phase=name;try{const evidence=await fn();results.push({browser:browserName,name,status:'PASS',evidence});console.log('PASS',browserName,name);}catch(e){results.push({browser:browserName,name,status:'FAIL',error:String(e.stack??e)});console.error('FAIL',browserName,name,e.message);await page?.screenshot({path:resolve(dir,`${browserName}-fail-${results.length}.png`),fullPage:true,caret:'initial',timeout:3000}).catch(()=>{});}}
+async function record(name,fn,page){
+ if(liveSwOnly&&!['SW update while pending document job, unchanged pack retained and no reload','SW activation after QPDF starts a live 100-page split'].includes(name))return;
+ phase=name;
+ try{const evidence=await fn();results.push({browser:browserName,name,status:'PASS',evidence});console.log('PASS',browserName,name);}
+ catch(e){
+  let diagnostic;
+  if(page&&name.includes('SW ')){
+   diagnostic=await Promise.race([page.evaluate(()=>({
+    timeline:window.d2Timeline,workers:window.d2Workers,checkpoint:window.d2Checkpoint,
+    visibility:document.visibilityState,controller:navigator.serviceWorker.controller?.state,
+    status:document.querySelector('[data-doc-status]')?.textContent,error:document.querySelector('[data-doc-error]')?.textContent,
+    results:document.querySelectorAll('[data-doc-results] .doc-result').length,
+   })).catch(e=>({evaluationError:String(e)})),new Promise(r=>setTimeout(()=>r({evaluationTimeout:true}),3000))]);
+   diagnostic={...diagnostic,release,requests:requests.filter(r=>r.phase===name).slice(-80),http: http.filter(r=>r.phase===name).slice(-80)};
+   console.error('D2 SW DIAGNOSTIC',JSON.stringify(diagnostic));
+  }
+  results.push({browser:browserName,name,status:'FAIL',error:String(e.stack??e),diagnostic});
+  console.error('FAIL',browserName,name,e.message);
+  await page?.screenshot({path:resolve(dir,`${browserName}-fail-${results.length}.png`),fullPage:true,caret:'initial',timeout:3000}).catch(()=>{});
+ }
+}
 async function open(page,id,lang='en'){assert.equal((await page.goto(route(id,lang))).status(),200);await sel(page,'input').waitFor({state:'attached'});assert.equal(await page.locator('html').getAttribute('lang'),lang);assert.equal(await page.evaluate(()=>typeof window.ym),'undefined');assert.equal(await page.locator('meta[http-equiv="Content-Security-Policy"]').count(),1);}
 async function ready(page,n){await page.waitForFunction(n=>document.querySelector('[data-doc-cancel]').disabled&&(document.querySelectorAll('[data-doc-files] li').length===n||!!document.querySelector('[data-doc-error]').textContent),n,{timeout:45000});assert.equal(await sel(page,'error').innerText(),'');}
 async function pick(page,names){await sel(page,'input').setInputFiles(names.map(fixture));await ready(page,names.length);}
@@ -63,11 +83,17 @@ try{
     window.d2Workers=[];window.d2Violations=[];window.d2Writes=[];window.d2Held=[];window.d2Hold=false;
     const Native=Worker;window.Worker=class extends Native{
      constructor(url,opts){
-      super(url,opts);this.record={url:String(url),type:opts?.type,terminated:false,messages:0};window.d2Workers.push(this.record);
-      this.addEventListener('message',({data})=>window.d2ObserveProgress?.(data));
+      super(url,opts);this.record={url:String(url),type:opts?.type,terminated:false,messages:0,created:performance.now(),events:[]};window.d2Workers.push(this.record);
+      this.addEventListener('message',({data})=>{
+       // Retain stage, counts and timing only. Never log document bytes or passwords.
+       const e={ms:Math.round(performance.now()-this.record.created),type:data.type,progress:data.progress,code:data.code};
+       this.record.events.push(e);window.d2ObserveProgress?.(data);
+      });
+      this.addEventListener('error',()=>this.record.events.push({ms:Math.round(performance.now()-this.record.created),type:'worker-error'}));
+      this.addEventListener('messageerror',()=>this.record.events.push({ms:Math.round(performance.now()-this.record.created),type:'messageerror'}));
      }
-     postMessage(...a){this.record.messages++;if(window.d2Hold&&a[0]?.job?.operation===window.d2Hold){window.d2Held.push(()=>super.postMessage(...a));return;}return super.postMessage(...a);}
-     terminate(){this.record.terminated=true;return super.terminate();}
+     postMessage(...a){this.record.messages++;this.record.operation=a[0]?.job?.operation;this.record.sent=performance.now();if(window.d2Hold&&a[0]?.job?.operation===window.d2Hold){window.d2Held.push(()=>super.postMessage(...a));return;}return super.postMessage(...a);}
+     terminate(){this.record.terminated=true;this.record.elapsed=Math.round(performance.now()-this.record.created);return super.terminate();}
     };
     for(const [prototype,key] of [[Storage.prototype,'setItem'],[IDBFactory.prototype,'open'],[Cache.prototype,'put']]){const original=prototype[key];prototype[key]=function(...args){window.d2Writes.push({key,name:typeof args[0]==='string'?args[0]:args[0]?.url});return original.apply(this,args);};}
     addEventListener('securitypolicyviolation',e=>window.d2Violations.push([e.violatedDirective,e.blockedURI]));
@@ -214,7 +240,9 @@ try{
    },page);
    await record('SW activation after QPDF starts a live 100-page split',async()=>{
     await open(page,'pdf-split');await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
+    await page.evaluate(()=>window.d2Checkpoint='preflight');
     await pick(page,['pages.pdf']);
+    await page.evaluate(()=>window.d2Checkpoint='ready');
     await page.locator('[name="doc-split-mode"][value="pages"]').check();
     await page.evaluate(()=>{
      window.d2Timeline=[];
@@ -229,12 +257,16 @@ try{
       }else if(data.type==='complete'||data.type==='error')window.d2Timeline.push(data.type);
      };
     });
+    await page.evaluate(()=>window.d2Checkpoint='split');
     await run(page,100);
+    await page.evaluate(()=>window.d2Checkpoint='download');
     const timeline=await page.evaluate(()=>window.d2Timeline);
     assert.deepEqual(timeline,['processing','activated','complete']);
     const result=await download(page,sel(page,'zip'));
     assert.equal(zipEntries(result.bytes).length,100);
-    return timeline;
+    const timing=await page.evaluate(()=>window.d2Workers.map(w=>({operation:w.operation,elapsed:w.elapsed,events:w.events.length,first:w.events[0],last:w.events.at(-1)})));
+    console.log('D2 SW TIMING',JSON.stringify({browser:name,timeline,timing}));
+    return {timeline,timing};
    },page);
    await record('document routes: no outbound requests, no user file storage, real dedicated Worker termination',async()=>{
     const req=requests.filter(r=>r.browser===name&&r.phase!=='lazy engine loading on image/catalog and empty document pages');assert(req.every(r=>local(r.url)&&r.method==='GET'&&!r.post),JSON.stringify(req.filter(r=>!local(r.url)||r.method!=='GET'||r.post)));assert(!req.some(r=>/rich\.pdf|small\.pdf|signed\.pdf|pages\.pdf/.test(r.url)));const info=await page.evaluate(async()=>({ym:typeof window.ym,consent:localStorage.getItem('image-tools.analytics-consent.v1'),keys:Object.keys(localStorage),dbs:typeof indexedDB.databases==='function'?await indexedDB.databases():[],violations:window.d2Violations,writes:window.d2Writes,workers:window.d2Workers}));assert.equal(info.ym,'undefined');assert.equal(info.consent,'allowed');assert(info.keys.every(k=>['image-tools.analytics-consent.v1','image-tools-theme'].includes(k)));assert.deepEqual(info.dbs,[]);assert.deepEqual(info.violations,[]);assert(info.workers.some(w=>w.type==='module'&&w.terminated));assert(!info.writes.some(w=>w.key==='open'||/\.pdf($|\?)/.test(w.name??'')));assert.deepEqual(pageErrors,[]);

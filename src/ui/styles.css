@@ -447,7 +447,9 @@ button { cursor: pointer; }
   min-height: 34px; padding: 5px 12px; border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong); background: var(--bg-canvas);
   color: var(--ink-primary); font-size: 0.75rem; font-weight: 700;
-  text-decoration: none; transition: border-color var(--tr), background-color var(--tr);
+  /* Change the foreground and background as a pair: an interpolated dark/light
+     background against the new foreground can transiently fail WCAG contrast. */
+  text-decoration: none; transition: none;
 }
 .support-btn svg { color: var(--accent); flex-shrink: 0; }
 .support-btn:hover { border-color: var(--accent); background: var(--accent-soft); }

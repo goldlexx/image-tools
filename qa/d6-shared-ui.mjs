@@ -82,6 +82,22 @@ try{
    else await page.locator('#u-cat-tabs button').first().waitFor();
    assert.equal(await page.locator('html').getAttribute('lang'),lang);
    assert.equal(await page.locator('#support-link').getAttribute('href'),SUPPORT_DONATE_URL);
+   // Test actual colors, including intermediate frames of a theme switch. Do not
+   // hide failures by waiting for the transition to finish or disabling motion.
+   const support=page.locator('#support-link');
+   const sampleSupport=async(label,switchTheme=false)=>{
+    const samples=await support.evaluate(async (el,switchTheme)=>{
+     const rgb=s=>s.match(/[\d.]+/g).slice(0,3).map(Number);
+     const lum=rgb=>rgb.map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+     if(switchTheme)document.getElementById('theme-toggle').click();
+     const result=[];for(let i=0;i<12;i++){
+      const fg=getComputedStyle(el.querySelector('#support-link-text')).color,bg=getComputedStyle(el).backgroundColor;
+      const a=lum(rgb(fg)),b=lum(rgb(bg));result.push({fg,bg,ratio:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)});
+      if(i<11)await new Promise(r=>requestAnimationFrame(r));
+     }return result;
+    },switchTheme);
+    assert(samples.every(s=>s.ratio>=4.5),label+' '+JSON.stringify(samples));
+   };
    assert.equal(await page.locator('#privacy-settings-btn').count(),isPrivate?0:1);
    if(isPrivate){assert.equal(await page.evaluate(()=>typeof window.ym),'undefined');assert.equal(await page.locator('meta[http-equiv="Content-Security-Policy"]').count(),1);}
    for(const width of [320,1440])for(const theme of ['light','dark']){
@@ -89,7 +105,16 @@ try{
     if(await page.locator('html').getAttribute('data-theme')!==theme)await page.locator('#theme-toggle').click();
     assert.equal(await page.locator('html').getAttribute('data-theme'),theme);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),rel+' '+width+' '+theme);
-    assert(await page.locator('#support-link').isVisible());
+    assert(await support.isVisible());
+    await support.scrollIntoViewIfNeeded();
+    await support.hover();await sampleSupport(rel+' '+width+' '+theme+' hover');
+    // Keep the pointer over the support link during actual theme switches.
+    await sampleSupport(rel+' '+width+' '+theme+' switched while hovered',true);
+    await sampleSupport(rel+' '+width+' '+theme+' switched back',true);
+    await page.mouse.move(0,0);await support.focus();await sampleSupport(rel+' '+width+' '+theme+' focus');
+    await sampleSupport(rel+' '+width+' '+theme+' unhovered theme switch',true);
+    await sampleSupport(rel+' '+width+' '+theme+' unhovered switch back',true);
+    assert(await support.evaluate(el=>el.getBoundingClientRect().height>= (innerWidth<=480?44:34)));
     if(width===320){const toggle=page.locator('#mobile-menu-toggle');await toggle.click();assert.equal(await toggle.getAttribute('aria-expanded'),'true');await page.keyboard.press('Escape');assert.equal(await toggle.getAttribute('aria-expanded'),'false');}
    }
    if(!workspace&&isPrivate){
