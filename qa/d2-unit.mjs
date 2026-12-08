@@ -13,9 +13,9 @@ import {documentLimits} from '../src/documents/contracts.ts';
 import {approvedPdfAssets,sha256,verifiedPdfAssets} from '../scripts/pdf-assets.mjs';
 let passed=0;
 async function test(name,fn){await fn();passed++;console.log('PASS',name);}
-await test('D1 limits unchanged and ten public tools only',()=>{
+await test('D1 limits unchanged and fourteen available document tools',()=>{
   assert.deepEqual(documentLimits,{files:8,totalBytes:32*1024*1024,pages:100,resultBytes:64*1024*1024,timeoutMs:45000});
-  assert.equal(tools.length,12);assert.equal(allTools.length,25);assert.equal(plannedDocumentTools.length,3);
+  assert.equal(tools.length,12);assert.equal(allTools.length,25);assert.equal(plannedDocumentTools.length,0);
   assert.deepEqual(allTools.filter(x=>x.state==='available'&&x.sections.includes('documents')).map(x=>x.id),['photo-to-pdf',...activeDocumentIds]);
 });
 for(const [input,groups] of [['1–3, 5, 8–10',[[1,2,3],[5],[8,9,10]]],[' 3, 1 ',[[3],[1]]],['100',[[100]]],['1 - 2, 4',[[1,2],[4]]]])await test('valid range '+input,()=>assert.deepEqual(parseRanges(input,100),groups));
@@ -29,7 +29,7 @@ await test('rotation selection validation',()=>{assert.deepEqual(selectedPages([
 const template=await readFile('documents.html','utf8');
 for(const base of ['/','/image-tools/'])for(const lang of ['ru','en']){
  await test(`catalog routes ${base} ${lang}`,()=>{
-  const html=renderDocumentHtml(template,lang,base,'https://tools.goldlexx.ru');assert.equal((html.match(/class="feat-card"/g)??[]).length,11);
+  const html=renderDocumentHtml(template,lang,base,'https://tools.goldlexx.ru');assert.equal((html.match(/class="feat-card"/g)??[]).length,14);
   for(const id of activeDocumentIds)assert(html.includes(`href="${base.slice(0,-1)+documentToolPath(id,lang)}"`));
   for(const x of plannedDocumentTools)assert(!html.includes(`href="${base.slice(0,-1)+documentToolPath(x.id,lang)}"`));
  });

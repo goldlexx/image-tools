@@ -26,6 +26,7 @@
 .doc-options input[type="radio"],.doc-options input[type="checkbox"],.doc-page input { flex:none; width:20px; height:20px; accent-color:var(--accent); margin:3px 0 0; }
 .doc-range-label { display:block; font-weight:700; margin-top:12px; }
 #doc-ranges { display:block; width:100%; min-width:0; padding:10px; margin:6px 0; border:1px solid var(--border-strong); border-radius:var(--radius-sm); color:var(--ink-primary); background:var(--bg-surface); font:inherit; }
+.doc-workflow input::placeholder,.doc-workflow textarea::placeholder { color:var(--ink-muted); opacity:1; }
 #doc-ranges[aria-invalid="true"] { border:2px solid var(--error); }
 #doc-ranges[aria-invalid="true"] ~ #doc-range-feedback { color:var(--error); }
 .doc-angle { border:1px solid var(--border); border-radius:var(--radius-sm); padding:8px 12px !important; min-height:44px !important; }
@@ -60,3 +61,14 @@
 .doc-secret-row .doc-unit-label { min-height:0; align-items:center; }
 .doc-summary { display:grid; gap:8px; margin-bottom:12px; overflow-wrap:anywhere; }
 .doc-summary:empty { display:none; }
+
+/* D5: small, accessible controls and a bounded preview; reuse document panel tokens. */
+.doc-overlay-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:8px; min-width:0; align-items:start; }
+.doc-overlay-fields > div { display:grid; gap:8px; min-width:0; }
+.doc-overlay-field { display:grid !important; gap:5px !important; min-width:0; align-content:start; }
+.doc-overlay-field input,.doc-overlay-field select { display:block; font:inherit; width:100%; min-width:0; max-width:100%; min-height:44px; padding:8px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); color:var(--ink-primary); background:var(--bg-surface); }
+.doc-overlay-field input[type="color"] { padding:4px; cursor:pointer; }
+.doc-sign-canvas { display:block; width:100%; max-width:800px; height:auto; aspect-ratio:10/3; touch-action:none; background:#fff; border:1px solid var(--border-strong); border-radius:var(--radius-sm); margin:8px 0; cursor:crosshair; }
+.doc-overlay-preview { display:grid; place-items:center; min-width:0; background:var(--bg-stage); padding:8px; margin-block:8px 12px; border-radius:var(--radius-sm); }
+.doc-overlay-preview canvas { display:block; max-width:100%; height:auto; background:#fff; }
+.doc-overlay-field input[type="file"] { overflow:hidden; }

@@ -2,7 +2,7 @@ import '../ui/tokens.css';
 import '../ui/fonts.css';
 import '../ui/styles.css';
 import './basic.css';
-import { isBasicDocumentId, isExtendedDocumentId, isSecurityDocumentId } from './registry.ts';
+import { isBasicDocumentId, isExtendedDocumentId, isSecurityDocumentId, isOverlayDocumentId } from './registry.ts';
 import { icon } from '../ui/icons.ts';
 import { required } from '../ui/dom.ts';
 import { applyThemePreference, readInitialTheme, saveThemePreference } from '../ui/theme.ts';
@@ -39,4 +39,8 @@ if(workspace&&tool&&isExtendedDocumentId(tool)) {
 
 if(workspace&&tool&&isSecurityDocumentId(tool)) {
   void import('./security-workspace.ts').then(({mountSecurityWorkspace})=>mountSecurityWorkspace(workspace,en?'en':'ru',tool)).catch(()=>{workspace.textContent=en?'Unable to load the PDF workspace. Reload or prepare components online.':'Не удалось загрузить рабочую область PDF. Перезагрузите страницу или загрузите компоненты онлайн.';});
+}
+
+if(workspace&&tool&&isOverlayDocumentId(tool)) {
+  void import('./overlay-workspace.ts').then(({mountOverlayWorkspace})=>mountOverlayWorkspace(workspace,en?'en':'ru',tool)).catch(()=>{workspace.textContent=en?'Unable to load the PDF workspace. Reload or prepare components online.':'Не удалось загрузить рабочую область PDF. Перезагрузите страницу или загрузите компоненты онлайн.';});
 }

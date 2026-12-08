@@ -76,3 +76,11 @@ Vite выводит локальный адрес. Для проверки ст�
 Для полного D4 QA подготовьте остальной корпус из P2 командой `python qa/d4-prepare-fixtures.py /path/to/P2_COMPRESSION_RESEARCH.zip`. Запустите `npm run qa:d4` и `python qa/d4-verify.py qa-results/d4-engine`. Для проверки прежнего шифрования запустите `python qa/d4-legacy.py` и `node qa/d4-legacy.mjs`. Python-пакеты pypdf, PyMuPDF, Pillow и cryptography нужны только для QA. Корпус D2 со сканом указан в инструкциях D2 выше.
 
 CI запускает фото-регрессию и браузерные проверки D1–D4 для обоих вариантов размещения. Фиктивный идентификатор Метрики используется только в отдельной тестовой сборке. GitHub Pages публикует сборку из main после merge. Workflow публикует dist, а контрольные компоненты движков готовит штатный build.
+
+## DOCUMENT TOOLS — D5 overlays
+
+The three additional private routes are `pdf-watermark`, `pdf-signature` and `pdf-number` (RU/EN). They share the dedicated dispatcher and use QPDF for strict preflight/output validation, pdf-lib for append-only page overlays and PDF.js for actual result preview. The catalog has 14 available document tools including the existing photo-to-PDF route; sitemap expectation: 54 URLs.
+
+New text marks are high-resolution transparent PNG overlays drawn using the existing local Manrope font (4 samples per PDF point); they are not searchable text. The original pages are not rasterized. No fontkit package is distributed. PDF overlays are not redaction or cryptographic signatures. Signed/encrypted/unsupported complex PDFs are rejected. Limits: 25 MiB input/output, 100 pages, 8 MiB total overlay PNG bytes, 2 MP per overlay, 16 MP total; oversized marks fail instead of silently resizing. Numbering is sequential in selected PDF order; the denominator in the fraction format is the last assigned number. Skip-first means the physical first page. The preview renders the actual result, and all user files/marks remain in memory. All runtime engine and offline mechanisms are unchanged.
+
+After standard build, run `node qa/d5-unit.mjs`, `node qa/d5-engine.mjs`, `node qa/d5-browser.mjs`; the existing CI also executes these checks for both base paths.
