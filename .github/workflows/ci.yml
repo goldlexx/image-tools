@@ -32,6 +32,7 @@ jobs:
         run: |
           npm run build
           node qa/d6-shared-ui.mjs
+          node qa/d2-browser.mjs
           node qa/d5-unit.mjs
           node qa/d5-engine.mjs
           node qa/d5-browser.mjs
@@ -40,7 +41,6 @@ jobs:
           node qa/d2-unit.mjs
           node qa/d3-unit.mjs
           node qa/d1-browser.mjs
-          node qa/d2-browser.mjs
           node qa/d3-browser.mjs
           node qa/d4-browser.mjs
       - run: npm run qa

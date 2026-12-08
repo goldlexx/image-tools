@@ -6,6 +6,7 @@ import { isBasicDocumentId, isExtendedDocumentId, isSecurityDocumentId, isOverla
 import { required } from '../ui/dom.ts';
 import { readInitialTheme, saveThemePreference } from '../ui/theme.ts';
 import { applyHeaderTheme, bindHeaderMenu, renderHeader, renderFooter, sectionLinks } from '../ui/shell.ts';
+import { mountDocumentCatalog } from './catalog-ui.ts';
 
 // No import of the image SPA or analytics. Tool modules only on their own route.
 const en = document.documentElement.lang === 'en';
@@ -48,8 +49,8 @@ if(workspace&&tool&&isOverlayDocumentId(tool)) {
   void import('./overlay-workspace.ts').then(({mountOverlayWorkspace})=>mountOverlayWorkspace(workspace,en?'en':'ru',tool)).catch(()=>{workspace.textContent=en?'Unable to load the PDF workspace. Reload or prepare components online.':'Не удалось загрузить рабочую область PDF. Перезагрузите страницу или загрузите компоненты онлайн.';});
 }
 
+// The small shared filter controller does not load a PDF engine. Mount it
+// synchronously so rapid navigation cannot abandon a pending catalog import.
 if (document.getElementById('documents-catalog')) {
-  void import('./catalog-ui.ts').then(({ mountDocumentCatalog }) => {
-    mountDocumentCatalog(en ? 'en' : 'ru', import.meta.env.BASE_URL);
-  });
+  mountDocumentCatalog(lang,basePath);
 }
