@@ -968,7 +968,9 @@ html[data-theme="dark"] .u-alert--warn { background: #2b1e08; color: #fde68a; bo
 }
 @media (max-width: 767px) { .section-nav__link { min-height: 44px; } }
 @media (max-width: 360px) {
-  body:has(#workbench:not([hidden])) .site-header { position: static; }
+  /* Keep the header from obscuring controls in narrow editing workspaces. */
+  body:has(#workbench:not([hidden])) .site-header,
+  body:has(#document-workspace) .site-header { position: static; }
 }
 .documents-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 [data-doc-files], [data-doc-results] { overflow-wrap: anywhere; }
