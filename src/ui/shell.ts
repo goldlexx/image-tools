@@ -86,8 +86,8 @@ export function bindPrivatePrivacy(lang:()=>Lang) {
     document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
   });
 }
-export function workspaceHeading(title:string,back:string,href:string,options:{inline?:boolean;nav?:string;description?:string}={}) {
+export function workspaceHeading(title:string,back:string,href:string,options:{nav?:string;description?:string}={}) {
   const inner='<div class="subbar__left"><a class="btn btn--ghost btn--sm" href="'+esc(href)+'"'+navAttr(options.nav)+'>'+icon('arrowLeft')+' '+esc(back)+'</a><h1 class="subbar__title" id="tool-title" tabindex="-1">'+esc(title)+'</h1></div>';
   const intro=options.description?'<p class="workspace-intro">'+esc(options.description)+'</p>':'';
-  return options.inline?'<div class="subbar__inner doc-tool__heading">'+inner+'</div>'+intro:'<div class="subbar"><div class="container"><div class="subbar__inner">'+inner+'</div>'+intro+'</div></div>';
+  return '<div class="subbar"><div class="container"><div class="subbar__inner">'+inner+'</div>'+intro+'</div></div>';
 }

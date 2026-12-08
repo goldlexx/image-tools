@@ -41,7 +41,8 @@ type Result = ReturnType<typeof searchTools>[number];
 export function searchResultLink(item:Result,lang:Lang,spa=false) {
   const label=item.direction==='documents'?(lang==='ru'?'Документы':'Documents'):(lang==='ru'?'Фото':'Images');
   const nav=spa&&item.direction==='images'&&!item.href.startsWith('http')?' data-nav="'+esc(item.id)+'"':'';
-  return '<a class="search-result" href="'+esc(item.href)+'"'+nav+'><span class="search-result__icon">'+icon(item.iconName,20)+'</span><span>'+esc(item.title)+'</span><small>'+label+'</small>'+icon('arrowRight',16)+'</a>';
+  const kind=item.direction==='documents'||item.id==='photo-to-pdf'?'pdf':'image';
+  return '<a class="search-result" data-tool-kind="'+kind+'" href="'+esc(item.href)+'"'+nav+'><span class="search-result__icon">'+icon(item.iconName,20)+'</span><span>'+esc(item.title)+'</span><small>'+label+'</small>'+icon('arrowRight',16)+'</a>';
 }
 function bindResults(input:HTMLInputElement,results:HTMLElement,lang:Lang,base:string,direction:Direction,initial:boolean,spa=false) {
   const update=()=>{

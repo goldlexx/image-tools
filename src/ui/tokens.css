@@ -36,10 +36,13 @@
   --radius-md: 8px;
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
   --container-max: 1380px;
+  --page-gutter: clamp(14px, 2vw, 24px);
+  --document-ink: #6d28a3;
   --tr: 140ms ease;
 }
 
 [data-theme="dark"] {
+  --document-ink: #c4a0ff;
   --bg-canvas: #0b1118;
   --bg-surface: #131c26;
   --bg-subtle: #1c2733;
@@ -76,7 +79,7 @@
 /* Direction palettes share the same semantic roles, including the workspace accent. */
 :root[data-direction="documents"] {
   --ink-muted: #536278;
-  --accent: #6d28a3;
+  --accent: var(--document-ink);
   --accent-hover: #581c87;
   --accent-ink: #ffffff;
   --accent-soft: #f0e5fc;
@@ -84,7 +87,7 @@
 
 :root[data-direction="documents"][data-theme="dark"] {
   --ink-muted: #9cacc1;
-  --accent: #c4a0ff;
+  --accent: var(--document-ink);
   --accent-hover: #ddc5ff;
   --accent-ink: #241337;
   --accent-soft: #35244b;

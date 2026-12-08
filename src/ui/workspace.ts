@@ -46,7 +46,7 @@ export function renderToolSeoSection(tool: Tool, lang: Lang, basePath: string = 
     .map(id => toolRegistry.get(id))
     .filter((item): item is Tool => Boolean(item));
   return `<section class="tool-seo" aria-label="${t.toolFaqTitle}">
-        <div class="u-howto">
+        <div class="u-howto workspace-help">
           <h2>${t.howToTitle}</h2>
           <ol class="u-howto__list">
             ${toolLoc.steps.map(step => `<li>${step}</li>`).join('')}

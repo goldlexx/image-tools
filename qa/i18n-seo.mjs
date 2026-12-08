@@ -72,7 +72,7 @@ export async function verifySeoArtifacts(distDir, base, originUrl) {
       assert.ok(html.includes(`<meta name="twitter:image" content="${ogImage}">`), `${rel} twitter:image`);
       assert.ok(html.includes('application/ld+json'), `${rel} json-ld`);
       if (id !== 'home') {
-        assert.ok(html.includes('<div class="u-howto">'), `${rel} SSR how-to instructions`);
+        assert.ok(html.includes('<div class="u-howto workspace-help">'), `${rel} SSR how-to instructions`);
         assert.ok(html.includes('<div class="u-faq">'), `${rel} SSR FAQ`);
         assert.ok(html.includes('<nav class="u-related"'), `${rel} SSR related internal links`);
       }
