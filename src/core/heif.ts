@@ -1,5 +1,5 @@
 import type { HeifDecodedImage, HeifDecoderInstance, LibheifInstance } from 'libheif-js/libheif-wasm/libheif.js';
-import { ImageError } from './headers.ts';
+import { ImageError, pixelLimit, sideLimit } from './headers.ts';
 
 let libheifPromise: Promise<LibheifInstance> | undefined;
 
@@ -25,6 +25,7 @@ async function loadLibheif(): Promise<LibheifInstance> {
 export async function decodeHeifToBitmap(
   blob: Blob,
   signal?: AbortSignal,
+  maxPixels = pixelLimit,
 ): Promise<{ bitmap: ImageBitmap; hasAlpha: boolean }> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   signal?.throwIfAborted();
@@ -46,7 +47,8 @@ export async function decodeHeifToBitmap(
     const primary = images.find(img => img.is_primary()) ?? images[0];
     const width = primary.get_width();
     const height = primary.get_height();
-    if (!width || !height) throw new ImageError('decode-failed');
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) throw new ImageError('decode-failed');
+    if (width > sideLimit || height > sideLimit || width * height > maxPixels) throw new ImageError('heic-limit');
     const handle = (primary as unknown as { handle?: Parameters<LibheifInstance['heif_image_handle_has_alpha_channel']>[0] }).handle;
     const hasAlpha = typeof primary.has_alpha === 'function'
       ? primary.has_alpha()
@@ -70,6 +72,7 @@ export async function decodeHeifToBitmap(
     });
     signal?.throwIfAborted();
     const bitmap = await createImageBitmap(displayed);
+    if (signal?.aborted) { bitmap.close(); signal.throwIfAborted(); }
     return { bitmap, hasAlpha };
   } catch (error) {
     if (error instanceof ImageError || signal?.aborted) throw error;
@@ -83,26 +86,5 @@ export async function decodeHeifToBitmap(
       try { libheif.heif_context_free(decoder.decoder); } catch { /* Ignore context cleanup error. */ }
       decoder.decoder = undefined;
     }
-  }
-}
-
-export async function renderHeifPreviewBlob(blob: Blob): Promise<Blob> {
-  if (typeof document === 'undefined') throw new ImageError('preview-unavailable');
-  const { bitmap } = await decodeHeifToBitmap(blob);
-  const canvas = document.createElement('canvas');
-  try {
-    const ratio = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
-    canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
-    canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new ImageError('preview-unavailable');
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    return await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob(b => (b ? resolve(b) : reject(new ImageError('preview-unavailable'))), 'image/png'),
-    );
-  } finally {
-    bitmap.close();
-    canvas.width = canvas.height = 0;
   }
 }

@@ -5,8 +5,9 @@ IMAGE TOOLS — THIRD-PARTY SOFTWARE NOTICES AND LICENSES
    License: GNU Lesser General Public License v3.0 (LGPL-3.0)
    Upstream sources:
      - https://github.com/catdad-experiments/libheif-js
-     - https://github.com/strukturag/libheif
-     - https://github.com/strukturag/libde265
+     - libheif v1.23.5 (413e2a8): https://github.com/strukturag/libheif/tree/413e2a87e6a70b3eccc3a3adc5801179dd2d9e00
+     - libde265 v1.0.15: https://github.com/strukturag/libde265/tree/v1.0.15
+     - Emscripten recipe and build inputs: https://github.com/catdad-experiments/libheif-emscripten/tree/v1.23.5
    WebAssembly distribution notice (LGPL-3.0 Section 4):
      The libheif WebAssembly binary (assets/libheif-*.wasm) is dynamically loaded
      as a standalone module by the HEIC/HEIF converter without modification to the

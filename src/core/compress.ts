@@ -444,19 +444,14 @@ export async function decodeHeifPhoto(photo: LocalPhoto, options: HeifOptions, p
   signal?.throwIfAborted();
   progress('decode');
   const { decodeHeifToBitmap } = await import('./heif.ts');
-  const { bitmap } = await decodeHeifToBitmap(original, signal);
-  const actualPixels = bitmap.width * bitmap.height;
-  if (actualPixels > pixelLimit || bitmap.width > sideLimit || bitmap.height > sideLimit) {
-    bitmap.close();
-    throw new ImageError('heic-limit');
-  }
-  if (mode === 'dom' && actualPixels > fallbackPixels) {
-    bitmap.close();
-    throw new ImageError('browser-unsupported');
-  }
-  if (mode === 'transfer' && actualPixels > fallbackPixels) {
-    bitmap.close();
-    throw new ImageError('heic-worker-limit');
+  let bitmap:ImageBitmap;
+  try {
+    ({bitmap} = await decodeHeifToBitmap(original, signal, mode === 'worker' ? pixelLimit : fallbackPixels));
+  } catch (error) {
+    if (error instanceof ImageError && error.code === 'heic-limit' && mode !== 'worker') {
+      throw new ImageError(mode === 'dom' ? 'browser-unsupported' : 'heic-worker-limit');
+    }
+    throw error;
   }
   const out = { width: bitmap.width, height: bitmap.height };
   return { bitmap, mime: 'image/jpeg', source: out, out: { ...out }, preview: false, orientation: header.orientation, suffix: 'converted' };
