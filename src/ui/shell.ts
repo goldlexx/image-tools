@@ -5,18 +5,14 @@ import { escapeCatalogText as esc, searchField, quickChips } from './catalog-com
 import type { ToolId } from '../tools.ts';
 import { applyThemePreference } from './theme.ts';
 
-// Only released directions appear in navigation. Future directions provide a label,
-// localized home path and palette; no footer/header markup needs to be copied.
-export const directions = [
-  { id: 'images', ru: 'Фото', en: 'Images', home: (lang: Lang) => localizedToolPath('home',lang) },
-  { id: 'documents', ru: 'Документы', en: 'Documents', home: documentsPath },
-] as const;
-export type Direction = typeof directions[number]['id'];
+import { catalogDirections, directionHref, directionPath, type Direction as EcosystemDirection } from '../directions.ts';
+
+export type Direction = Extract<EcosystemDirection, 'images' | 'documents'>;
 const path = (base:string, href:string) => base.slice(0,-1)+href;
 const navAttr = (nav?:string) => nav ? ' data-nav="'+esc(nav)+'"' : '';
 const current = (active:boolean) => active ? ' aria-current="page"' : '';
 export function sectionLinks(lang:Lang,base:string,active:Direction) {
-  return '<nav class="container section-nav" id="section-nav" aria-label="'+(lang==='ru'?'Разделы инструментов':'Tool sections')+'">'+directions.map(d=>'<a class="qnav-btn section-nav__link" id="section-'+d.id+'" href="'+esc(path(base,d.home(lang)))+'"'+current(active===d.id)+'>'+d[lang]+'</a>').join('')+'</nav>';
+  return '<nav class="container section-nav" id="section-nav" aria-label="'+(lang==='ru'?'Разделы инструментов':'Tool sections')+'">'+catalogDirections.map(d=>'<a class="qnav-btn section-nav__link" id="section-'+d.id+'" href="'+esc(directionHref(d.id,base,directionPath(d.id,lang)))+'"'+current(active===d.id)+'>'+d[lang]+'</a>').join('')+'</nav>';
 }
 type HeaderLink = { key:string; href:string; label:string; mobile:string; nav?:string; active:boolean };
 type HeaderConfig = { brand:string; brandAria:string; home:string; symbol:string; spa:boolean; search:boolean; links:HeaderLink[]; localized:(l:Lang)=>string };
@@ -102,7 +98,7 @@ export function renderPhotoChips(lang:Lang,base:string) {
 export function renderFooter(lang:Lang,base:string,privateView:boolean,engineLicenses=false) {
   const t=getLocale(lang),ru=lang==='ru',privacy=ru?'Конфиденциальность':'Privacy';
   const privateText=ru?'Файлы обрабатываются локально на вашем устройстве. Документы и пароли не отправляются на сервер. Аналитика отключена.':'Files are processed locally on your device. Documents and passwords are not uploaded. Analytics is disabled.';
-  return '<footer class="site-footer" data-footer-lang="'+lang+'" data-footer-private="'+privateView+'"><div class="container site-footer__inner"><div><strong>GOLDLEXX TOOLS</strong></div><div class="site-footer__nav"><nav class="footer-directions" aria-label="'+(ru?'Инструменты':'Tools')+'"><span>'+(ru?'Инструменты:':'Tools:')+'</span>'+directions.map(d=>'<a class="footer-link" href="'+esc(path(base,d.home(lang)))+'">'+d[lang]+'</a>').join('')+'</nav>'+
+  return '<footer class="site-footer" data-footer-lang="'+lang+'" data-footer-private="'+privateView+'"><div class="container site-footer__inner"><div><strong>GOLDLEXX TOOLS</strong></div><div class="site-footer__nav"><nav class="footer-directions" aria-label="'+(ru?'Инструменты':'Tools')+'"><span>'+(ru?'Инструменты:':'Tools:')+'</span>'+catalogDirections.map(d=>'<a class="footer-link" href="'+esc(directionHref(d.id,base,directionPath(d.id,lang)))+'">'+d[lang]+'</a>').join('')+'</nav>'+
     (privateView?'<details class="footer-privacy"><summary class="footer-link">'+privacy+'</summary><p>'+privateText+'</p></details>':'<button type="button" class="footer-link" id="privacy-settings-btn">'+privacy+'</button>')+
     '<a class="footer-link" href="'+esc(base+'THIRD-PARTY-NOTICES.txt')+'" id="fnav-licenses" target="_blank" rel="noopener">'+(ru?'Лицензии':'Licenses')+'</a>'+
     (engineLicenses?'<a class="footer-link" href="'+esc(base+'pdf-engines/pdfjs/LICENSE')+'">PDF.js</a><a class="footer-link" href="'+esc(base+'pdf-engines/engine/notices/QPDF-LICENSE.txt')+'">QPDF</a>':'')+

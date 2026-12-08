@@ -1,3 +1,4 @@
+import { directionHref } from '../directions.ts';
 import { allTools } from '../tools.ts';
 import { getLocale, localizedToolPath, type Lang } from '../i18n.ts';
 import { icon } from '../ui/icons.ts';
@@ -45,7 +46,7 @@ export function documentCatalogItems(lang: Lang, base: string) {
     if (item.kind === 'image') {
       const loc = getLocale(lang).tools[item.id];
       return [{
-        id, href: base.slice(0, -1) + localizedToolPath(item.id, lang), iconName: item.tool.icon,
+        id, href: directionHref('images',base,localizedToolPath(item.id,lang)), iconName: item.tool.icon,
         category: 'convert', title: loc.title, description: loc.description, meta: loc.formats,
         searchText: `${loc.title} ${loc.description} ${loc.formats} ${getLocale('ru').tools[item.id].title} ${getLocale('en').tools[item.id].title}`,
         featured: featuredIds.includes(id),

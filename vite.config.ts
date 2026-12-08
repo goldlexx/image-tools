@@ -1,13 +1,17 @@
 import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { defineConfig } from 'vite';
-import { base } from './scripts/base.mjs';
+import { base, includeDocuments, includePhotos, outDir, direction } from './scripts/base.mjs';
 import { activeDocumentTools, documentsPath, documentToolPath, isActiveDocumentId } from './src/documents/registry.ts';
 import { renderDocumentHtml } from './src/documents/catalog.ts';
 
 export default defineConfig({
   base,
-  build: { manifest: true, rollupOptions: { input: { index: resolve(import.meta.dirname, 'index.html'), documents: resolve(import.meta.dirname, 'documents.html') } } },
+  define: { __GOLDLEXX_BUILD__: JSON.stringify(direction) },
+  build: { outDir, manifest: true, rollupOptions: { input: {
+    ...(includePhotos ? { index: resolve(import.meta.dirname, 'index.html') } : {}),
+    ...(includeDocuments ? { documents: resolve(import.meta.dirname, 'documents.html') } : {}),
+  } } },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['@jsquash/avif'] },
   css: { postcss: { plugins: [] } },
