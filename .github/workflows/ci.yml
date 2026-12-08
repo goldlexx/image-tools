@@ -54,3 +54,44 @@ jobs:
           node qa/d3-browser.mjs
           node qa/d4-browser.mjs
       - run: npm run qa
+
+  document-engines:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Verify accepted PDF fixtures
+        run: |
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+
+          root = Path('qa/fixtures/d4')
+          for name, expected in json.loads((root / 'SHA256.json').read_text()).items():
+              assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, name
+          PY
+          cp qa/fixtures/d4/scan.pdf qa/fixtures/d2-p1/scan.pdf
+      - name: Run document engine and independent output checks
+        run: |
+          python3 -m venv "$RUNNER_TEMP/document-oracle"
+          oracle="$RUNNER_TEMP/document-oracle/bin/python"
+          "$oracle" -m pip install --disable-pip-version-check Pillow==12.3.0 PyMuPDF==1.26.7 pypdf==6.1.1 cryptography==46.0.5
+          node qa/d2-engine.mjs
+          "$oracle" qa/d2-verify.py
+          node qa/d3-engine.mjs
+          "$oracle" qa/d3-verify.py
+          node qa/d4-unit.mjs
+          node qa/d4-engine.mjs
+          "$oracle" qa/d4-verify.py
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: document-engine-failures
+          path: qa-results/d*-engine/results.json
+          if-no-files-found: ignore

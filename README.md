@@ -44,7 +44,7 @@ Vite выводит локальный адрес. Для проверки ст�
 
 ## GitHub и тест на телефоне
 
-Проект готов для локального Git и репозитория `image-tools`. Когда владелец создаст репозиторий и отправит код, откройте **Settings → Pages → Build and deployment → Source → GitHub Actions**. CI проверяет сборки с префиксами `/` и `/image-tools/`. Workflow **GitHub Pages** запускается вручную из Actions. Он читает базовый путь у Pages и публикует только `dist/`. Для собственного домена Pages выдаёт пустой префикс, сборка использует `/`. [Документация GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+Проект готов для локального Git и репозитория `image-tools`. Когда владелец создаст репозиторий и отправит код, откройте **Settings → Pages → Build and deployment → Source → GitHub Actions**. CI проверяет сборки с префиксами `/` и `/image-tools/`. Workflow **GitHub Pages** запускается вручную из Actions. Он доступен для `main` и требует успешного CI для SHA, выбранного при запуске. Затем он читает базовый путь у Pages и публикует только `dist/`. Для собственного домена Pages выдаёт пустой префикс, сборка использует `/`. [Документация GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
 
 Для проверки в одной локальной сети сначала соберите приложение, затем запустите `npm run preview -- --host 0.0.0.0`. Откройте на телефоне `http://<IP-компьютера>:4173/image-tools/` или `/` согласно выбранной сборке. Телефон и компьютер должны быть в одной сети, порт должен быть разрешён локальным межсетевым экраном. На HTTP через LAN проверяются файлы и компрессия. Для Service Worker используйте HTTPS или локальный порт устройства, например через ADB reverse на Android.
 
@@ -75,7 +75,7 @@ Vite выводит локальный адрес. Для проверки ст�
 
 Для полного D4 QA подготовьте остальной корпус из P2 командой `python qa/d4-prepare-fixtures.py /path/to/P2_COMPRESSION_RESEARCH.zip`. Запустите `npm run qa:d4` и `python qa/d4-verify.py qa-results/d4-engine`. Для проверки прежнего шифрования запустите `python qa/d4-legacy.py` и `node qa/d4-legacy.mjs`. Python-пакеты pypdf, PyMuPDF, Pillow и cryptography нужны только для QA. Корпус D2 со сканом указан в инструкциях D2 выше.
 
-CI запускает фото-регрессию и браузерные проверки D1–D4 для обоих вариантов размещения. Фиктивный идентификатор Метрики используется только в отдельной тестовой сборке. GitHub Pages публикует сборку из main после merge. Workflow публикует dist, а контрольные компоненты движков готовит штатный build.
+CI запускает фото-регрессию и браузерные проверки D1–D4 для обоих вариантов размещения. Фиктивный идентификатор Метрики используется только в отдельной тестовой сборке. После приёмки владелец вручную запускает GitHub Pages из `main` для коммита с успешным CI. Workflow публикует dist, а контрольные компоненты движков готовит штатный build.
 
 ## DOCUMENT TOOLS — D5 overlays
 

@@ -105,12 +105,10 @@ try{
     for(const [prototype,key] of [[globalThis.Storage?.prototype,'setItem'],[globalThis.IDBFactory?.prototype,'open'],[globalThis.Cache?.prototype,'put']]){if(!prototype)continue;const original=prototype[key];prototype[key]=function(...args){window.d2Writes.push({key,name:typeof args[0]==='string'?args[0]:args[0]?.url});return original.apply(this,args);};}
     addEventListener('securitypolicyviolation',e=>window.d2Violations.push([e.violatedDirective,e.blockedURI]));
    });
-   // Only existing image analytics may request this intercept; it must never be reached by document pages.
-   await ctx.route('https://mc.yandex.ru/**',r=>r.fulfill({status:200,contentType:'application/javascript',body:'window.ym=()=>{};window.d2Metrika=true;'}));
    page=await ctx.newPage();const pageErrors=[];page.on('pageerror',e=>pageErrors.push(String(e)));
    await record('lazy engine loading on image/catalog and empty document pages',async()=>{
     const start=requests.length;assert.equal((await page.goto(root)).status(),200);await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
-    for(const url of [root+'compress/',root+'documents/',route('pdf-merge'),route('pdf-split'),route('pdf-rotate')]){assert.equal((await page.goto(url)).status(),200);if(url.endsWith('/compress/')){await page.locator('#tool-file-input').waitFor({state:'attached'});await page.evaluate(()=>localStorage.setItem('image-tools.analytics-consent.v1','allowed'));}if(url.includes('pdf-'))await sel(page,'input').waitFor({state:'attached'});}
+    for(const url of [root+'compress/',root+'documents/',route('pdf-merge'),route('pdf-split'),route('pdf-rotate')]){assert.equal((await page.goto(url)).status(),200);if(url.endsWith('/compress/'))await page.locator('#tool-file-input').waitFor({state:'attached'});if(url===root+'documents/')await page.evaluate(()=>localStorage.setItem('image-tools.analytics-consent.v1','allowed'));if(url.includes('pdf-'))await sel(page,'input').waitFor({state:'attached'});}
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);assert(!requests.slice(start).some(r=>r.url.includes('/pdf-engines/')));
     const cached=await page.evaluate(async()=>{const out=[];for(const k of await caches.keys())out.push(...(await(await caches.open(k)).keys()).map(x=>x.url));return out;});assert(!cached.some(x=>x.includes('/pdf-engines/')));
    },page);
