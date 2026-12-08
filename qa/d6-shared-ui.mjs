@@ -1,3 +1,4 @@
+import { catalogDirections as directions } from '../src/directions.ts';
 // Targeted shared-UI checks. Run component checks independently of a production build:
  // node qa/d6-shared-ui.mjs --static-only
  // After npm run build: node qa/d6-shared-ui.mjs (one Chromium, no PDF processing).
@@ -9,7 +10,7 @@ import { getLocale, SUPPORT_DONATE_URL, localizedToolPath } from '../src/i18n.ts
 import { documentCatalogItems, documentFaq, catalogContent, renderDocumentHtml } from '../src/documents/catalog.ts';
 import { photoCatalogItems, renderPhotoCatalogSections } from '../src/ui/catalog.ts';
 import { catalogMatches, faqBody } from '../src/ui/catalog-components.ts';
-import { renderHeader, renderFooter, sectionLinks, directions } from '../src/ui/shell.ts';
+import { renderHeader, renderFooter, sectionLinks } from '../src/ui/shell.ts';
 import { documentsPath, documentToolPath } from '../src/documents/registry.ts';
 import { base } from '../scripts/base.mjs';
 
