@@ -324,7 +324,7 @@ try {
   await offline.close();
 
   await verifySwUpgrade(dist, base, chrome);
-  report.flows.push('Service worker upgrade 1.x -> 2.0 -> 2.1: skipWaiting/claim evicts legacy cache, network-first HTML serves fresh release on first visit, busy photo session uninterrupted, offline preserved');
+  report.flows.push('Service worker upgrade 1.x -> 2.0 -> 2.1: updates wait for open workspaces, verified releases activate after the last tab closes, offline preserved');
 
   await verifyAnalytics(chrome, url, base);
   report.flows.push('Analytics privacy & goals: 0 requests before consent, no 114826862, Webvisor/clickmap/trackLinks disabled, tool_open/tool_process/tool_download/support_click verified without filename/photo leakage');

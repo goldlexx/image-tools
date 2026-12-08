@@ -5,6 +5,14 @@ const paths = new Set(precache);
 const pdfPaths = new Set(pdfLazy);
 const pdfCacheName = prefix + 'pdf-' + (typeof pdfPackVersion === 'string' ? pdfPackVersion : version);
 
+const pdfManifestPath = new URL('pdf-engine-manifest.json', self.registration.scope).pathname;
+function fromRelease(response, path) {
+  if (path !== pdfManifestPath) return response;
+  const headers = new Headers(response.headers);
+  headers.set('X-Goldlexx-PDF-Cache', pdfCacheName);
+  return new Response(response.body, { headers });
+}
+
 async function verified(response, path) {
   if (!response?.ok || response.redirected || response.type === 'opaque') return false;
   const bytes = await response.arrayBuffer();
@@ -60,11 +68,11 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);
     const cached = await cache.match(key);
-    if (cached) return cached;
+    if (cached) return fromRelease(cached, key);
     // An evicted entry can only be restored with the bytes of this release.
     const fresh = await fetch(new Request(key, { cache: 'reload' }));
     if (!await verified(fresh.clone(), key)) return Response.error();
     await cache.put(key, fresh.clone());
-    return fresh;
+    return fromRelease(fresh, key);
   })());
 });

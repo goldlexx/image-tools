@@ -3,6 +3,7 @@
 // D2_LIVE_SW_ONLY=1 runs the live split and its preceding SW-update setup only.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {EventEmitter, once} from 'node:events';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import {chromium,firefox,webkit} from 'playwright';
@@ -14,15 +15,20 @@ const dir=resolve(process.env.D2_BROWSER_RESULTS??'qa-results/d2-browser');await
 const dist=resolve('dist'),fixtureDir=resolve(process.env.D2_P1_FIXTURES??'qa/fixtures/d2-p1');
 const expected=JSON.parse(await readFile('qa/fixtures/d2-p1/SHA256.json','utf8'));const fixture=name=>resolve(fixtureDir,name);
 for(const name of ['rich.pdf','small.pdf','pages.pdf','signed.pdf','input-encrypted.pdf','recoverable.pdf','damaged.pdf'])assert.equal(sha256(await readFile(fixture(name))),expected[name]);
+const activations=new EventEmitter();
 const results=[],requests=[],http=[],external=[],versions={};let release=1,phase='setup',browserName='all';
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.wasm':'application/wasm','.woff2':'font/woff2','.txt':'text/plain; charset=utf-8','.xml':'application/xml','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.bcmap':'application/octet-stream'};
 const server=createServer(async(req,res)=>{
- const pathname=new URL(req.url,'http://127.0.0.1').pathname;
+ const address=new URL(req.url,'http://127.0.0.1'),pathname=address.pathname;
+ if(pathname===base+'qa-activation/') {
+  res.writeHead(204).end();activations.emit(address.searchParams.get('release'));return;
+ }
  http.push({browser:browserName,phase,method:req.method,url:req.url,body:!!req.headers['content-length']});
  if(req.method!=='GET'||!pathname.startsWith(base))return res.writeHead(404).end();
  const target=resolve(dist,'./'+decodeURIComponent(pathname.slice(base.length))+(pathname.endsWith('/')?'index.html':''));
  if(!target.startsWith(dist+sep))return res.writeHead(404).end();
- try{let b=await readFile(target);if(release>1&&pathname===base+'sw.js')b=Buffer.from(b.toString().replace('const version = "',`const version = "d2-qa-${release}-`));res.writeHead(200,{'Content-Type':mime[extname(target)]??'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-QA-Release':String(release)}).end(b);}catch{res.writeHead(404,{'Content-Type':'text/html'}).end(await readFile(resolve(dist,'404.html')));}
+ try{let b=await readFile(target);if(release>1&&pathname===base+'sw.js')b=Buffer.from(b.toString().replace('const version = "',`const version = "d2-qa-${release}-`)+
+  `\nself.addEventListener('activate',event=>event.waitUntil(fetch(${JSON.stringify(base+'qa-activation/?release='+release)})));`);res.writeHead(200,{'Content-Type':mime[extname(target)]??'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-QA-Release':String(release)}).end(b);}catch{res.writeHead(404,{'Content-Type':'text/html'}).end(await readFile(resolve(dist,'404.html')));}
 });
 const proxy=createServer((req,res)=>{external.push([req.method,req.url]);res.writeHead(502).end();});proxy.on('connect',(req,socket)=>{external.push(['CONNECT',req.url]);socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');});
 await Promise.all([new Promise(r=>server.listen(0,'127.0.0.1',r)),new Promise(r=>proxy.listen(0,'127.0.0.1',r))]);
@@ -95,7 +101,7 @@ try{
      postMessage(...a){this.record.messages++;this.record.operation=a[0]?.job?.operation;this.record.sent=performance.now();if(window.d2Hold&&a[0]?.job?.operation===window.d2Hold){window.d2Held.push(()=>super.postMessage(...a));return;}return super.postMessage(...a);}
      terminate(){this.record.terminated=true;this.record.elapsed=Math.round(performance.now()-this.record.created);return super.terminate();}
     };
-    for(const [prototype,key] of [[Storage.prototype,'setItem'],[IDBFactory.prototype,'open'],[Cache.prototype,'put']]){const original=prototype[key];prototype[key]=function(...args){window.d2Writes.push({key,name:typeof args[0]==='string'?args[0]:args[0]?.url});return original.apply(this,args);};}
+    for(const [prototype,key] of [[globalThis.Storage?.prototype,'setItem'],[globalThis.IDBFactory?.prototype,'open'],[globalThis.Cache?.prototype,'put']]){if(!prototype)continue;const original=prototype[key];prototype[key]=function(...args){window.d2Writes.push({key,name:typeof args[0]==='string'?args[0]:args[0]?.url});return original.apply(this,args);};}
     addEventListener('securitypolicyviolation',e=>window.d2Violations.push([e.violatedDirective,e.blockedURI]));
    });
    // Only existing image analytics may request this intercept; it must never be reached by document pages.
@@ -277,9 +283,14 @@ try{
      assert.equal(zipEntries((await download(page,sel(page,'zip'))).bytes).length,100);
      const timing=await page.evaluate(()=>window.d2Workers.map(w=>({operation:w.operation,elapsed:w.elapsed,events:w.events.length,first:w.events[0],last:w.events.at(-1)})));
      console.log('D2 SW TIMING',JSON.stringify({browser:name,timing}));
-     await page.goto('about:blank');
+     await page.close();
      assert.equal(await other.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration()).waiting)),true);
-    } finally { await other.close(); }
+    } finally {
+     const activated=once(activations,'3',{signal:AbortSignal.timeout(30000)});
+     await other.close();
+     await activated;
+    }
+    page=await ctx.newPage();page.on('pageerror',e=>pageErrors.push(String(e)));
     await open(page,'pdf-split');
     await page.waitForFunction(async()=>{
      const registration=await navigator.serviceWorker.getRegistration();
