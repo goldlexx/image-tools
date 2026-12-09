@@ -88,7 +88,7 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
             <button type="button" class="btn btn--ghost btn--xs" id="queue-clear" hidden>${ws.clearAll}</button>
           </div>
         </div>
-        <div class="u-ws-grid${collage ? ' u-ws-grid--collage' : ''}">
+        <div class="u-ws-grid${collage ? ' u-ws-grid--collage' : tool.id === 'compress' ? ' u-ws-grid--compress' : ''}">
           <div class="u-canvas-panel">
             <div class="u-panel-head">
               <div class="u-file-info">
