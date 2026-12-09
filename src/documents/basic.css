@@ -1,14 +1,11 @@
-.doc-tool { padding-block: 20px 36px; display:grid; gap:16px; }
-.doc-tool__heading { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
-.doc-tool__heading .subbar__left { flex-wrap:wrap; }
-.doc-tool__heading h1 { margin:0; min-width:0; overflow-wrap:anywhere; }
+.doc-tool { padding-block: 0 36px; display:grid; gap:16px; }
 .doc-tool__help, .doc-panel { background:var(--bg-surface); border:1px solid var(--border); border-radius:var(--radius-md); padding:16px; min-width:0; }
 .doc-tool__help h2,.doc-panel h2 { font-size:1.05rem; margin:0 0 12px; }
 .doc-tool__help p { margin:0 0 8px; color:var(--ink-secondary); }
 .doc-workflow { display:grid; gap:12px; min-width:0; }
 .doc-workflow [hidden] { display:none !important; }
 .doc-workflow p { margin:0; overflow-wrap:anywhere; }
-.doc-drop { min-height:170px; }
+.doc-drop { min-height: var(--drop-min-height, 176px); }
 .doc-native-input { position:absolute; width:1px; height:1px; opacity:0; overflow:hidden; clip-path:inset(50%); }
 .doc-drop:focus-within .doc-file-picker { outline:2px solid var(--accent); outline-offset:3px; }
 .doc-file-picker { cursor:pointer; }

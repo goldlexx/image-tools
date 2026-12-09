@@ -27,11 +27,11 @@ export async function verifyAnalytics(browser, cleanDistUrl, base) {
   cleanPage.on('request', req => {
     if (req.url().includes('mc.yandex.ru')) cleanYmRequests++;
   });
-  await cleanPage.goto(cleanDistUrl + '/');
+  await cleanPage.goto(cleanDistUrl + '/photo/');
   await cleanPage.locator('#privacy-settings-btn').click();
   await cleanPage.locator('#privacy-allow-btn').click();
   await cleanPage.locator('#privacy-close-btn').click();
-  await cleanPage.locator('#qnav-compress').click();
+  await cleanPage.locator('#u-featured-grid a[data-nav=compress]').click();
   await cleanPage.waitForURL('**/compress/');
   assert.equal(cleanYmRequests, 0, 'Unconfigured VITE_YM_ID must make 0 Yandex Metrica requests');
   await cleanCtx.close();
@@ -95,8 +95,10 @@ export async function verifyAnalytics(browser, cleanDistUrl, base) {
 
     const page = await ctx.newPage();
     // Phase A: Before consent -> ZERO Yandex Metrica requests & calls even after full workflow
-    await page.goto(url + '/');
-    await page.locator('#qnav-compress').click();
+    await page.goto(url + '/photo/');
+    await page.locator('#tool-search-toggle').click();
+    await page.locator('#global-tool-search').fill('Сжатие фотографий');
+    await page.locator('#tool-search-dialog [data-nav=compress]').click();
     await page.locator('#tool-file-input').waitFor({ state: 'attached' });
     await page.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/alpha.png'));
     await page.locator('#compress-start').click();
@@ -121,7 +123,7 @@ export async function verifyAnalytics(browser, cleanDistUrl, base) {
 
     // Phase C: Navigate, direct-open /resize/, upload a distinctly named sensitive file, process, download & support click
     const secretFile = await readFile(resolve('qa/fixtures/alpha.png'));
-    await page.goto(url + '/resize/');
+    await page.goto(url + '/resize/?document=private-query');
     await page.waitForFunction(() => Array.isArray(window.__qaYmLog) && window.__qaYmLog.some(c => c[1] === 'reachGoal' && c[2] === 'tool_open'));
     await page.locator('#tool-file-input').setInputFiles({
       name: 'secret-passport-scan-123.png',
@@ -143,6 +145,7 @@ export async function verifyAnalytics(browser, cleanDistUrl, base) {
     const captured = await page.evaluate(() => window.__qaYmLog);
     const serialized = JSON.stringify(captured);
     assert.ok(!/secret-passport|passport|\.png/i.test(serialized), 'Analytics must never transmit filenames or image data');
+    assert.ok(!serialized.includes('private-query'), 'Analytics must never send URL query values');
     assert.ok(!serialized.includes('114826862'), 'Must never reference unrelated counter ID');
 
     const initCall = captured.find(c => c[0] === 99999999 && c[1] === 'init');
@@ -166,7 +169,9 @@ export async function verifyAnalytics(browser, cleanDistUrl, base) {
     await page.locator('#privacy-deny-btn').click();
     await page.locator('#privacy-close-btn').click();
     assert.equal(await page.evaluate(key => localStorage.getItem(key), CONSENT_STORAGE_KEY), 'denied');
-    await page.locator('#qnav-compress').click();
+    await page.locator('#tool-search-toggle').click();
+    await page.locator('#global-tool-search').fill('Сжатие фотографий');
+    await page.locator('#tool-search-dialog [data-nav=compress]').click();
     await page.waitForURL('**/compress/');
     await page.waitForTimeout(100);
     const afterDeny = await page.evaluate(() => window.__qaYmLog);
@@ -185,6 +190,25 @@ export async function verifyAnalytics(browser, cleanDistUrl, base) {
     assert.equal(reallowHits.length, 1, `Expected single hit on re-consent, got ${JSON.stringify(reallowHits)}`);
     assert.ok(reallowHits[0].endsWith('/compress/'), `Re-consent hit should target /compress/, got ${reallowHits[0]}`);
     assert.equal(tagRequests, 2, 'Should reuse loaded tag.js without a third network fetch on re-consent');
+    // Hold the opt-in request open while consent is revoked.
+    await page.evaluate(key => localStorage.setItem(key, 'denied'), CONSENT_STORAGE_KEY);
+    await page.reload();
+    let release, started;
+    const requested = new Promise(resolve => { started = resolve; });
+    const held = new Promise(resolve => { release = resolve; });
+    await ctx.route('https://mc.yandex.ru/**', async route => {
+      started();
+      await held;
+      await route.fulfill({status:200, body:'window.__lateCounter = true;'}).catch(() => undefined);
+    });
+    try {
+      await page.locator('#privacy-settings-btn').click();
+      await page.locator('#privacy-allow-btn').click();
+      await requested;
+      await page.locator('#privacy-deny-btn').click();
+      assert.equal(await page.locator('script[src*="mc.yandex.ru"]').count(), 0);
+    } finally { release(); }
+
   } finally {
     if (prevYm === undefined) delete process.env.VITE_YM_ID;
     else process.env.VITE_YM_ID = prevYm;

@@ -15,27 +15,50 @@ const encoder=new TextEncoder();
 // Only the two page keys explicitly changed by this operation may differ.
 async function snapshot(doc:Doc,lib:Lib,edited:ReadonlySet<string>=new Set()){
  let budget=0;
- function canonical(o:Obj|undefined,depth=0,skip:readonly string[]=[]):string{
-  if(depth>64)throw new DocumentError('unsafe-structure');
-  if(!o)return 'undefined';
-  if(o instanceof lib.PDFDict)return JSON.stringify(['dict',o.entries().filter(([k])=>!skip.includes(k.toString())).sort(([a],[b])=>a.toString().localeCompare(b.toString())).map(([k,v])=>[k.toString(),canonical(v,depth+1)])]);
-  if(o instanceof lib.PDFArray)return JSON.stringify(['array',Array.from({length:o.size()},(_,i)=>canonical(o.get(i),depth+1))]);
-  return JSON.stringify(['scalar',o.toString()]);
+ function charge(length:number){
+  budget+=length;
+  if(budget>96*1024*1024)throw new DocumentError('result-limit');
  }
+ function canonical(root:Obj|undefined,skip:readonly string[]=[]){
+  const parts:string[]=[];
+  function write(value:string){
+   const length=value.length+':';
+   charge(length.length+value.length);
+   parts.push(length,value);
+  }
+  function visit(o:Obj|undefined,depth:number){
+   if(depth>64)throw new DocumentError('unsafe-structure');
+   if(o instanceof lib.PDFDict){
+    write('dict');
+    const entries=o.entries().filter(([key])=>depth!==0||!skip.includes(key.toString()));
+    entries.sort(([a],[b])=>a.toString().localeCompare(b.toString()));
+    write(String(entries.length));
+    for(const [key,value] of entries){write(key.toString());visit(value,depth+1);}
+   }else if(o instanceof lib.PDFArray){
+    write('array');write(String(o.size()));
+    for(let i=0;i<o.size();i++)visit(o.get(i),depth+1);
+   }else{
+    write(o?'scalar':'undefined');
+    if(o)write(o.toString());
+   }
+  }
+  visit(root,0);
+  return parts.join('');
+ }
+
  const out=new Map<string,string>(),objects=doc.context.enumerateIndirectObjects();
  if(objects.length>10000)throw new DocumentError('unsafe-structure');
  for(const [ref,o] of objects){
   const key=ref.toString();
   let text:string;
   if(o instanceof lib.PDFStream){
-   const data=o.getContents();budget+=data.length;if(budget>96*1024*1024)throw new DocumentError('result-limit');
-   text=canonical(o.dict,0,['/Length'])+':'+await digest(data);
-  }else text=canonical(o,0,edited.has(key)?['/Contents','/Resources']:[]);
-  budget+=text.length;if(budget>96*1024*1024)throw new DocumentError('result-limit');
+   const data=o.getContents();charge(data.length);
+   text=canonical(o.dict,['/Length'])+':'+await digest(data);
+  }else text=canonical(o,edited.has(key)?['/Contents','/Resources']:[]);
   out.set(key,await digest(encoder.encode(text)));
  }
  const tr=doc.context.trailerInfo;
- out.set('trailer',canonical(tr.Root)+'|'+canonical(tr.Info)+'|'+canonical(tr.ID)+'|'+canonical(tr.Encrypt));
+ out.set('trailer',await digest(encoder.encode(canonical(tr.Root)+canonical(tr.Info)+canonical(tr.ID)+canonical(tr.Encrypt))));
  return out;
 }
 function compare(before:Map<string,string>,after:Map<string,string>,exact=false){

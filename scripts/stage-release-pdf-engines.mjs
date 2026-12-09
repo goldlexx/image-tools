@@ -4,6 +4,8 @@ import { mkdir, readFile, writeFile, mkdtemp, rm, rename, lstat } from 'node:fs/
 import { dirname, resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { approvedPdfAssets, sha256, verifiedPdfAssets } from './pdf-assets.mjs';
+import { includeDocuments } from './base.mjs';
+if (!includeDocuments) process.exit(0);
 const publicDir=resolve('public'), output=join(publicDir,'pdf-engines');
 const required=Object.keys(approvedPdfAssets);
 let exists=true; try { await lstat(output); } catch(e) { if(e.code!=='ENOENT')throw e;exists=false; }

@@ -1,3 +1,5 @@
+import {EventEmitter, once} from 'node:events';
+import {toggleTheme} from './theme.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
@@ -12,19 +14,22 @@ import {overlayDocumentIds,documentToolPath} from '../src/documents/registry.ts'
 const out=resolve('qa-results/d5-browser');await mkdir(out,{recursive:true});
 const dist=resolve('dist'),checks=[],requests=[],external=[],geometry=Buffer.from(await makeOverlayFixture());
 let release=1;
+const activations=new EventEmitter();
+const updateOnly=process.env.D5_UPDATE_ONLY==='1';
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.wasm':'application/wasm','.woff2':'font/woff2','.txt':'text/plain; charset=utf-8','.xml':'application/xml','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.bcmap':'application/octet-stream'};
 const server=createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://127.0.0.1').pathname;if(req.method!=='GET'||!path.startsWith(base))return res.writeHead(404).end();
+ if(path===base+'qa-d5-activation/'){res.writeHead(204).end();activations.emit('updated');return;}
  const target=resolve(dist,'./'+decodeURIComponent(path.slice(base.length))+(path.endsWith('/')?'index.html':''));
  if(!target.startsWith(dist+sep))return res.writeHead(404).end();
- let data=await readFile(target);if(path===base+'sw.js'&&release>1)data=Buffer.from(data.toString().replace('const version = "','const version = "d5-'+release+'-'));
+ let data=await readFile(target);if(path===base+'sw.js'&&release>1)data=Buffer.from(data.toString().replace('const version = "','const version = "d5-'+release+'-')+`\nself.addEventListener('activate',event=>event.waitUntil(fetch(${JSON.stringify(base+'qa-d5-activation/')})));`);
  res.writeHead(200,{'Content-Type':mime[extname(target)]??'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(data);
  }catch{res.writeHead(404).end();}});
 const proxy=createServer((req,res)=>{external.push([req.method,req.url]);res.writeHead(502).end();});proxy.on('connect',(req,s)=>{external.push(['CONNECT',req.url]);s.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');});
 await Promise.all([new Promise(r=>server.listen(0,'127.0.0.1',r)),new Promise(r=>proxy.listen(0,'127.0.0.1',r))]);
 const port=server.address().port,origin='http://127.0.0.1:'+port,root=origin+base,route=(id,lang='en')=>origin+base.slice(0,-1)+documentToolPath(id,lang),sel=(p,k)=>p.locator('[data-doc-'+k+']');
 const proxyOptions={server:'http://127.0.0.1:'+proxy.address().port,bypass:'127.0.0.1'};
-async function record(browser,name,fn){try{await fn();checks.push({browser,name,status:'PASS'});console.log('PASS D5',browser,name);}catch(e){checks.push({browser,name,status:'FAIL',error:String(e.stack??e)});console.error('FAIL D5',browser,name,e.message);}}
+async function record(browser,name,fn){if(updateOnly&&name!=='cancel, repeat and offline engines')return;try{await fn();checks.push({browser,name,status:'PASS'});console.log('PASS D5',browser,name);}catch(e){checks.push({browser,name,status:'FAIL',error:String(e.stack??e)});console.error('FAIL D5',browser,name,e.message);}}
 async function open(page,id,lang='en'){assert.equal((await page.goto(route(id,lang),{waitUntil:'domcontentloaded'})).status(),200);await sel(page,'input').waitFor({state:'attached'});assert.equal(await page.locator('html').getAttribute('lang'),lang);assert.equal(await page.evaluate(()=>typeof window.ym),'undefined');assert.equal(await page.locator('meta[http-equiv="Content-Security-Policy"]').count(),1);}
 async function pick(page,name='geometry.pdf',buffer=geometry){await sel(page,'input').setInputFiles({name,mimeType:'application/pdf',buffer});await sel(page,'settings').waitFor({state:'visible',timeout:55000});await sel(page,'ack').check();}
 async function run(page){
@@ -47,7 +52,7 @@ async function pagePreview(page,index){
  await sel(page,'preview-page').selectOption(String(index));await page.waitForFunction(()=>document.querySelector('[data-doc-cancel]').disabled&&document.querySelector('[data-doc-preview-canvas]').width>0,null,{timeout:55000});assert.equal(await sel(page,'error').innerText(),'');
 }
 try{
- await record('static','54 URLs and 14 document cards',async()=>{const sitemap=await(await fetch(root+'sitemap.xml')).text();assert.equal((sitemap.match(/<loc>/g)??[]).length,54);for(const lang of ['ru','en'])for(const id of overlayDocumentIds){assert(sitemap.includes(documentToolPath(id,lang)));assert.equal((await fetch(route(id,lang))).status,200);}});
+ await record('static','56 URLs and 14 document cards',async()=>{const sitemap=await(await fetch(root+'sitemap.xml')).text();assert.equal((sitemap.match(/<loc>/g)??[]).length,56);for(const lang of ['ru','en'])for(const id of overlayDocumentIds){assert(sitemap.includes(documentToolPath(id,lang)));assert.equal((await fetch(route(id,lang))).status,200);}});
  for(const [name,type] of Object.entries({chromium,firefox,webkit})){
   if(process.env.D5_BROWSER&&process.env.D5_BROWSER!==name)continue;let browser,ctx;release=1;
   try{
@@ -61,7 +66,7 @@ try{
     for(const [p,k] of [[Storage.prototype,'setItem'],[IDBFactory.prototype,'open'],[Cache.prototype,'put']]){const original=p[k];p[k]=function(...a){void window.d5Event({kind:k,key:typeof a[0]==='string'?a[0]:a[0]?.url,value:k==='setItem'?String(a[1]):undefined});return original.apply(this,a);};}
     addEventListener('securitypolicyviolation',e=>void window.d5Event({kind:'csp',key:e.violatedDirective}));
    });
-   const page=await ctx.newPage();
+   let page=await ctx.newPage();
    await record(name,'empty RU/EN routes, lazy engines and layout',async()=>{const begin=requests.length;for(const lang of ['ru','en'])for(const id of overlayDocumentIds){await open(page,id,lang);for(const width of [320,768,1440]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}}assert(!requests.slice(begin).some(r=>r.url.includes('/pdf-engines/engine/')||r.url.includes('/pdf-engines/pdfjs/build/')));});
    await record(name,'Cyrillic and Latin watermark, actual rotated previews, PDF download',async()=>{
     await open(page,'pdf-watermark');await pick(page);await sel(page,'text').fill('Тест QA');await sel(page,'font-size').fill('16');await sel(page,'color').fill('#ff00ff');await sel(page,'angle').fill('0');await sel(page,'opacity').fill('100');await sel(page,'position').selectOption('0,0');await run(page);
@@ -81,7 +86,7 @@ try{
    await record(name,'signed, encrypted and damaged PDF rejected',async()=>{for(const id of overlayDocumentIds){await open(page,id);await sel(page,'input').setInputFiles(resolve('qa/fixtures/d2-p1/signed.pdf'));await page.waitForFunction(()=>document.querySelector('[data-doc-error]').textContent,null,{timeout:55000});assert.match(await sel(page,'error').innerText(),/signature/i);assert(await sel(page,'run').isDisabled());}for(const file of ['input-encrypted.pdf','damaged.pdf']){await open(page,'pdf-watermark');await sel(page,'input').setInputFiles(resolve('qa/fixtures/d2-p1/'+file));await page.waitForFunction(()=>document.querySelector('[data-doc-error]').textContent,null,{timeout:55000});assert(await sel(page,'run').isDisabled());}});
    await record(name,'keyboard, both themes, mobile and WCAG automated checks',async()=>{
     for(const lang of ['ru','en'])for(const id of overlayDocumentIds){await open(page,id,lang);await pick(page);await page.setViewportSize({width:320,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));for(const theme of ['dark','light']){
-     if(await page.locator('html').getAttribute('data-theme')!==theme)await page.locator('#theme-toggle').click();
+     if(await page.locator('html').getAttribute('data-theme')!==theme)await toggleTheme(page);
      await page.evaluate(axe.source);const result=await page.evaluate(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return window.axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});});assert.deepEqual(result.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary,checks:n.any.map(c=>({id:c.id,data:c.data}))}))})),[],`${name} ${lang} ${id} ${theme} at 320px`);
     }}
    });
@@ -90,8 +95,22 @@ try{
     await page.evaluate(()=>window.d5Hold=true);await sel(page,'run').click();await page.waitForFunction(()=>window.d5Held.length===1);await sel(page,'cancel').click();await page.waitForFunction(()=>document.querySelector('[data-doc-cancel]').disabled);await page.evaluate(()=>{window.d5Held=[];window.d5Hold=false;});await run(page);
     if(name==='chromium'){
      await page.evaluate(()=>{window.d5Hold=true;window.d5Marker=true;});await sel(page,'run').click();await page.waitForFunction(()=>window.d5Held.length===1);release=2;
-     await page.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();const switched=new Promise(r=>navigator.serviceWorker.addEventListener('controllerchange',r,{once:true}));await reg.update();await Promise.race([switched,new Promise((_,reject)=>setTimeout(()=>reject(Error('SW update timeout')),18000))]);});
-     assert(await page.evaluate(()=>window.d5Marker));await page.evaluate(()=>{window.d5Hold=false;for(const send of window.d5Held.splice(0))send();});await page.waitForFunction(()=>document.querySelector('[data-doc-results] button'),null,{timeout:55000});assert(await page.evaluate(()=>window.d5Marker));
+     await page.evaluate(async()=>{
+      window.d5Controller=navigator.serviceWorker.controller;
+      await (await navigator.serviceWorker.getRegistration()).update();
+     });
+     await page.waitForFunction(async()=> (await navigator.serviceWorker.getRegistration()).waiting?.state==='installed');
+     assert(await page.evaluate(()=>window.d5Marker&&navigator.serviceWorker.controller===window.d5Controller));
+     await page.evaluate(()=>{window.d5Hold=false;for(const send of window.d5Held.splice(0))send();});
+     await page.waitForFunction(()=>document.querySelector('[data-doc-results] button'),null,{timeout:55000});
+     assert(await page.evaluate(()=>window.d5Marker&&navigator.serviceWorker.controller===window.d5Controller));
+     const activated=once(activations,'updated',{signal:AbortSignal.timeout(18000)});
+     await page.close();
+     await activated;
+     page=await ctx.newPage();
+     await open(page,'pdf-number');
+     await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
+
     }
     const offlineTask=async()=>{await open(page,'pdf-number');await pick(page);await run(page);await download(page);const cache=await page.evaluate(async()=>{const keys=[];for(const k of await caches.keys())keys.push(...(await(await caches.open(k)).keys()).map(r=>r.url));return keys;});assert(cache.some(u=>u.includes('/pdf-engines/engine/')));assert(!cache.some(u=>/\.pdf(?:$|[?])/i.test(u)));};
     if(name==='firefox'){await new Promise(r=>{server.close(r);server.closeAllConnections();});try{await offlineTask();}finally{await new Promise(r=>server.listen(port,'127.0.0.1',r));}}else{await ctx.setOffline(true);try{await offlineTask();}finally{await ctx.setOffline(false);}}

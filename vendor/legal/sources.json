@@ -1,0 +1,67 @@
+[
+  {
+    "name": "libheif-1.23.7-12a259a.tar.gz",
+    "url": "https://codeload.github.com/strukturag/libheif/tar.gz/12a259a5882dd99d45ec5fc77e296a3b620d1e2e",
+    "revision": "12a259a5882dd99d45ec5fc77e296a3b620d1e2e",
+    "required": [
+      "COPYING",
+      "build-emscripten.sh",
+      "post.js",
+      "CMakeLists.txt"
+    ]
+  },
+  {
+    "name": "libde265-1.0.15.tar.gz",
+    "url": "https://github.com/strukturag/libde265/releases/download/v1.0.15/libde265-1.0.15.tar.gz",
+    "revision": "17bb8d9fcea62db8cdeb0fc7ef8d15dbd19a22e4",
+    "sha256": "00251986c29d34d3af7117ed05874950c875dd9292d016be29d3b3762666511d",
+    "required": [
+      "COPYING",
+      "configure",
+      "libde265/de265.h"
+    ]
+  },
+  {
+    "name": "libheif-emscripten-6feffc9.tar.gz",
+    "url": "https://codeload.github.com/catdad-experiments/libheif-emscripten/tar.gz/6feffc96aca757a4aa2c10a0770ae5b98667cb14",
+    "revision": "6feffc96aca757a4aa2c10a0770ae5b98667cb14",
+    "required": [
+      ".github/workflows/emscripten.yml",
+      "dist-prep.sh",
+      ".gitmodules"
+    ]
+  },
+  {
+    "name": "libheif-js-1.23.7-58e8260.tar.gz",
+    "url": "https://codeload.github.com/catdad-experiments/libheif-js/tar.gz/58e826020e6d52021d9351427a4c037cbc554212",
+    "revision": "58e826020e6d52021d9351427a4c037cbc554212",
+    "required": [
+      "package.json",
+      "scripts/install.js",
+      "LICENSE"
+    ]
+  },
+  {
+    "name": "emscripten-3.1.61-67fa4c1.tar.gz",
+    "url": "https://codeload.github.com/emscripten-core/emscripten/tar.gz/67fa4c16496b157a7fc3377afd69ee0445e8a6e3",
+    "revision": "67fa4c16496b157a7fc3377afd69ee0445e8a6e3",
+    "required": [
+      "LICENSE",
+      "emcc.py",
+      "system/lib/libc/musl/COPYRIGHT"
+    ]
+  },
+  {
+    "name": "fonts-liberation_1.07.4.orig.tar.gz",
+    "url": "https://deb.debian.org/debian/pool/main/f/fonts-liberation/fonts-liberation_1.07.4.orig.tar.gz",
+    "revision": "1.07.4",
+    "md5": "29e1482c6e568503138f7420597e635d",
+    "debianDsc": "https://deb.debian.org/debian/pool/main/f/fonts-liberation/fonts-liberation_1.07.4-11.dsc",
+    "required": [
+      "COPYING",
+      "License.txt",
+      "Makefile"
+    ],
+    "requiresSfd": true
+  }
+]

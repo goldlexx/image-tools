@@ -43,7 +43,7 @@ async function record(browser,name,fn){
   }
 }
 try {
-  const sitemap=await (await fetch(url+'/sitemap.xml')).text(); assert.equal((sitemap.match(/<loc>/g)??[]).length,54);
+  const sitemap=await (await fetch(url+'/sitemap.xml')).text(); assert.equal((sitemap.match(/<loc>/g)??[]).length,56);
   for(const tool of plannedDocumentTools){assert.ok(!sitemap.includes('/documents/'+tool.id+'/'));assert.equal((await fetch(url+'/documents/'+tool.id+'/')).status,404);}
   for(const lang of ['ru','en'])for(const tool of tools){const rel=(lang==='en'?'/en/':'/')+tool.id+'/';assert.equal((await fetch(url+rel)).status,200);}
   for(const [name,engine] of Object.entries({chromium,firefox,webkit})){
@@ -61,7 +61,7 @@ try {
     observe(ctx);
     page.on('request',r=>requests.push(r.url()));page.on('pageerror',e=>errors.push(String(e)));
     await ctx.route('https://mc.yandex.ru/**',route=>route.fulfill({status:200,contentType:'application/javascript',body:'window.__d1Metrica = true; window.__d1YmCalls = []; window.ym = (...a) => window.__d1YmCalls.push(a);'}));
-    for(const lang of ['ru','en'])for(const id of ['','documents',...tools.map(t=>t.id)]){
+    for(const lang of ['ru','en'])for(const id of ['','photo','documents',...tools.map(t=>t.id)]){
       const rel=(lang==='en'?'/en/':'/')+(id?id+'/':'');
       await record(name,'direct and reload '+rel,async()=>{
         assert.equal((await page.goto(url+rel)).status(),200);
@@ -92,11 +92,11 @@ try {
     await record(name,'keyboard + theme + section links',async()=>{
       await page.goto(url+'/documents/');await page.keyboard.press('Tab');assert.equal(await page.locator(':focus').getAttribute('class'),'skip-link');await page.keyboard.press('Enter');assert.equal(await page.locator(':focus').getAttribute('id'),'main-content');
       const previous=await page.locator('html').getAttribute('data-theme');await page.locator('#theme-toggle').focus();await page.keyboard.press('Space');assert.notEqual(await page.locator('html').getAttribute('data-theme'),previous);
-      await page.locator('#section-images').focus();await page.keyboard.press('Enter');await page.waitForURL(url+'/');assert.ok(await page.locator('#section-documents').isVisible());
+      await page.locator('#section-images').focus();await page.keyboard.press('Enter');await page.waitForURL(url+'/photo/');assert.ok(await page.locator('#section-documents').isVisible());
       await page.goto(url+'/documents/');
-      await page.locator('.lang-switch').getByRole('link',{name:'EN',exact:true}).click();
+      await page.locator('#lang-switch').getByRole('link',{name:'EN',exact:true}).click();
       await page.waitForURL(url+'/en/documents/');
-      await page.locator('.lang-switch').getByRole('link',{name:'RU',exact:true}).click();
+      await page.locator('#lang-switch').getByRole('link',{name:'RU',exact:true}).click();
       await page.waitForURL(url+'/documents/');
     });
     await record(name,'privacy with prior consent, real document navigation, Photo to PDF export',async()=>{
@@ -112,7 +112,7 @@ try {
       if(name==='chromium')await page.screenshot({path:resolve(resultDir,'photo-to-pdf-export.png'),fullPage:true,caret:'initial'});
       assert.deepEqual(errors,[]);assert.ok(requests.every(localResource),requests.join('\n'));
       const storage=await page.evaluate(async()=>({keys:Object.keys(localStorage),dbs:typeof indexedDB.databases==='function'?await indexedDB.databases():[]}));assert.ok(!storage.keys.some(k=>/pdf|file|document/i.test(k)));assert.deepEqual(storage.dbs,[]);
-      await page.locator('#section-images').click();await page.waitForURL(url+'/');await page.waitForFunction(()=>window.__d1Metrica===true);
+      await page.locator('#section-images').click();await page.waitForURL(url+'/photo/');await page.waitForFunction(()=>window.__d1Metrica===true);
       await page.evaluate(()=>{window.__d1Realm='old';});requests.length=0;await page.locator('a[data-nav="photo-to-pdf"]').first().click();await page.waitForURL(url+'/photo-to-pdf/');await page.locator('#tool-file-input').waitFor({state:'attached'});assert.equal(await page.evaluate(()=>typeof window.__d1Realm),'undefined');assert.deepEqual(await privateAssertions(page),{ym:'undefined',csp:true,consent:'allowed'});assert.ok(requests.every(r=>r.startsWith(origin+'/')));
       await page.locator('#lang-switch [data-lang-switch="en"]').click();await page.waitForURL(url+'/en/photo-to-pdf/');await page.locator('#tool-file-input').waitFor({state:'attached'});assert.deepEqual(await privateAssertions(page),{ym:'undefined',csp:true,consent:'allowed'});
     });

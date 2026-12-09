@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {Worker} from 'node:worker_threads';
 import {readFile} from 'node:fs/promises';
-import {PDFDocument,PDFName,PDFNumber,PDFArray,PDFStream} from 'pdf-lib';
+import {PDFDocument,PDFName,PDFNumber,PDFArray,PDFStream,PDFString} from 'pdf-lib';
 import {makeOverlayFixture} from './d5-fixture.mjs';
 import {documentLimits} from '../src/documents/contracts.ts';
 const png=new Blob([await readFile('qa/fixtures/alpha.png')],{type:'image/png'});
@@ -38,6 +38,17 @@ for(const [op,name,pages,angle] of [['pdf-watermark','geometry.pdf',[1,2,3,4],37
 });
 for(const [name,code] of [['signed.pdf','signed-pdf'],['input-encrypted.pdf','password-required'],['recoverable.pdf','recovery-required'],['damaged.pdf','invalid-pdf']])await test('reject '+name,async()=>{
  const r=await run('pdf-watermark',await source('d2-p1/'+name),options([1]));assert.equal(r.code,code,r.errorText);assert(!r.ok);assert(r.clean);assert.equal(r.networkCalls,0);
+});
+await test('preserve a nested dictionary value without expanding escaped strings',async()=>{
+ const doc=await PDFDocument.load(geometry,{updateMetadata:false}),key=PDFName.of('FixtureNested');
+ let value=PDFString.of('Nested test value');
+ for(let depth=0;depth<26;depth++)value=doc.context.obj([value]);
+ doc.catalog.set(key,value);
+ const input=await doc.save({useObjectStreams:false,updateFieldAppearances:false});
+ const result=await run('pdf-watermark',input,options([2]));
+ assert(result.ok,result.code+' '+result.errorText);
+ const output=await PDFDocument.load(result.outputs[0].bytes,{updateMetadata:false});
+ assert.equal(output.catalog.get(key).toString(),value.toString());
 });
 await test('attachment blocked',async()=>{const r=await run('pdf-signature',await source('d3/attachment.pdf'),options([1]));assert.equal(r.code,'unsafe-structure');assert(!r.ok);});
 await test('too-large mark, invalid stamp, invalid page',async()=>{

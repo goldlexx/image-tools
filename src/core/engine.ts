@@ -15,6 +15,9 @@ export async function runFile(job: WorkRequest, signal: AbortSignal, onEvent: (e
         signal.removeEventListener('abort', abort);
         worker.terminate();
       }
+      // Do not retry a crashed PDF worker on the UI thread: the crash could
+      // have been memory exhaustion. Capability detection still allows fallback.
+      const runtimeError=()=>new ImageError(job.tool==='photo-to-pdf'?'pdf-failed':'browser-unsupported');
       function abort() { close(); reject(signal.reason); }
       signal.addEventListener('abort', abort, {once: true});
       worker.onmessage = ({data}: MessageEvent<WorkEvent>) => {
@@ -43,12 +46,12 @@ export async function runFile(job: WorkRequest, signal: AbortSignal, onEvent: (e
       worker.onerror = event => {
         event.preventDefault();
         close();
-        reject(new ImageError('browser-unsupported'));
+        reject(runtimeError());
       };
-      worker.onmessageerror = () => { close(); reject(new ImageError('browser-unsupported')); };
+      worker.onmessageerror = () => { close(); reject(runtimeError()); };
       const message: WorkerCommand = {type: 'run', job};
       try { worker.postMessage(message); }
-      catch { close(); reject(new ImageError('browser-unsupported')); }
+      catch { close(); reject(runtimeError()); }
     });
   } catch (error) {
     signal.throwIfAborted();

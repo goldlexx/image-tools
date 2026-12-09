@@ -8,7 +8,45 @@ permissions:
   contents: read
 
 jobs:
+  d3-update-gate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        base: ['/', '/image-tools/']
+        include:
+          - base: '/'
+            artifact: root
+          - base: '/image-tools/'
+            artifact: subpath
+    env:
+      IMAGE_TOOLS_BASE: ${{ matrix.base }}
+      VITE_YM_ID: '99999999'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run build
+      - name: Verify the two D3 SW update cases before full regression
+        env:
+          D3_SW_ONLY: '1'
+          D3_BROWSER_RESULTS: qa-results/d3-sw-target
+        run: node qa/d3-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d3-sw-target-${{ matrix.artifact }}
+          path: qa-results/d3-sw-target/results.json
+          if-no-files-found: warn
+
   verify:
+    needs: d3-update-gate
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -26,11 +64,34 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps chromium firefox webkit
-      - name: Verify DOCUMENT TOOLS
+      - name: Verify A2-1 Photo to PDF
         env:
           VITE_YM_ID: '99999999'
         run: |
           npm run build
+          node qa/legal-release.mjs --notices-only
+          python3 -m venv "$RUNNER_TEMP/a2-1-oracle"
+          "$RUNNER_TEMP/a2-1-oracle/bin/python" -m pip install --disable-pip-version-check Pillow==12.3.0 PyMuPDF==1.26.7
+          "$RUNNER_TEMP/a2-1-oracle/bin/python" qa/a2-1-photo-fixtures.py
+          node qa/a2-1-photo-unit.mjs
+          node qa/a2-1-photo-browser.mjs
+          "$RUNNER_TEMP/a2-1-oracle/bin/python" qa/a2-1-photo-verify.py
+      - name: Stage and verify corresponding source archives
+        if: matrix.base == '/'
+        run: |
+          python3 scripts/stage-legal-sources.py
+          node qa/legal-release.mjs
+      - uses: actions/upload-artifact@v4
+        if: matrix.base == '/'
+        with:
+          name: d7-3-license-materials
+          path: |
+            dist/THIRD-PARTY-NOTICES.txt
+            dist/legal-sources/
+      - name: Verify DOCUMENT TOOLS
+        env:
+          VITE_YM_ID: '99999999'
+        run: |
           node qa/d6-shared-ui.mjs
           node qa/d2-browser.mjs
           node qa/d5-unit.mjs
@@ -44,3 +105,48 @@ jobs:
           node qa/d3-browser.mjs
           node qa/d4-browser.mjs
       - run: npm run qa
+      - name: Verify source-based LGPL recombination
+        if: matrix.base == '/'
+        run: node qa/legal-relink.mjs
+
+  document-engines:
+    needs: d3-update-gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Verify accepted PDF fixtures
+        run: |
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+
+          root = Path('qa/fixtures/d4')
+          for name, expected in json.loads((root / 'SHA256.json').read_text()).items():
+              assert hashlib.sha256((root / name).read_bytes()).hexdigest() == expected, name
+          PY
+          cp qa/fixtures/d4/scan.pdf qa/fixtures/d2-p1/scan.pdf
+      - name: Run document engine and independent output checks
+        run: |
+          python3 -m venv "$RUNNER_TEMP/document-oracle"
+          oracle="$RUNNER_TEMP/document-oracle/bin/python"
+          "$oracle" -m pip install --disable-pip-version-check Pillow==12.3.0 PyMuPDF==1.26.7 pypdf==6.1.1 cryptography==46.0.5
+          node qa/d2-engine.mjs
+          "$oracle" qa/d2-verify.py
+          node qa/d3-engine.mjs
+          "$oracle" qa/d3-verify.py
+          node qa/d4-unit.mjs
+          node qa/d4-engine.mjs
+          "$oracle" qa/d4-verify.py
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: document-engine-failures
+          path: qa-results/d*-engine/results.json
+          if-no-files-found: ignore

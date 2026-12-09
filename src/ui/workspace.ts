@@ -1,3 +1,4 @@
+import { directionPath } from '../directions.ts';
 import { COLLAGE_MAX_FILES } from '../core/collage.ts';
 import { describeIssue } from '../core/errors.ts';
 import { formatSize, heifImages, inspectFiles, maxFiles, previewUrl, standardImages } from '../core/files.ts';
@@ -7,7 +8,7 @@ import { toolRegistry, tools, type Tool, type ToolId } from '../tools.ts';
 import { collageBarMarkup } from './collage.ts';
 import { bindDrop, hydrateIcons, required } from './dom.ts';
 import { icon } from './icons.ts';
-import { faqBody } from './catalog-components.ts';
+import { faqBody, relatedLinks } from './catalog-components.ts';
 import { workspaceHeading } from './shell.ts';
 import { settingsPanel } from './settings.ts';
 import { mountCompression, printOriginal, type CompressionDockState } from './compression.ts';
@@ -45,26 +46,14 @@ export function renderToolSeoSection(tool: Tool, lang: Lang, basePath: string = 
     .map(id => toolRegistry.get(id))
     .filter((item): item is Tool => Boolean(item));
   return `<section class="tool-seo" aria-label="${t.toolFaqTitle}">
-        <div class="u-howto">
+        <div class="u-howto workspace-help">
           <h2>${t.howToTitle}</h2>
           <ol class="u-howto__list">
             ${toolLoc.steps.map(step => `<li>${step}</li>`).join('')}
           </ol>
         </div>
         <div class="u-faq">${faqBody(t.toolFaqTitle,toolLoc.faq)}</div>
-        <nav class="u-related" aria-label="${t.relatedToolsTitle}">
-          <h2>${t.relatedToolsTitle}</h2>
-          <div class="u-related__grid">
-            ${related.map(rel => {
-              const rLoc = t.tools[rel.id];
-              const rHref = prefix + localizedToolPath(rel.id, lang);
-              return `<a class="u-related__link" href="${rHref}" data-nav="${rel.id}">
-                <span class="cat-icon cat-icon--${rel.category}">${icon(rel.icon, 16)}</span>
-                <span><strong>${rLoc.title}</strong><small>${rLoc.badge}</small></span>
-              </a>`;
-            }).join('')}
-          </div>
-        </nav>
+        ${relatedLinks(t.relatedToolsTitle,related.map(rel=>({title:t.tools[rel.id].title,href:prefix+localizedToolPath(rel.id,lang),iconName:rel.icon,nav:rel.id})))}
       </section>`;
 }
 
@@ -73,7 +62,7 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
   const ws = t.ws;
   const toolLoc = t.tools[tool.id];
   const prefix = basePath.slice(0, -1);
-  const homeHref = prefix + localizedToolPath('home', lang);
+  const homeHref = prefix + directionPath('images',lang);
   const target = tool.id === 'compress-target';
   const resize = tool.id === 'resize';
   const crop = tool.id === 'crop';
@@ -87,7 +76,7 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
               <button type="button" class="btn btn--primary" id="mobile-dock-btn" disabled>${toolLoc.actionLabel}</button>
             </div>`;
   return `
-    ${workspaceHeading(toolLoc.heading,t.backToCatalog,homeHref,{nav:'home'})}
+    ${workspaceHeading(toolLoc.heading,t.backToCatalog,homeHref,{nav:'home',description:toolLoc.description})}
     <div class="container ws-body">
       <div id="tool-alert" class="u-alert u-alert--err" role="alert" hidden></div>
       <div id="standalone-drop" class="u-drop-panel"></div>
@@ -214,6 +203,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
   let alive = true;
   let busy = false;
   let pending: HTMLImageElement | undefined;
+  let heifPreview: AbortController | undefined;
   let url: string | undefined;
   let replacement: LocalPhoto | undefined;
   let draggedIndex: number | undefined;
@@ -292,6 +282,8 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
   }
 
   function releasePreview() {
+    heifPreview?.abort();
+    heifPreview = undefined;
     pending?.removeAttribute('src');
     pending = undefined;
     previewImage.replaceChildren();
@@ -439,9 +431,10 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
           && photo.header && photo.header.width * photo.header.height <= pixelLimit) {
         try {
           message.textContent = photo.mime === 'image/avif' ? ws.openingAvifPreview : ws.openingHeifPreview;
+          const signal = photo.mime === 'image/avif' ? undefined : (heifPreview = new AbortController()).signal;
           const previewBlob = photo.mime === 'image/avif'
             ? await (await import('../core/avif.ts')).renderAvifPreviewBlob(photo.original, photo.header.orientation)
-            : await (await import('../core/heif.ts')).renderHeifPreviewBlob(photo.original);
+            : await (await import('../core/heif-preview.ts')).renderHeifPreviewBlob(photo.original, signal!);
           if (pending !== image || !alive) return;
           if (url) URL.revokeObjectURL(url);
           url = URL.createObjectURL(previewBlob);
@@ -622,14 +615,21 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
   bindDrop(dropzone, files => void add(files));
   bindDrop(preview, files => void add(files));
   preview.addEventListener('dragstart', event => event.preventDefault());
+  const pdfPageHide=()=>releasePreview();
+  const pdfPageShow=(event:PageTransitionEvent)=>{if(event.persisted&&alive)render();};
+  if(tool.id==='photo-to-pdf'){
+    window.addEventListener('pagehide',pdfPageHide);
+    window.addEventListener('pageshow',pdfPageShow);
+  }
   render();
   return {
     add,
-    isBusy() {
-      return Boolean(busy || compression?.running || photos.length > 0);
-    },
     dispose() {
       alive = false;
+      if(tool.id==='photo-to-pdf'){
+        window.removeEventListener('pagehide',pdfPageHide);
+        window.removeEventListener('pageshow',pdfPageShow);
+      }
       endTouchReorder();
       compression?.dispose();
       photos.length = 0;

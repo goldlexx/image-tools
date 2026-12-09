@@ -22,13 +22,14 @@ import { bindDrop, hydrateIcons, required } from './ui/dom.ts';
 import { icon } from './ui/icons.ts';
 import { readInitialTheme, saveThemePreference } from './ui/theme.ts';
 import { isDocumentPath, needsDocumentNavigation } from './documents/privacy.ts';
-import { applyHeaderTheme, bindHeaderMenu, setHeaderMenu, renderHeader, renderFooter, renderPhotoChips, sectionLinks, syncHeaderLocale } from './ui/shell.ts';
+import { applyHeaderTheme, bindHeaderMenu, setHeaderMenu, renderHeader, renderFooter, syncHeaderLocale, bindPrivatePrivacy } from './ui/shell.ts';
+import { bindToolSearch } from './ui/tool-search.ts';
+import { directionPath } from './directions.ts';
 import { faqBody } from './ui/catalog-components.ts';
 import { base, route } from './ui/routes.ts';
 
 interface WorkspaceHandle {
   add(files: File[]): Promise<void>;
-  isBusy(): boolean;
   dispose(): void;
 }
 
@@ -37,11 +38,9 @@ const initialLang=detectLangFromPath(location.pathname,base);
 const initialTool=toolRegistry.get(stripLangPrefix(location.pathname,base));
 const initialPrivate=isDocumentPath(location.pathname,base);
 const headerSlot=document.getElementById('shared-header-slot');
-if(headerSlot)headerSlot.outerHTML=renderHeader(initialLang,base,'images',initialTool?.id)+sectionLinks(initialLang,base,initialPrivate?'documents':'images');
+if(headerSlot)headerSlot.outerHTML=renderHeader(initialLang,base,'images',initialTool?.id);
 const footerSlot=document.getElementById('shared-footer-slot');
 if(footerSlot)footerSlot.outerHTML=renderFooter(initialLang,base,initialPrivate);
-const chipsSlot=document.getElementById('photo-chips-slot');
-if(chipsSlot)chipsSlot.outerHTML=renderPhotoChips(initialLang,base);
 
 const home = required('view-home');
 const workspace = required('view-tool');
@@ -57,11 +56,6 @@ let currentLang: Lang = detectLangFromPath(location.pathname, base);
 let currentTool: Tool | undefined;
 let current: WorkspaceHandle | undefined;
 let renderToken = 0;
-let pendingSwReload = false;
-
-function hasActiveWork() {
-  return Boolean(current?.isBusy());
-}
 
 function setMenu(open: boolean) {
   setHeaderMenu(menu,drawer,open);
@@ -108,8 +102,8 @@ function updateHeadMeta(lang: Lang, tool: Tool | undefined, viewKey: string) {
 
   const targetId: ToolId | 'home' = tool ? tool.id : 'home';
   const origin = location.protocol.startsWith('http') ? location.origin : DEFAULT_SITE_ORIGIN;
-  const ruHref = origin + base.slice(0, -1) + localizedToolPath(targetId, 'ru');
-  const enHref = origin + base.slice(0, -1) + localizedToolPath(targetId, 'en');
+  const ruHref = origin + base.slice(0, -1) + (targetId==='home'?directionPath('images','ru'):localizedToolPath(targetId,'ru'));
+  const enHref = origin + base.slice(0, -1) + (targetId==='home'?directionPath('images','en'):localizedToolPath(targetId,'en'));
   const canonicalUrl = lang === 'en' ? enHref : ruHref;
   const ogImage = `${origin}${base}og-${lang}.png`;
   if (viewKey !== 'not-found') {
@@ -156,21 +150,18 @@ function applyShellLocale(lang: Lang, tool: Tool | undefined, viewKey: string) {
   const t = getLocale(lang);
   document.documentElement.lang = lang;
   const privateView = isDocumentPath(location.pathname, base);
-  required('section-nav').outerHTML=sectionLinks(lang,base,privateView?'documents':'images');
+  document.documentElement.dataset.direction=privateView?'documents':'images';
   required('skip-link').textContent=t.skipLink;
   syncHeaderLocale(lang,base,'images',tool?.id);
-  required('mobile-search-label').textContent=t.mobileSearchLabel;
-  required<HTMLInputElement>('mobile-tool-search').placeholder=t.mobileSearchPlaceholder;
 
   required('utility-title').textContent = t.homeH1;
   required('utility-sub').textContent = t.homeSub;
-  required('top-4-chips').outerHTML=renderPhotoChips(lang,base);
 
   required('home-drop-title').textContent = t.dropTitle;
   required('home-drop-sub').textContent = t.dropSubtitle;
   required('home-drop-btn').textContent = t.dropButton;
   required('u-cat-tabs').setAttribute('aria-label', t.catTabsAria);
-  required('u-featured-heading').textContent = t.featuredTitle;
+  required('u-featured-heading').textContent = lang==='ru'?'Все инструменты':'All tools';
   required('u-empty-text').textContent = t.emptySearch;
   required('u-reset-filter').textContent = t.resetFilters;
   required('privacy-strong').textContent = t.privacyStrong;
@@ -205,7 +196,7 @@ function resolveRoute(pathname: string) {
   const inBase = pathname.startsWith(base);
   const slug = inBase ? stripLangPrefix(pathname, base) : 'not-found';
   const tool: Tool | undefined = inBase ? toolRegistry.get(slug) : undefined;
-  const next: ToolId | 'home' | 'not-found' = tool?.id ?? (slug ? 'not-found' : 'home');
+  const next: ToolId | 'home' | 'not-found' = tool?.id ?? (slug && slug!=='photo' ? 'not-found' : 'home');
   return { nextLang, tool, next, viewKey: `${nextLang}:${next}` };
 }
 
@@ -241,9 +232,6 @@ function applyRenderedView(
   if (tool && wsMod) {
     current = wsMod.mountWorkspace(workspace, tool, nextLang);
     if (!isDocumentPath(location.pathname, base)) trackGoal('tool_open', { tool: tool.id, lang: nextLang });
-  } else if (pendingSwReload && !hasActiveWork()) {
-    location.reload();
-    return;
   }
 
   if (focus) {
@@ -298,8 +286,9 @@ async function navigate(path: string, focus = true): Promise<void> {
   applyRenderedView(resolved.nextLang, resolved.tool, resolved.next, resolved.viewKey, focus, wsMod);
 }
 
-const catalog = createCatalog(() => { void navigate(route('home', currentLang), false); }, currentLang);
-const searchBoxes = catalog.searchBoxes;
+const catalog = createCatalog(currentLang);
+bindToolSearch(()=>currentLang,base,()=>currentTool?.id==='photo-to-pdf'?'documents':'images',true);
+bindPrivatePrivacy(()=>currentLang);
 
 hydrateIcons(document);
 required('menu-icon').innerHTML = icon('menu', 20);
@@ -354,19 +343,6 @@ document.getElementById('privacy-close-btn')?.addEventListener('click', () => {
   privacyDialog?.close();
 });
 
-document.addEventListener('keydown', event => {
-  if (event.key === '/' && !event.altKey && !event.ctrlKey && !event.metaKey &&
-      !(event.target as Element).closest('input, textarea, select, [contenteditable]')) {
-    const visibleSearch = searchBoxes.find(box => box.getClientRects().length > 0);
-    if (!visibleSearch) void navigate(route('home', currentLang));
-    const destination = visibleSearch ?? searchBoxes[1];
-    if (destination.getClientRects().length) {
-      event.preventDefault();
-      destination.focus();
-    }
-  }
-});
-
 window.addEventListener('popstate', () => { void render(true); });
 window.addEventListener('dragover', event => {
   if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
@@ -416,17 +392,6 @@ void render();
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   const sw = navigator.serviceWorker;
-  const hadController = Boolean(sw.controller);
-  let reloadedForController = false;
-  sw.addEventListener('controllerchange', () => {
-    if (!hadController || reloadedForController) return;
-    if (hasActiveWork()) {
-      pendingSwReload = true;
-      return;
-    }
-    reloadedForController = true;
-    location.reload();
-  });
   void sw.register(base + 'sw.js', { scope: base, updateViaCache: 'none' })
     .then(registration => registration.update().catch(() => undefined))
     .catch(() => {

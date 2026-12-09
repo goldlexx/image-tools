@@ -1,20 +1,64 @@
-IMAGE TOOLS — THIRD-PARTY SOFTWARE NOTICES AND LICENSES
-=======================================================
+GOLDLEXX TOOLS — ЛИЦЕНЗИИ / LICENSES
+==================================
 
-1. libheif-js (v1.23.5) & libheif / libde265
+Правовое уведомление
+
+GOLDLEXX TOOLS — бесплатный проект, предоставляющий инструменты локальной обработки файлов в браузере пользователя.
+
+Сторонние программные компоненты используются на условиях соответствующих открытых лицензий. Исключительные права на библиотеки, технологии, товарные знаки и иные объекты интеллектуальной собственности принадлежат их законным правообладателям.
+
+Программное обеспечение предоставляется «как есть» (AS IS), без дополнительных гарантий, в пределах, допускаемых применимым законодательством.
+
+Наличие поддержки отдельных форматов и технологий не означает предоставления пользователю дополнительных патентных лицензий или иных исключительных прав.
+
+Обоснованные обращения правообладателей рассматриваются в порядке, предусмотренном применимым законодательством. При необходимости соответствующие компоненты могут быть изменены или заменены.
+
+Настоящее уведомление не ограничивает права, предоставленные пользователям открытыми лицензиями и применимым законодательством.
+
+Legal notice
+
+GOLDLEXX TOOLS is a free project providing tools for local file processing in the user's browser.
+
+Third-party software components are used under their respective open-source licenses. Exclusive rights to libraries, technologies, trademarks and other intellectual property belong to their lawful rights holders.
+
+The software is provided AS IS, without additional warranties, to the extent permitted by applicable law.
+
+Support for particular formats and technologies does not imply the grant of additional patent licenses or other exclusive rights to the user.
+
+Substantiated claims by rights holders are considered in accordance with applicable law. Where necessary, the relevant components may be modified or replaced.
+
+This notice does not restrict rights granted to users by open-source licenses and applicable law.
+
+
+1. libheif-js (v1.23.7) & libheif / libde265
    License: GNU Lesser General Public License v3.0 (LGPL-3.0)
    Upstream sources:
-     - https://github.com/catdad-experiments/libheif-js
-     - https://github.com/strukturag/libheif
-     - https://github.com/strukturag/libde265
-   WebAssembly distribution notice (LGPL-3.0 Section 4):
-     The libheif WebAssembly binary (assets/libheif-*.wasm) is dynamically loaded
-     as a standalone module by the HEIC/HEIF converter without modification to the
-     library, allowing replacement with an interface-compatible version.
+     - npm package source and packaging: https://github.com/catdad-experiments/libheif-js/tree/58e826020e6d52021d9351427a4c037cbc554212
+     - libheif v1.23.7 (12a259a): https://github.com/strukturag/libheif/tree/12a259a5882dd99d45ec5fc77e296a3b620d1e2e
+     - libde265 v1.0.15: https://github.com/strukturag/libde265/tree/v1.0.15
+     - Emscripten recipe and build inputs: https://github.com/catdad-experiments/libheif-emscripten/tree/v1.23.7
+     - Emscripten SDK v3.1.61: https://github.com/emscripten-core/emscripten/tree/3.1.61
+     - Matching upstream binary archive: https://github.com/catdad-experiments/libheif-emscripten/releases/download/v1.23.7/libheif.tar.gz
+   WebAssembly distribution notice (LGPLv3 Section 4):
+     GOLDLEXX TOOLS uses libheif (including libde265) under LGPLv3 or later
+     as applicable to the source files. libde265 is statically linked into
+     the Emscripten WASM. The shipped application uses a hash-verified build;
+     replacing a cached WASM file alone is not a supported relinking method.
+     The project permits recipients to modify its library portions and
+     reverse engineer the combined work to debug those modifications, and
+     to rebuild/recombine and run the combined application with a modified
+     compatible LGPL library, under LGPLv3 section 4(d)(0). No project term
+     restricts the rights granted by applicable third-party licenses.
+     Corresponding source, application source and instructions are listed
+     in the release-specific source section appended to this notice.
 
 2. @jsquash/avif (v2.1.1) & libavif
    License: Apache License 2.0 (libavif: BSD-2-Clause)
-   Upstream: https://github.com/jamsinclair/jSquash
+   Source and build recipe: https://github.com/jamsinclair/jSquash/tree/b7fa9ac9ec02f224847ad23d19d115f9e296a368/packages/avif/codec
+   Native components and notices:
+     - libavif v1.0.1, BSD-2-Clause: https://github.com/AOMediaCodec/libavif/blob/v1.0.1/LICENSE
+     - libaom v3.7.0, BSD-2-Clause and AOM Patent License: https://aomedia.googlesource.com/aom/+/v3.7.0/LICENSE ; https://aomedia.googlesource.com/aom/+/v3.7.0/PATENTS
+     - libsharpyuv (libwebp e2c85878, encoder), BSD-3-Clause and additional IP grant: https://chromium.googlesource.com/webm/libwebp/+/e2c85878f6a33f29948b43d3492d9cdaf801aa54/COPYING ; https://chromium.googlesource.com/webm/libwebp/+/e2c85878f6a33f29948b43d3492d9cdaf801aa54/PATENTS
 
 3. pdf-lib (v1.17.1)
    License: MIT License
@@ -1232,5 +1276,9 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 DOCUMENT TOOLS — D2
-PDF.js / pdfjs-dist 6.5.438, Apache-2.0: pdf-engines/pdfjs/LICENSE and associated font, CMap and WASM notices in the same component directory. Source: https://github.com/mozilla/pdf.js
+PDF.js / pdfjs-dist 6.5.438, Apache-2.0 (additional component-specific licenses apply): pdf-engines/pdfjs/LICENSE and associated font, CMap and WASM notices in the same component directory. Source: https://github.com/mozilla/pdf.js
 QPDF 12.4.3, Apache-2.0: pdf-engines/engine/notices/QPDF-LICENSE.txt and QPDF-NOTICE.md; zlib, IJG JPEG and Emscripten/LLVM/musl notices alongside these files. Sources and reproduction recipe: vendor/qpdf/README.md in the repository. The distributed component is the accepted unmodified P1 worker build.
+
+QPDF / IJG acknowledgment: this software is based in part on the work of the Independent JPEG Group.
+
+The full build appends exact installed-package licenses, native notices, and source download information below. No separate consent is required.

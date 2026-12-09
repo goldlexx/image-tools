@@ -66,6 +66,9 @@ export async function verifyAvif(page, url, engine, resultDir, axeCheck) {
     page.on('request', listener);
     await page.goto(url + '/');
     await page.waitForLoadState('networkidle');
+    await page.goto(url + '/photo/');
+    await page.locator('#u-cat-tabs').waitFor({state:'visible'});
+    await page.waitForLoadState('networkidle');
     page.off('request', listener);
     assert.equal(requested.some(u => /\.wasm$|avif/i.test(u)), false, 'Home page must not eagerly load AVIF/WASM');
   }

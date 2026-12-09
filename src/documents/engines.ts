@@ -27,7 +27,8 @@ export async function loadQpdfFactory() {
     // Let the lazy cache see the module before Firefox imports it from a Worker.
     const response = await fetch(url);
     if (!response.ok) throw new Error('module unavailable');
-    await response.body?.cancel();
+    // Drain the local module. Awaiting stream cancellation can stall worker startup.
+    await response.arrayBuffer();
     const module = await import(/* @vite-ignore */ url);
     if (typeof module.default !== 'function') throw new Error('factory');
     // P1's factory is worker-only, a fresh WASM instance per job. No main-thread fallback.

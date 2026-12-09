@@ -175,6 +175,7 @@ export function mountCompression(
   let aggregateResult: Artifact | undefined;
   let aggregateDownloadUrl: string | undefined;
   let batchZipUrl: string | undefined;
+  let batchZipController: AbortController | undefined;
   function releaseAggregate() {
     if (aggregateDownloadUrl) URL.revokeObjectURL(aggregateDownloadUrl);
     aggregateDownloadUrl = undefined;
@@ -238,15 +239,31 @@ export function mountCompression(
     } catch { /* Pointer capture may already be released. */ }
   }
 
-  function releaseDownloads() {
-    downloadUrls.forEach(url => URL.revokeObjectURL(url));
-    downloadUrls.clear();
+  function releaseZip() {
+    batchZipController?.abort();
+    batchZipController = undefined;
+    if (downloadAll) downloadAll.disabled = false;
     if (batchZipUrl) {
       URL.revokeObjectURL(batchZipUrl);
       batchZipUrl = undefined;
     }
   }
-  window.addEventListener('pagehide', releaseDownloads);
+  function releaseDownloads() {
+    downloadUrls.forEach(url => URL.revokeObjectURL(url));
+    downloadUrls.clear();
+    releaseZip();
+  }
+  function onPageHide() {
+    releaseDownloads();
+    if(pdfMode){
+      running?.abort();
+      releaseAggregate();
+      releaseResult();
+      download.hidden=true;
+      if(!running){total='';photos.forEach(photo=>states.set(photo,c.queued));}
+    }
+  }
+  window.addEventListener('pagehide', onPageHide);
 
   function releaseResult() {
     endDrag();
@@ -982,19 +999,26 @@ export function mountCompression(
     const readyResults = photos.map(p => results.get(p)).filter((r): r is Artifact => Boolean(r));
     if (aggregateMode || dirty || running || readyResults.length < 2) return;
     if (!batchZipUrl) {
+      if (batchZipController) return;
+      const controller = new AbortController();
+      batchZipController = controller;
       downloadAll.disabled = true;
       status.textContent = c.zipPacking;
       try {
-        const zipBlob = await buildZipBlob(readyResults.map(r => ({ name: r.name, blob: r.blob })));
-        if (disposed) return;
+        const zipBlob = await buildZipBlob(readyResults.map(r => ({ name: r.name, blob: r.blob })), controller.signal);
+        if (disposed || controller.signal.aborted) return;
         batchZipUrl = URL.createObjectURL(zipBlob);
       } catch {
+        if (controller.signal.aborted) return;
         inputError = c.zipFailed;
-        downloadAll.disabled = false;
         render();
         return;
+      } finally {
+        if (batchZipController === controller) {
+          batchZipController = undefined;
+          downloadAll.disabled = false;
+        }
       }
-      downloadAll.disabled = false;
     }
     triggerDownload(batchZipUrl, `image-tools-${mode}.zip`);
     trackGoal('tool_download', { tool: mode, batch: 'zip', files: readyResults.length });
@@ -1023,10 +1047,7 @@ export function mountCompression(
       const url = downloadUrls.get(photo);
       if (url) URL.revokeObjectURL(url);
       downloadUrls.delete(photo);
-      if (batchZipUrl) {
-        URL.revokeObjectURL(batchZipUrl);
-        batchZipUrl = undefined;
-      }
+      releaseZip();
       results.delete(photo);
       usedTargets.delete(photo);
       states.delete(photo);
@@ -1057,7 +1078,7 @@ export function mountCompression(
     dispose() {
       disposed = true;
       running?.abort();
-      window.removeEventListener('pagehide', releaseDownloads);
+      window.removeEventListener('pagehide', onPageHide);
       releaseDownloads();
       releaseAggregate();
       results.clear();

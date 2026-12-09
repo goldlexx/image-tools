@@ -95,9 +95,23 @@ export async function verifyToolsExtra(page, url, resultDir) {
 
   // 7. DEF-F4 Mobile sticky dock on <= 767px
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(url + '/');
-  const languageButton = await page.locator('#lang-switch [data-lang-switch="en"]').boundingBox();
+  await page.goto(url + '/photo/');
+  await page.locator('#u-cat-tabs').waitFor({state:'visible'});
+  // At mobile widths D7 hides the desktop settings; measure the actual
+  // accessible language link in the open mobile drawer.
+  const menu = page.locator('#mobile-menu-toggle');
+  const drawer = page.locator('#mobile-drawer');
+  assert(await page.locator('#lang-switch').isHidden());
+  await menu.click();
+  assert.equal(await menu.getAttribute('aria-expanded'), 'true');
+  const english = drawer.getByRole('link', {name:'EN', exact:true});
+  await english.waitFor({state:'visible'});
+  assert.equal(await english.getAttribute('href'), new URL(url+'/en/photo/').pathname);
+  const languageButton = await english.boundingBox();
   assert.ok(languageButton && languageButton.height >= 44 && languageButton.width >= 44);
+  await menu.click();
+  assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+  assert(await drawer.isHidden());
   assert.equal(await page.locator('#u-cat-tabs').evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
   await page.goto(url + '/compress/');
   await page.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/alpha.png'));

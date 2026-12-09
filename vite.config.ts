@@ -1,13 +1,19 @@
+import { renderPortal } from './src/portal-content.ts';
 import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { defineConfig } from 'vite';
-import { base } from './scripts/base.mjs';
+import { base, includeDocuments, includePhotos, includePortal, outDir, direction } from './scripts/base.mjs';
 import { activeDocumentTools, documentsPath, documentToolPath, isActiveDocumentId } from './src/documents/registry.ts';
 import { renderDocumentHtml } from './src/documents/catalog.ts';
 
 export default defineConfig({
   base,
-  build: { manifest: true, rollupOptions: { input: { index: resolve(import.meta.dirname, 'index.html'), documents: resolve(import.meta.dirname, 'documents.html') } } },
+  define: { __GOLDLEXX_BUILD__: JSON.stringify(direction) },
+  build: { outDir, manifest: true, rollupOptions: { input: {
+    ...(includePortal ? { portal: resolve(import.meta.dirname, 'portal.html') } : {}),
+    ...(includePhotos ? { index: resolve(import.meta.dirname, 'index.html') } : {}),
+    ...(includeDocuments ? { documents: resolve(import.meta.dirname, 'documents.html') } : {}),
+  } } },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['@jsquash/avif'] },
   css: { postcss: { plugins: [] } },
@@ -18,6 +24,15 @@ export default defineConfig({
         const path = (req.url ?? '').split('?')[0];
         const lang=path.startsWith(base+'en/')?'en':'ru';
         const prefix=base.slice(0,-1);
+        if(includePortal && (path===base || path===base+'en/')) {
+          try {
+            const template=await readFile(resolve(import.meta.dirname,'portal.html'),'utf8');
+            const html=renderPortal(template,lang,base,'http://'+(req.headers.host??'localhost'));
+            res.setHeader('Content-Type','text/html; charset=utf-8');
+            res.end(await server.transformIndexHtml(path,html));
+          } catch(error) { next(error); }
+          return;
+        }
         const tool=activeDocumentTools.find(t=>path===prefix+documentToolPath(t.id,lang))?.id;
         if(path!==prefix+documentsPath(lang)&&(!tool||!isActiveDocumentId(tool)))return next();
         try {
