@@ -200,6 +200,7 @@ button { cursor: pointer; }
 }
 
 .cat-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+#u-cat-tabs { flex-wrap: wrap; }
 .cat-tab {
   min-height: 34px; padding: 5px 12px; border-radius: var(--radius-sm);
   border: 1px solid var(--border); background: var(--bg-surface);
@@ -552,7 +553,7 @@ button { cursor: pointer; }
     padding: 10px 14px;
     background: var(--bg-canvas); border-top: 1px solid var(--border);
   }
-  .u-mobile-dock[hidden] { display: none; }
+  .u-mobile-dock[hidden], .u-ws-grid--compress .u-mobile-dock { display: none; }
   .u-mobile-dock > div { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
   .u-mobile-dock > div > span { font-size: 0.75rem; color: var(--success); font-weight: 700; }
 

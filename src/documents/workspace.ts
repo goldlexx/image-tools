@@ -63,14 +63,17 @@ export function updateDocumentProgress(p: DocumentProgress, lang: Lang, status: 
   status.textContent = labels[p.stage][lang==='ru'?0:1]; progress.hidden=false;
   if(p.total===null) progress.removeAttribute('value'); else { progress.max=p.total; progress.value=p.completed; status.textContent+=` ${p.completed}/${p.total}`; }
 }
-export function renderDocumentResults(value: DocumentResult, lang: Lang, results: HTMLElement, artifacts: DocumentArtifacts, onError:()=>void) {
+export function renderDocumentResults(value: DocumentResult, lang: Lang, results: HTMLElement, artifacts: DocumentArtifacts, onError:()=>void, prioritizeDownload = false) {
   const ru=lang==='ru'; results.replaceChildren();
+  const downloadStyle = prioritizeDownload && value.artifacts.length === 1 ? 'btn--primary' : 'btn--secondary';
   for(const artifact of value.artifacts) {
-    const button=document.createElement('button'); button.className='btn btn--secondary doc-result'; button.type='button'; button.textContent=`${ru?'Скачать':'Download'} ${artifact.name}${artifact.width&&artifact.height?` · ${artifact.width} × ${artifact.height} px`:``}`;
+    const button=document.createElement('button'); button.className=`btn ${downloadStyle} doc-result`; button.type='button'; button.textContent=`${ru?'Скачать':'Download'} ${artifact.name}${artifact.width&&artifact.height?` · ${artifact.width} × ${artifact.height} px`:``}`;
     button.addEventListener('click',()=>{try{artifacts.download(artifact);}catch{onError();}}); results.append(button);
   }
   if(value.artifacts.length>1){
     const zip=document.createElement('button');zip.className='btn btn--primary';zip.type='button';zip.textContent=ru?'Скачать ZIP':'Download ZIP';zip.dataset.docZip='';
-    zip.addEventListener('click',async()=>{zip.disabled=true;try{await artifacts.downloadZip(value.artifacts);}catch{onError();}finally{zip.disabled=false;}});results.append(zip);
+    zip.addEventListener('click',async()=>{zip.disabled=true;try{await artifacts.downloadZip(value.artifacts);}catch{onError();}finally{zip.disabled=false;}});
+    if(prioritizeDownload)results.prepend(zip);
+    else results.append(zip);
   }
 }
