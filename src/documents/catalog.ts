@@ -34,6 +34,22 @@ const toolCategories = {
   'pdf-protect': 'security', 'pdf-unlock': 'security',
   'pdf-watermark': 'annotate', 'pdf-signature': 'annotate', 'pdf-number': 'annotate',
 } satisfies Record<ActiveDocumentId, DocumentCategory>;
+const documentDetails = {
+  'pdf-merge': ['2–8 файлов', '2–8 files'],
+  'pdf-split': ['ZIP', 'ZIP'],
+  'pdf-rotate': ['Миниатюры', 'Page thumbnails'],
+  'pdf-organize': ['Выбор нескольких страниц', 'Multi-page selection'],
+  'pdf-to-images': ['96 / 150 / 300 DPI · ZIP', '96 / 150 / 300 DPI · ZIP'],
+  'pdf-text': ['Заголовки с номерами страниц', 'Page-number headings'],
+  'pdf-compress': ['JPEG 90 / 75 / 55', 'JPEG 90 / 75 / 55'],
+  'pdf-compress-target': ['JPEG по выбору', 'Optional JPEG compression'],
+  'pdf-protect': ['Отдельный пароль владельца', 'Separate owner password'],
+  'pdf-unlock': ['', ''],
+  'pdf-watermark': ['Цвет · Угол · Прозрачность', 'Color · Angle · Opacity'],
+  'pdf-signature': ['Рисование · Загрузка', 'Draw · Upload'],
+  'pdf-number': ['Начальный номер · Цвет', 'Starting number · Color'],
+} satisfies Record<ActiveDocumentId, readonly [string, string]>;
+
 export const documentFeaturedIds = ['pdf-merge','pdf-compress','photo-to-pdf','pdf-split'] as const;
 const featuredIds:readonly string[]=documentFeaturedIds;
 const priority:readonly string[]=[...featuredIds,'pdf-to-images'];
@@ -54,11 +70,12 @@ export function documentCatalogItems(lang: Lang, base: string) {
     if (!isActiveDocumentId(item.id)) return [];
     const loc = basicCopy[lang][item.id];
     const category = toolCategories[item.id];
-    const meta = item.id==='pdf-to-images'?'PDF → JPG / PNG':item.id==='pdf-text'?'PDF → TXT':'PDF';
+    const formats = item.id==='pdf-to-images'?'PDF → JPG / PNG':item.id==='pdf-text'?'PDF → TXT':'PDF';
+    const meta = documentDetails[item.id][lang==='ru'?0:1];
     return [{
       id, href: base.slice(0, -1) + documentToolPath(item.id, lang), iconName: item.id,
-      category, title: loc.title, description: loc.description, meta, badge: meta,
-      searchText: `${loc.title} ${loc.description} ${meta} ${basicCopy.ru[item.id].title} ${basicCopy.en[item.id].title}`,
+      category, title: loc.title, description: loc.description, meta, badge: formats,
+      searchText: `${loc.title} ${loc.description} ${formats} ${basicCopy.ru[item.id].title} ${basicCopy.en[item.id].title}`,
       featured: featuredIds.includes(item.id),
     }];
   });

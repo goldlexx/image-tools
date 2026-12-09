@@ -1001,16 +1001,19 @@ html[data-theme="dark"] .u-alert--warn { background: #2b1e08; color: #fde68a; bo
 .tool-card-grid .tool-card-group, .tool-card-grid .featured-grid, .tool-card-grid .compact-grid { display: contents; }
 .tool-card-grid .tool-card-group[hidden] { display: none; }
 .tool-card-grid .tool-card {
-  display: grid; grid-template-columns: 30px minmax(0,1fr); align-content: start; align-items: start; gap: 12px;
+  display: grid; grid-template-columns: 30px minmax(0,1fr); align-items: start; gap: 12px;
   min-width: 0; min-height: 136px; padding: 16px; border: 1px solid var(--border);
   border-radius: 12px; background: var(--bg-surface); color: var(--ink-primary); text-decoration: none;
   transition: border-color var(--tr);
 }
 .tool-card-grid .tool-card:hover { border-color: var(--accent); }
 .tool-card__icon { color: var(--accent); }
+.tool-card__body { display: flex; flex-direction: column; align-self: stretch; }
 .tool-card-grid .tool-card h3 { margin: 0 0 5px; font-size: 1rem; line-height: 1.35; overflow-wrap: anywhere; }
-.tool-card-grid .tool-card p { margin: 0; font-size: .875rem; line-height: 1.5; color: var(--ink-secondary); }
-.tool-card-grid .tool-card small { display: block; margin-top: 8px; color: var(--ink-muted); font-size: .8125rem; }
+.tool-card-grid .tool-card p { margin: 0; font-size: .875rem; line-height: 1.5; }
+.tool-card-grid .tool-card p, .portal-directions .direction-card p { color: color-mix(in srgb, var(--ink-secondary) 72%, var(--ink-primary)); }
+.tool-card-grid .tool-card small { margin-top: auto; padding-top: 8px; font-size: .8125rem; line-height: 1.35; }
+.tool-card-grid .tool-card small, .portal-popular .search-result small { color: color-mix(in srgb, var(--ink-secondary) 85%, var(--ink-primary)); }
 .u-faq__group { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-surface); }
 .u-faq__group > summary { cursor: pointer; font-weight: 800; font-size: 1rem; padding: 14px 16px; }
 .u-faq__group > .u-faq__list { padding: 0 12px 12px; }
@@ -1057,6 +1060,13 @@ html[data-theme="dark"] .u-alert--warn { background: #2b1e08; color: #fde68a; bo
 .portal-benefits li { display: flex; align-items: center; gap: 8px; font-size: .875rem; font-weight: 700; }
 .portal-benefits svg { color: var(--teal); }
 @media (max-width: 1050px) { .tool-card-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (min-width: 768px) {
+  .portal-intro { max-width: 980px; margin-inline: auto; text-align: center; }
+  .portal-intro h1 { text-wrap: balance; }
+  .portal-intro > p, .portal-intro .cmd-search, .portal-search-results { margin-inline: auto; }
+  .portal-intro > p { max-width: 62ch; text-wrap: pretty; }
+  .portal-search-results { max-width: 580px; text-align: start; }
+}
 @media (max-width: 767px) {
   .ecosystem-header .site-header__inner { min-height: 58px; gap: 8px; }
   .ecosystem-header .desktop-settings { display: none; }

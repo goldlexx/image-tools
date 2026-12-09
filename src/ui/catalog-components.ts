@@ -17,8 +17,8 @@ export function catalogCard(item: CatalogCard, featured: boolean, _action: strin
   const link = `href="${escapeCatalogText(item.href)}"${item.nav ? ` data-nav="${item.nav}"` : ''}`;
   return `<a class="tool-card ${featured?'feat-card':'compact-tile'}" ${link}>
     <span class="tool-card__icon">${icon(item.iconName,24)}</span>
-    <div><h3 class="compact-tile__title">${escapeCatalogText(item.title)}</h3>
-    <p>${escapeCatalogText(item.description)}</p><small>${escapeCatalogText(item.meta)}</small></div>
+    <div class="tool-card__body"><h3 class="compact-tile__title">${escapeCatalogText(item.title)}</h3>
+    <p>${escapeCatalogText(item.description)}</p>${item.meta ? `<small>${escapeCatalogText(item.meta)}</small>` : ''}</div>
   </a>`;
 }
 
