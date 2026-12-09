@@ -211,10 +211,28 @@ try{
      page=await newPage();await open(page,'pdf-to-images');await updates.assertActivated(page,previous,release);
      await offline(async()=>{
       await open(page,'pdf-to-images');await pick(page,'d3/p0-100-pages.pdf',100);
-      await sel(page,'none').click();await sel(page,'pages').locator('input').first().check();
+      await sel(page,'none').click();
+      // Deselect all rebuilds the 100-card grid while thumbnail loading is
+      // asynchronous. Use native keyboard activation on the newly rendered
+      // checkbox, not a coordinate click that can race scrolling in WebKit.
+      const checks=sel(page,'pages').locator('input[type="checkbox"][data-page]');
+      assert.equal(await checks.count(),100);
+      assert.equal(await checks.evaluateAll(nodes=>nodes.filter(n=>n.checked).length),0);
+      assert.match(await sel(page,'selection').innerText(),/^Selected: 0 of 100$/);
+      assert(await sel(page,'run').isDisabled());
+      const first=sel(page,'pages').locator('input[data-page="1"]');
+      await first.focus();
+      assert(await first.evaluate(el=>document.activeElement===el),'First page checkbox must have keyboard focus');
+      await first.press('Space');
+      assert(await first.isChecked(),'Keyboard must select the first page');
+      assert.deepEqual(await checks.evaluateAll(nodes=>nodes.filter(n=>n.checked).map(n=>n.dataset.page)),['1']);
+      assert.match(await sel(page,'selection').innerText(),/^Selected: 1 of 100$/);
       await sel(page,'format').selectOption('image/png');await sel(page,'dpi').selectOption('300');
+      assert(await sel(page,'run').isEnabled());
       await run(page,1);
-      assert.deepEqual(await imageInfo(page,(await download(page,result(page,0))).bytes,'image/png'),firstPixels);
+      const repeated=await download(page,result(page,0));
+      assert.equal(repeated.name,'p0-100-pages-page-1.png');
+      assert.deepEqual(await imageInfo(page,repeated.bytes,'image/png'),firstPixels);
      });
      assert.deepEqual(timeline,['rendering','waiting','complete','activated']);
      return {pages:100,pixels:[834,834],timeline,pack:previous.pack};

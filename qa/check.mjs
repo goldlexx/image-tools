@@ -231,8 +231,23 @@ try {
   await page.locator('#tool-file-input').setInputFiles(corrupt);
   await page.getByText('Заголовок изображения повреждён', { exact: false }).waitFor();
   const replaced = await page.locator('#preview-image img').getAttribute('src');
-  await page.getByRole('link', { name: 'Обрезать', exact: true }).click();
+  // D7 replaces the old tool shortcuts in the header with direction links.
+  // Navigate within the photo SPA via its workspace back link and catalog.
+  const backToPhotos=page.locator('#view-tool .subbar a[data-nav="home"]');
+  assert.equal(await backToPhotos.getAttribute('href'),base.slice(0,-1)+'/photo/');
+  await backToPhotos.click();
+  await page.waitForURL(url+'/photo/');
+  await page.locator('#utility-title:focus').waitFor();
+  // Keep the original URL-disposal assertion in the same JavaScript realm.
   assert.ok(await page.evaluate(objectUrl => window.revokedPhotoUrls.includes(objectUrl), replaced));
+  await page.locator('#u-cat-tabs button[data-cat="all"]').click();
+  const cropCard=page.locator('#view-home :is(#u-featured-grid,#u-compact-grid) a[data-nav="crop"]');
+  assert.equal(await cropCard.count(),1);
+  assert.equal(await cropCard.getAttribute('href'),base.slice(0,-1)+toolPath('crop'));
+  await cropCard.click();
+  await page.waitForURL(url+toolPath('crop'));
+  await page.locator('#tool-title:focus').waitFor();
+  assert.equal(await page.locator('#tool-title').innerText(),getLocale('ru').tools.crop.heading);
   await page.locator('#tool-file-input').setInputFiles(photo);
   await page.getByRole('img', { name: 'Оригинал выбранного фото' }).waitFor();
   const pngBytes = [...png];
@@ -289,7 +304,7 @@ try {
   await offlinePage.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   assert.equal(await offlinePage.evaluate(() => navigator.serviceWorker.ready.then(worker => worker.scope)),url + '/');
   await offline.setOffline(true);
-  for (const path of ['/', '/compress-target/', '/photo-to-pdf/', '/en/', '/en/compress/', '/heic-to-jpg/']) {
+  for (const path of ['/', '/photo/', '/compress-target/', '/photo-to-pdf/', '/en/', '/en/photo/', '/en/compress/', '/heic-to-jpg/']) {
     await offlinePage.goto(url + path);
     await assertLayout(offlinePage, path, 1280, false);
   }
@@ -321,7 +336,7 @@ try {
   assert.ok(cachePaths.every(path => path.startsWith(base)));
   const expectedOfflinePages = [...allRoutePaths, '/documents/', '/en/documents/', ...['pdf-merge','pdf-split','pdf-rotate','pdf-organize','pdf-to-images','pdf-text','pdf-protect','pdf-unlock','pdf-compress','pdf-compress-target','pdf-watermark','pdf-signature','pdf-number'].flatMap(id=>[`/documents/${id}/`,`/en/documents/${id}/`]), '/favicon.svg', '/THIRD-PARTY-NOTICES.txt','/pdf-engine-manifest.json'].sort();
   assert.deepEqual(cachePaths.map(path => path.slice(base.length - 1)).filter(path => !/^\/(assets|fonts)\//.test(path)).sort(), expectedOfflinePages);
-  report.flows.push('Service worker controls production build, 6 offline direct navigations (RU+EN), 56-route cache allowlist and offline HEIC→JPG');
+  report.flows.push('Service worker controls production build, 8 offline direct navigations (RU+EN), 56-route cache allowlist and offline HEIC→JPG');
   await offline.close();
 
   await verifySwUpgrade(dist, base, chrome);
@@ -382,7 +397,7 @@ try {
     browsers.push(browser);
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'dark', serviceWorkers: 'block' });
     observe(page);
-    for (const path of ['/', '/en/', '/crop/', '/en/compress/', '/convert/', '/heic-to-jpg/']) {
+    for (const path of ['/', '/photo/', '/en/', '/en/photo/', '/crop/', '/en/compress/', '/convert/', '/heic-to-jpg/']) {
       const response = await page.goto(url + path);
       assert.equal(response.status(), 200);
       await assertLayout(page, path, 390, true);

@@ -95,7 +95,8 @@ export async function verifyToolsExtra(page, url, resultDir) {
 
   // 7. DEF-F4 Mobile sticky dock on <= 767px
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(url + '/');
+  await page.goto(url + '/photo/');
+  await page.locator('#u-cat-tabs').waitFor({state:'visible'});
   const languageButton = await page.locator('#lang-switch [data-lang-switch="en"]').boundingBox();
   assert.ok(languageButton && languageButton.height >= 44 && languageButton.width >= 44);
   assert.equal(await page.locator('#u-cat-tabs').evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
