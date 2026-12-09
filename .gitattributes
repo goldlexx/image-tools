@@ -1,2 +1,3 @@
 *.pdf binary
 vendor/qpdf/engine/** -text
+vendor/legal/notices/** -text

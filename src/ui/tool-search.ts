@@ -1,5 +1,4 @@
 import { documentCatalogItems } from '../documents/catalog.ts';
-import { directionHref } from '../directions.ts';
 import { getLocale, type Lang } from '../i18n.ts';
 import { photoCatalogItems } from './catalog.ts';
 import { catalogSearchText, escapeCatalogText as esc, searchField } from './catalog-components.ts';
@@ -26,10 +25,8 @@ const keywords: Record<string,string> = {
 };
 
 export function searchTools(lang:Lang,base:string,query:string,preferred:Direction='portal') {
-  const photos=photoCatalogItems(lang,base).map(item=>({...item,direction:'images' as const,
-    href:directionHref('images',base,item.href.slice(base.length-1))}));
-  const docs=documentCatalogItems(lang,base).map(item=>({...item,direction:'documents' as const,
-    href:item.id==='photo-to-pdf'||item.href.startsWith('http')?item.href:directionHref('documents',base,item.href.slice(base.length-1))}));
+  const photos=photoCatalogItems(lang,base);
+  const docs=documentCatalogItems(lang,base).filter(item=>item.direction==='documents');
   const ordered=preferred==='documents'?[...docs,...photos]:[...photos,...docs];
   const words=catalogSearchText(query,lang).split(/\s+/).filter(Boolean);
   return ordered.filter((item,index)=>ordered.findIndex(candidate=>candidate.id===item.id)===index&&

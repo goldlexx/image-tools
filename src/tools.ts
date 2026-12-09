@@ -181,11 +181,11 @@ export const toolPath = (id: ToolId | 'home') => id === 'home' ? '/' : '/' + id 
 // One cross-section registry; legacy image registry remains intentionally unchanged.
 import { plannedDocumentTools, activeDocumentTools, type PlannedDocumentId, type documentTools } from './documents/registry.ts';
 export type UnifiedTool =
-  | { kind: 'image'; id: ToolId; state: 'available'; sections: readonly ('images' | 'documents')[]; tool: Tool }
-  | { kind: 'document'; id: PlannedDocumentId; state: 'planned' | 'available'; sections: readonly ['documents']; tool: typeof documentTools[number] };
+  | { kind: 'image'; owner: 'images'; id: ToolId; state: 'available'; sections: readonly ('images' | 'documents')[]; tool: Tool }
+  | { kind: 'document'; owner: 'documents'; id: PlannedDocumentId; state: 'planned' | 'available'; sections: readonly ['documents']; tool: typeof documentTools[number] };
 export const allTools: readonly UnifiedTool[] = [
-  ...tools.map((tool): UnifiedTool => ({ kind: 'image', id: tool.id, state: 'available', sections: tool.id === 'photo-to-pdf' ? ['images', 'documents'] : ['images'], tool })),
-  ...activeDocumentTools.map((tool): UnifiedTool => ({ kind: 'document', id: tool.id, state: 'available', sections: ['documents'], tool })),
-  ...plannedDocumentTools.map((tool): UnifiedTool => ({ kind: 'document', id: tool.id, state: 'planned', sections: ['documents'], tool })),
+  ...tools.map((tool): UnifiedTool => ({ kind: 'image', owner: 'images', id: tool.id, state: 'available', sections: tool.id === 'photo-to-pdf' ? ['images', 'documents'] : ['images'], tool })),
+  ...activeDocumentTools.map((tool): UnifiedTool => ({ kind: 'document', owner: 'documents', id: tool.id, state: 'available', sections: ['documents'], tool })),
+  ...plannedDocumentTools.map((tool): UnifiedTool => ({ kind: 'document', owner: 'documents', id: tool.id, state: 'planned', sections: ['documents'], tool })),
 ];
 export const allToolRegistry = new Map(allTools.map(tool => [tool.id, tool] as const));

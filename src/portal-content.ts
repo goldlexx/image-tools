@@ -4,6 +4,7 @@ import { escapeCatalogText as esc, faqBody, searchField } from './ui/catalog-com
 import { renderHeader, renderFooter } from './ui/shell.ts';
 import { searchResultLink, searchTools } from './ui/tool-search.ts';
 import { icon } from './ui/icons.ts';
+import { allTools } from './tools.ts';
 
 const popular = ['compress','resize','crop','heic-to-jpg','pdf-merge','pdf-compress','photo-to-pdf','pdf-split'];
 const copy = {
@@ -29,7 +30,7 @@ export function renderPortal(template:string,lang:Lang,base:string,origin:string
     '<h1 id="portal-title">'+esc(t.heading)+'</h1><p>'+esc(t.description)+'</p>'+searchField('portal-tool-search',locale.searchLabel,lang==='ru'?'Название инструмента или формат':'Tool name or file format')+
     '<div class="search-results portal-search-results" id="portal-search-results" aria-live="polite" hidden></div></section>'+
     '<section class="portal-section" aria-labelledby="portal-directions"><h2 id="portal-directions">'+t.groups+'</h2><div class="portal-directions">'+catalogDirections.map(direction=>{
-      const count=searchTools(lang,base,'',direction.id).filter(item=>item.direction===direction.id).length;
+      const count=allTools.filter(item=>item.state==='available'&&item.sections.some(section=>section===direction.id)).length;
       return '<a class="direction-card" data-palette="'+direction.palette+'" href="'+esc(directionHref(direction.id,base,directionPath(direction.id,lang)))+'">'+
         '<div class="direction-card__top">'+icon(direction.id==='images'?'image':'pdf',28)+'<span>'+t.count(count)+'</span></div><h3>'+direction[lang]+'</h3><p>'+esc(t[direction.id])+'</p><span class="direction-card__arrow">'+icon('arrowRight',20)+'</span></a>';
     }).join('')+'</div><p class="portal-planned">'+t.planned+'</p></section>'+

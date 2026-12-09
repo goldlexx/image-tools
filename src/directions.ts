@@ -11,18 +11,36 @@ export const directions = [
 
 export type Direction = typeof directions[number]['id'];
 export const catalogDirections = directions.filter(d => d.id === 'images' || d.id === 'documents');
+export const buildDirections = { portal: 'portal', photo: 'images', documents: 'documents' } as const;
+type BuildName = keyof typeof buildDirections;
+type BuiltDirection = typeof buildDirections[BuildName];
+
+export function directionForBuild(build?: string): BuiltDirection | undefined {
+  return build && Object.hasOwn(buildDirections, build) ? buildDirections[build as BuildName] : undefined;
+}
+
+export function directionOrigin(direction: Direction) {
+  return 'https://' + directions.find(site => site.id === direction)!.host;
+}
+
 declare const __GOLDLEXX_BUILD__: string | undefined;
+declare const __GOLDLEXX_READY_DIRECTIONS__: string | undefined;
 declare const process: {env: Record<string,string|undefined>} | undefined;
 const siteBuild = typeof __GOLDLEXX_BUILD__ !== 'undefined' ? __GOLDLEXX_BUILD__
   : typeof process !== 'undefined' ? process.env.IMAGE_TOOLS_DIRECTION : undefined;
-export function directionPath(direction: 'images' | 'documents' | 'portal', lang: Lang) {
-  if (direction === 'documents') return documentsPath(lang);
+const readyBuilds = typeof __GOLDLEXX_READY_DIRECTIONS__ !== 'undefined' ? __GOLDLEXX_READY_DIRECTIONS__
+  : typeof process !== 'undefined' ? process.env.IMAGE_TOOLS_READY_DIRECTIONS : undefined;
+const currentDirection = directionForBuild(siteBuild);
+const readyDirections = (readyBuilds ?? '').split(',').map(build => directionForBuild(build.trim()));
+
+export function directionPath(direction: BuiltDirection, lang: Lang) {
   const prefix = lang === 'en' ? '/en/' : '/';
-  return direction === 'images' && siteBuild !== 'photo' ? prefix + 'photo/' : prefix;
+  if (direction === 'portal' || direction === currentDirection || (currentDirection && readyDirections.includes(direction))) return prefix;
+  return direction === 'documents' ? documentsPath(lang) : prefix + 'photo/';
 }
-export function directionHref(direction: 'images' | 'documents' | 'portal', base: string, pathname: string) {
-  const external = siteBuild === 'photo' && direction !== 'images'
-    || siteBuild === 'documents' && direction !== 'documents'
-    || siteBuild === 'portal' && direction !== 'portal';
-  return (external ? 'https://' + directions[0].host : base.slice(0,-1)) + pathname;
+
+export function directionHref(direction: BuiltDirection, base: string, pathname: string) {
+  if (!currentDirection || currentDirection === direction) return base.slice(0, -1) + pathname;
+  const destination = readyDirections.includes(direction) ? direction : 'portal';
+  return directionOrigin(destination) + pathname;
 }

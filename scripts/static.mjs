@@ -3,15 +3,15 @@ import { renderPortal } from '../src/portal-content.ts';
 import { writeReleaseNotices } from './legal-notices.mjs';
 import { createHash } from 'node:crypto';
 import { access, mkdir, readFile, readdir, writeFile, rm } from 'node:fs/promises';
-import { DEFAULT_SITE_ORIGIN, getLocale, localizedToolPath } from '../src/i18n.ts';
+import { getLocale, localizedToolPath } from '../src/i18n.ts';
 import { tools } from '../src/tools.ts';
 import { icon } from '../src/ui/icons.ts';
 import { renderPhotoCatalogSections, renderCategoryTabsHtml } from '../src/ui/catalog.ts';
 import { faqBody } from '../src/ui/catalog-components.ts';
 import { renderHeader, renderFooter, workspaceHeading } from '../src/ui/shell.ts';
 import { renderCropSsr, renderToolSeoSection } from '../src/ui/workspace.ts';
-import { base, includeDocuments, includePhotos, includePortal, outDir } from './base.mjs';
-import { documentsPath, documentToolPath, activeDocumentTools, isActiveDocumentId } from '../src/documents/registry.ts';
+import { base, includeDocuments, includePhotos, includePortal, outDir, siteOrigin as origin } from './base.mjs';
+import { documentToolPath, activeDocumentTools, isActiveDocumentId } from '../src/documents/registry.ts';
 import { renderDocumentHtml } from '../src/documents/catalog.ts';
 import { documentPrivacyHead } from '../src/documents/privacy.ts';
 import { verifiedPdfAssets, approvedPdfAssets, sha256 } from './pdf-assets.mjs';
@@ -21,7 +21,6 @@ const dist = new URL('../' + outDir + '/', import.meta.url);
 const verifiedEngines = includeDocuments ? await verifiedPdfAssets(new URL('pdf-engines/', dist)) : [];
 if (!includeDocuments) await rm(new URL('pdf-engines/', dist), {recursive:true, force:true});
 if (includeDocuments && verifiedEngines.length !== Object.keys(approvedPdfAssets).length) throw new Error('D2 requires both approved PDF engines. Run npm run build to stage them.');
-const origin = (process.env.SITE_ORIGIN || DEFAULT_SITE_ORIGIN).replace(/\/$/, '');
 const googleVerification = (process.env.GOOGLE_SITE_VERIFICATION || '').trim();
 const yandexVerification = (process.env.YANDEX_VERIFICATION || '').trim();
 const cleanShell = includePhotos ? stripBaseHeadMeta(await readFile(new URL('index.html', dist), 'utf8')) : '';
@@ -289,23 +288,20 @@ if (includePortal) {
 if (includeDocuments) {
   const documentsTemplate = await readFile(new URL('documents.html', dist), 'utf8');
   for (const lang of ['ru', 'en']) {
-    const relDir = (lang === 'en' ? 'en/' : '') + 'documents/';
-    const urlPath = base.slice(0, -1) + documentsPath(lang);
+    const home = directionPath('documents',lang);
+    const relDir = home.slice(1);
+    const urlPath = base.slice(0, -1) + home;
     await mkdir(new URL(relDir, dist), { recursive: true });
     const html = renderDocumentHtml(documentsTemplate, lang, base, origin);
     if (!html.includes('Content-Security-Policy') || !html.includes('documents-tools-heading')) throw new Error('Document template markers missing');
     await writeFile(new URL(relDir + 'index.html', dist), html);
     precache.set(urlPath, relDir + 'index.html');
     sitemapEntries.push({ id: 'documents', lang, urlPath });
-    if (!includePhotos) {
-      const home = lang === 'en' ? 'en/' : '';
-      await writeFile(new URL(home + 'index.html', dist), html);
-      precache.set(base + home, home + 'index.html');
-    }
     for (const tool of activeDocumentTools) {
       const id=tool.id; if(!isActiveDocumentId(id)) throw new Error('Invalid public PDF route');
-      const path=base.slice(0,-1)+documentToolPath(id,lang);
-      const dir=relDir+id+'/';
+      const toolPath=documentToolPath(id,lang);
+      const path=base.slice(0,-1)+toolPath;
+      const dir=toolPath.slice(1);
       await mkdir(new URL(dir,dist),{recursive:true});
       const html=renderDocumentHtml(documentsTemplate,lang,base,origin,id);
       if(!html.includes('Content-Security-Policy')||!html.includes(`data-document-tool="${id}"`))throw new Error('Document tool template markers missing');
@@ -316,14 +312,14 @@ if (includeDocuments) {
   await rm(new URL('documents.html', dist));
 }
 const notFound = includePhotos ? buildPageHtml(cleanShell, 'ru', undefined, true)
-  : '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="robots" content="noindex"><title>404</title><h1>Страница не найдена</h1><a href="'+base+(includePortal?'':'documents/')+'">'+(includePortal?'GOLDLEXX TOOLS':'Документы')+'</a></html>';
+  : '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="robots" content="noindex"><title>404</title><h1>Страница не найдена</h1><a href="'+base.slice(0,-1)+directionPath(includePortal?'portal':'documents','ru')+'">'+(includePortal?'GOLDLEXX TOOLS':'Документы')+'</a></html>';
 await writeFile(new URL('404.html', dist), notFound);
 
 const robotsTxt = `User-agent: *\nAllow: /\n\nSitemap: ${origin}${base}sitemap.xml\n`;
 await writeFile(new URL('robots.txt', dist), robotsTxt);
 
 const sitemapUrls = sitemapEntries.map(({ id, lang, urlPath }) => {
-  const pathFor = l => id === 'portal' ? directionPath('portal',l) : id === 'home' ? directionPath('images',l) : id === 'documents' ? documentsPath(l) : isActiveDocumentId(id) ? documentToolPath(id,l) : localizedToolPath(id, l);
+  const pathFor = l => id === 'portal' ? directionPath('portal',l) : id === 'home' ? directionPath('images',l) : id === 'documents' ? directionPath('documents',l) : isActiveDocumentId(id) ? documentToolPath(id,l) : localizedToolPath(id, l);
   const ruHref = origin + base.slice(0, -1) + pathFor('ru');
   const enHref = origin + base.slice(0, -1) + pathFor('en');
   const loc = origin + urlPath;

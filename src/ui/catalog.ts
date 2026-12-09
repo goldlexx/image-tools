@@ -1,4 +1,5 @@
 import { getLocale, localizedToolPath, type Lang } from '../i18n.ts';
+import { directionHref } from '../directions.ts';
 import { categories, tools, type Category } from '../tools.ts';
 import { required } from './dom.ts';
 import { catalogCard, catalogTabs, catalogSections, photoCatalogIds, bindCatalogFilters, type CatalogItem } from './catalog-components.ts';
@@ -22,7 +23,8 @@ const photoDetails = {
 function photoItem(tool:CatalogTool,lang:Lang,basePath:string):CatalogItem{
   const loc=getLocale(lang).tools[tool.id];
   const meta=tool.id==='photo-to-pdf'?loc.formats:photoDetails[tool.id][lang==='ru'?0:1];
-  return {id:tool.id,href:basePath.slice(0,-1)+localizedToolPath(tool.id,lang),nav:tool.id,
+  const href=directionHref('images',basePath,localizedToolPath(tool.id,lang));
+  return {id:tool.id,direction:'images',href,nav:href.startsWith('/')?tool.id:undefined,
     iconName:tool.icon,category:tool.category,title:loc.title,description:loc.description,meta,badge:loc.badge,featured:tool.featured,
     searchText:[loc.title,loc.description,loc.formats,getLocale('ru').tools[tool.id].title,getLocale('en').tools[tool.id].title].join(' ')};
 }

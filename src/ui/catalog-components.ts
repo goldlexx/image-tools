@@ -1,4 +1,5 @@
 import { icon } from './icons.ts';
+import type { UnifiedTool } from '../tools.ts';
 
 export const escapeCatalogText = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
@@ -29,7 +30,7 @@ export function catalogTab(id: string, label: string, count: number, active: boo
 export const catalogSearchText = (value: string, lang: string) => value.trim().toLocaleLowerCase(lang).replaceAll('ё', 'е');
 
 
-export type CatalogItem = CatalogCard & { id:string; featured:boolean; searchText:string };
+export type CatalogItem = CatalogCard & { id:string; direction:UnifiedTool['owner']; featured:boolean; searchText:string };
 export type CatalogGroup = {id:string;label:string};
 export type CatalogIds = {featuredSection:string;featuredHeading:string;featuredGrid?:string;compactGrid:string;otherHeading:string;empty:string;emptyText?:string;reset:string;gridClass?:string};
 export const photoCatalogIds:CatalogIds={featuredSection:'u-featured-section',featuredHeading:'u-featured-heading',featuredGrid:'u-featured-grid',compactGrid:'u-compact-grid',otherHeading:'u-all-heading',empty:'u-empty-state',emptyText:'u-empty-text',reset:'u-reset-filter'};

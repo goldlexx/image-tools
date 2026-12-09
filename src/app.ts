@@ -28,6 +28,8 @@ import { directionPath } from './directions.ts';
 import { faqBody } from './ui/catalog-components.ts';
 import { base, route } from './ui/routes.ts';
 
+declare const __GOLDLEXX_SITE_ORIGIN__: string;
+
 interface WorkspaceHandle {
   add(files: File[]): Promise<void>;
   dispose(): void;
@@ -101,7 +103,8 @@ function updateHeadMeta(lang: Lang, tool: Tool | undefined, viewKey: string) {
   upsertHeadMeta('name', 'description', seoDesc);
 
   const targetId: ToolId | 'home' = tool ? tool.id : 'home';
-  const origin = location.protocol.startsWith('http') ? location.origin : DEFAULT_SITE_ORIGIN;
+  const origin = import.meta.env.PROD ? __GOLDLEXX_SITE_ORIGIN__
+    : location.protocol.startsWith('http') ? location.origin : DEFAULT_SITE_ORIGIN;
   const ruHref = origin + base.slice(0, -1) + (targetId==='home'?directionPath('images','ru'):localizedToolPath(targetId,'ru'));
   const enHref = origin + base.slice(0, -1) + (targetId==='home'?directionPath('images','en'):localizedToolPath(targetId,'en'));
   const canonicalUrl = lang === 'en' ? enHref : ruHref;

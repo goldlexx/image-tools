@@ -1,10 +1,10 @@
-import { directionHref } from '../directions.ts';
+import { directionHref, directionPath } from '../directions.ts';
 import { allTools } from '../tools.ts';
 import { getLocale, localizedToolPath, type Lang } from '../i18n.ts';
 import { icon } from '../ui/icons.ts';
 import { catalogTabs, catalogSections, documentCatalogIds, faqBody, relatedLinks, escapeCatalogText as esc, type CatalogItem } from '../ui/catalog-components.ts';
 import { renderHeader, renderFooter, workspaceHeading } from '../ui/shell.ts';
-import { documentsPath, documentToolPath, isActiveDocumentId, type ActiveDocumentId } from './registry.ts';
+import { documentToolPath, isActiveDocumentId, type ActiveDocumentId } from './registry.ts';
 import { basicCopy, toolWarning } from './basic-copy.ts';
 import { documentPrivacyHead } from './privacy.ts';
 
@@ -61,7 +61,7 @@ export function documentCatalogItems(lang: Lang, base: string) {
     if (item.kind === 'image') {
       const loc = getLocale(lang).tools[item.id];
       return [{
-        id, href: directionHref('images',base,localizedToolPath(item.id,lang)), iconName: item.tool.icon,
+        id, direction: item.owner, href: directionHref(item.owner,base,localizedToolPath(item.id,lang)), iconName: item.tool.icon,
         category: 'convert', title: loc.title, description: loc.description, meta: loc.formats,
         searchText: `${loc.title} ${loc.description} ${loc.formats} ${getLocale('ru').tools[item.id].title} ${getLocale('en').tools[item.id].title}`,
         featured: featuredIds.includes(id),
@@ -73,7 +73,7 @@ export function documentCatalogItems(lang: Lang, base: string) {
     const formats = item.id==='pdf-to-images'?'PDF → JPG / PNG':item.id==='pdf-text'?'PDF → TXT':'PDF';
     const meta = documentDetails[item.id][lang==='ru'?0:1];
     return [{
-      id, href: base.slice(0, -1) + documentToolPath(item.id, lang), iconName: item.id,
+      id, direction: item.owner, href: directionHref(item.owner,base,documentToolPath(item.id,lang)), iconName: item.id,
       category, title: loc.title, description: loc.description, meta, badge: formats,
       searchText: `${loc.title} ${loc.description} ${formats} ${basicCopy.ru[item.id].title} ${basicCopy.en[item.id].title}`,
       featured: featuredIds.includes(item.id),
@@ -112,7 +112,7 @@ export function catalogContent(lang:Lang,base:string){
 }
 export function renderDocumentHtml(template: string, lang: Lang, base: string, origin: string, tool?: ActiveDocumentId) {
   const t = documentCopy[lang], prefix = base.slice(0, -1);
-  const path = (l: Lang) => tool ? documentToolPath(tool,l) : documentsPath(l);
+  const path = (l: Lang) => tool ? documentToolPath(tool,l) : directionPath('documents',l);
   const ru = origin + prefix + path('ru'), en = origin + prefix + path('en');
   const copy = tool ? basicCopy[lang][tool] : t;
   const canonical = lang === 'ru' ? ru : en;
@@ -129,5 +129,6 @@ export function renderDocumentHtml(template: string, lang: Lang, base: string, o
 function toolContent(tool: ActiveDocumentId, lang: Lang, base: string) {
   const t = basicCopy[lang][tool], ru = lang === 'ru', locale=getLocale(lang);
   const related=documentCatalogItems(lang,base).filter(item=>item.id!==tool).slice(0,4);
-  return `${workspaceHeading(t.title,ru?'К документам':'Documents',base.slice(0,-1)+documentsPath(lang),{description:t.description})}<div class="container doc-tool"><div id="document-workspace" data-document-tool="${tool}"><p>${ru?'Загрузка рабочей области…':'Loading workspace…'}</p><noscript>${ru?'Для локальной обработки необходим JavaScript.':'JavaScript is required for local processing.'}</noscript></div><section class="doc-tool__help workspace-help" aria-labelledby="doc-how"><h2 id="doc-how">${ru?'Как использовать':'How to use'}</h2><p>${esc(t.how)}</p><p>${esc(toolWarning(tool,lang))}</p></section><section class="u-faq">${faqBody(locale.toolFaqTitle,documentFaq[lang])}</section>${relatedLinks(locale.relatedToolsTitle,related)}<div class="privacy-bar"><span class="privacy-bar__icon">${icon('shield')}</span><p>${documentCopy[lang].privacy}</p></div></div>`;
+  const home=directionHref('documents',base,directionPath('documents',lang));
+  return `${workspaceHeading(t.title,ru?'К документам':'Documents',home,{description:t.description})}<div class="container doc-tool"><div id="document-workspace" data-document-tool="${tool}"><p>${ru?'Загрузка рабочей области…':'Loading workspace…'}</p><noscript>${ru?'Для локальной обработки необходим JavaScript.':'JavaScript is required for local processing.'}</noscript></div><section class="doc-tool__help workspace-help" aria-labelledby="doc-how"><h2 id="doc-how">${ru?'Как использовать':'How to use'}</h2><p>${esc(t.how)}</p><p>${esc(toolWarning(tool,lang))}</p></section><section class="u-faq">${faqBody(locale.toolFaqTitle,documentFaq[lang])}</section>${relatedLinks(locale.relatedToolsTitle,related)}<div class="privacy-bar"><span class="privacy-bar__icon">${icon('shield')}</span><p>${documentCopy[lang].privacy}</p></div></div>`;
 }
