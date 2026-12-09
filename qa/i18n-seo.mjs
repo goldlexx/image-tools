@@ -4,6 +4,12 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { DEFAULT_SITE_ORIGIN, SUPPORT_DONATE_URL, getLocale, localizedToolPath } from '../src/i18n.ts';
 import { tools } from '../src/tools.ts';
+import { activeDocumentIds, documentsPath, documentToolPath } from '../src/documents/registry.ts';
+
+export const portalSeoExpected = {
+  ru:{title:'GOLDLEXX TOOLS — инструменты для фото и PDF онлайн',heading:'Инструменты для фото и PDF онлайн',description:'Бесплатно сжимайте, обрезайте и конвертируйте фото, объединяйте, разделяйте и защищайте PDF. Без регистрации и загрузки файлов на сервер.'},
+  en:{title:'GOLDLEXX TOOLS — online photo and PDF tools',heading:'Online photo and PDF tools',description:'Free online tools to compress, crop and convert images, and merge, split and protect PDFs. No account needed. Files stay on your device.'},
+};
 
 export async function verifySeoArtifacts(distDir, base, originUrl) {
   const siteOrigin = (process.env.SITE_ORIGIN || DEFAULT_SITE_ORIGIN).replace(/\/$/, '');
@@ -21,6 +27,43 @@ export async function verifySeoArtifacts(distDir, base, originUrl) {
   const locCount = (sitemapXml.match(/<loc>/g) ?? []).length;
   assert.equal(locCount, 56, 'sitemap should list 26 photo and home URLs, 2 document catalogs, 2 portal URLs and 26 PDF tool URLs');
   assert.ok(!sitemapXml.includes('<lastmod>'), 'sitemap must omit synthetic per-build lastmod tags');
+
+  // Preserve the exact existing 56 URLs, not merely the count.
+  const pathFactories=[l=>directionPath('portal',l),l=>directionPath('images',l),...tools.map(t=>l=>localizedToolPath(t.id,l)),l=>documentsPath(l),...activeDocumentIds.map(id=>l=>documentToolPath(id,l))];
+  const canonicalFor=(path,l)=>siteOrigin+baseNoSlash+path(l);
+  const expectedUrls=pathFactories.flatMap(path=>['ru','en'].map(l=>canonicalFor(path,l)));
+  assert.equal(new Set(expectedUrls).size,56);
+  assert.deepEqual([...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m=>m[1]).sort(),expectedUrls.sort());
+  for(const path of pathFactories)for(const lang of ['ru','en']){
+    const entry=[...sitemapXml.matchAll(/<url>([\s\S]*?)<\/url>/g)].map(m=>m[1]).find(x=>x.includes('<loc>'+canonicalFor(path,lang)+'</loc>'));
+    assert(entry);
+    for(const [code,l] of [['ru','ru'],['en','en'],['x-default','ru']])assert(entry.includes('hreflang="'+code+'" href="'+canonicalFor(path,l)+'"'));
+  }
+
+  for(const lang of ['ru','en']){
+    const expected=portalSeoExpected[lang],rel=directionPath('portal',lang);
+    const response=await fetch(originUrl+rel);
+    assert.equal(response.status,200);
+    const html=await response.text();
+    const esc=s=>s.replaceAll('&','&amp;').replaceAll('"','&quot;');
+    assert(html.includes('<title>'+esc(expected.title)+'</title>'));
+    assert(html.includes('<h1 id="portal-title">'+esc(expected.heading)+'</h1>'));
+    assert.equal((html.match(/<h1\b/g)??[]).length,1);
+    assert(html.includes('name="description" content="'+esc(expected.description)+'"'));
+    assert(html.includes('property="og:title" content="'+esc(expected.title)+'"'));
+    assert(html.includes('property="og:description" content="'+esc(expected.description)+'"'));
+    const canonical=siteOrigin+baseNoSlash+rel;
+    assert(html.includes('<link rel="canonical" href="'+canonical+'">'));
+    assert(html.includes('property="og:url" content="'+canonical+'"'));
+    for(const [code,l] of [['ru','ru'],['en','en'],['x-default','ru']])assert(html.includes('hreflang="'+code+'" href="'+siteOrigin+baseNoSlash+directionPath('portal',l)+'"'));
+    for(const direction of ['images','documents'])assert(html.includes('href="'+baseNoSlash+directionPath(direction,lang)+'"'));
+    const localLinks=[...html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map(m=>m[1]).filter(h=>h.startsWith('/'));
+    for(const href of new Set(localLinks)){
+      assert(href.startsWith(base),href);
+      assert(expectedUrls.includes(siteOrigin+href)||href===base+'THIRD-PARTY-NOTICES.txt',href);
+      assert.equal((await fetch(new URL(href,originUrl))).status,200,href);
+    }
+  }
 
   for (const ogLang of ['ru', 'en']) {
     const ogRes = await fetch(`${originUrl}/og-${ogLang}.png`);

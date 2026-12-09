@@ -69,12 +69,25 @@ jobs:
           VITE_YM_ID: '99999999'
         run: |
           npm run build
+          node qa/legal-release.mjs --notices-only
           python3 -m venv "$RUNNER_TEMP/a2-1-oracle"
           "$RUNNER_TEMP/a2-1-oracle/bin/python" -m pip install --disable-pip-version-check Pillow==12.3.0 PyMuPDF==1.26.7
           "$RUNNER_TEMP/a2-1-oracle/bin/python" qa/a2-1-photo-fixtures.py
           node qa/a2-1-photo-unit.mjs
           node qa/a2-1-photo-browser.mjs
           "$RUNNER_TEMP/a2-1-oracle/bin/python" qa/a2-1-photo-verify.py
+      - name: Stage and verify corresponding source archives
+        if: matrix.base == '/'
+        run: |
+          python3 scripts/stage-legal-sources.py
+          node qa/legal-release.mjs
+      - uses: actions/upload-artifact@v4
+        if: matrix.base == '/'
+        with:
+          name: d7-3-license-materials
+          path: |
+            dist/THIRD-PARTY-NOTICES.txt
+            dist/legal-sources/
       - name: Verify DOCUMENT TOOLS
         env:
           VITE_YM_ID: '99999999'
@@ -92,6 +105,9 @@ jobs:
           node qa/d3-browser.mjs
           node qa/d4-browser.mjs
       - run: npm run qa
+      - name: Verify source-based LGPL recombination
+        if: matrix.base == '/'
+        run: node qa/legal-relink.mjs
 
   document-engines:
     needs: d3-update-gate

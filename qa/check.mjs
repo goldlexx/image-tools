@@ -11,7 +11,7 @@ import './collage-geometry.mjs';
 import { verifyAvif } from './avif.mjs';
 import { verifyCompression } from './compression.mjs';
 import { verifyHeif } from './heif.mjs';
-import { verifyI18nInteractive, verifySeoArtifacts } from './i18n-seo.mjs';
+import { verifyI18nInteractive, verifySeoArtifacts, portalSeoExpected } from './i18n-seo.mjs';
 import { verifyRegression } from './regression.mjs';
 import { verifyResize } from './resize.mjs';
 import { verifyStage8 } from './stage8.mjs';
@@ -83,8 +83,8 @@ async function assertLayout(page, path, width, dark) {
   await title.waitFor();
   const tool = tools.find(item => item.id === slug);
   const portal=path==='/'||path==='/en/';
-  assert.equal(await title.innerText(), portal?'GOLDLEXX TOOLS':tool ? t.tools[tool.id].heading : t.homeH1);
-  assert.equal(await page.title(), portal?'GOLDLEXX TOOLS':tool ? t.tools[tool.id].seoTitle : t.homeSeoTitle);
+  assert.equal(await title.innerText(), portal?portalSeoExpected[lang].heading:tool ? t.tools[tool.id].heading : t.homeH1);
+  assert.equal(await page.title(), portal?portalSeoExpected[lang].title:tool ? t.tools[tool.id].seoTitle : t.homeSeoTitle);
   const fonts = await page.evaluate(async () => {
     const loaded = await document.fonts.load('700 16px "Manrope Variable"', 'Фото IMAGE');
     return [getComputedStyle(document.body).fontFamily, loaded.length, loaded.every(face => face.status === 'loaded')];

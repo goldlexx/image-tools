@@ -1,5 +1,6 @@
 import { directionPath } from '../src/directions.ts';
 import { renderPortal } from '../src/portal-content.ts';
+import { writeReleaseNotices } from './legal-notices.mjs';
 import { createHash } from 'node:crypto';
 import { access, mkdir, readFile, readdir, writeFile, rm } from 'node:fs/promises';
 import { DEFAULT_SITE_ORIGIN, getLocale, localizedToolPath } from '../src/i18n.ts';
@@ -343,6 +344,7 @@ ${sitemapUrls}
 </urlset>\n`;
 await writeFile(new URL('sitemap.xml', dist), sitemapXml);
 
+await writeReleaseNotices(dist,origin,base,includeDocuments);
 for (const staticFile of ['favicon.svg', 'THIRD-PARTY-NOTICES.txt']) {
   try {
     await access(new URL(staticFile, dist));

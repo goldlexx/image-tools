@@ -50,6 +50,12 @@ jobs:
           VITE_YM_ID: ${{ vars.VITE_YM_ID }}
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
           YANDEX_VERIFICATION: ${{ vars.YANDEX_VERIFICATION }}
+      - name: Include and verify corresponding source archives
+        env:
+          PAGES_PATH: ${{ steps.pages.outputs.base_path }}
+        run: |
+          python3 scripts/stage-legal-sources.py
+          IMAGE_TOOLS_BASE="${PAGES_PATH%/}/" node qa/legal-release.mjs
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist
