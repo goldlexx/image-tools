@@ -554,6 +554,10 @@ button { cursor: pointer; }
     background: var(--bg-canvas); border-top: 1px solid var(--border);
   }
   .u-mobile-dock[hidden], .u-ws-grid--compress .u-mobile-dock { display: none; }
+  .u-ws-grid--compress .u-compress-actions:has(#compress-cancel:not([hidden])) > :is(#compress-start, #compress-download),
+  .u-ws-grid--compress .u-compress-actions:has(#compress-download:not([hidden])) > #compress-start,
+  .u-ws-grid--compress .u-compress-actions:has(#compress-download[hidden]) > #compress-download-all,
+  .u-ws-grid--compress .u-compress-actions:has(#compress-download-all:not([hidden])) > #compress-download { display: none; }
   .u-mobile-dock > div { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
   .u-mobile-dock > div > span { font-size: 0.75rem; color: var(--success); font-weight: 700; }
 

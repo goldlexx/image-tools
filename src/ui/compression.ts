@@ -967,7 +967,7 @@ export function mountCompression(
     const restoreFocus = document.activeElement === cancel || document.activeElement === document.body;
     redraw();
     if (restoreFocus) {
-      const targetFocus = downloadAll && !downloadAll.hidden ? downloadAll : (download.hidden ? start : download);
+      const targetFocus = downloadAll?.getClientRects().length ? downloadAll : (download.hidden ? start : download);
       targetFocus.focus({preventScroll:true});
       taskStatus.scrollIntoView({block:'nearest'});
     }

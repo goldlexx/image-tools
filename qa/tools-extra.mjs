@@ -93,7 +93,7 @@ export async function verifyToolsExtra(page, url, resultDir) {
   await page.locator('#compress-start').click();
   await page.locator('#compress-download').waitFor();
 
-  // 7. DEF-F4 Mobile sticky dock on <= 767px
+  // 7. Mobile navigation and tool actions
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url + '/photo/');
   await page.locator('#u-cat-tabs').waitFor({state:'visible'});
@@ -113,11 +113,53 @@ export async function verifyToolsExtra(page, url, resultDir) {
   assert.equal(await menu.getAttribute('aria-expanded'), 'false');
   assert(await drawer.isHidden());
   assert.equal(await page.locator('#u-cat-tabs').evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
-  await page.goto(url + '/compress/');
-  await page.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/alpha.png'));
-  await page.waitForFunction(() => getComputedStyle(document.getElementById('mobile-dock')).display === 'flex');
-  await page.locator('#mobile-dock-btn').click();
-  await page.locator('#compress-download').waitFor();
-  await page.screenshot({ path: resolve(resultDir, 'mobile-390-dock-ready.png') });
+
+  await verifyMobileCompression(page, url, resultDir);
   await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+export async function verifyMobileCompression(page, url, resultDir) {
+  await page.goto(url + '/compress/');
+  const input = page.locator('#tool-file-input');
+  const dock = page.locator('#mobile-dock');
+  const actions = page.locator('.u-controls-panel .u-compress-actions');
+  const start = actions.getByRole('button', { name: 'Сжать фото', exact: true });
+  const download = actions.getByRole('button', { name: 'Скачать результат', exact: true });
+  const downloadAll = actions.locator('#compress-download-all');
+  await input.setInputFiles(resolve('qa/fixtures/alpha.png'));
+  await start.waitFor();
+  assert(await dock.isHidden());
+  assert(await download.isHidden());
+
+  await start.click();
+  await download.waitFor();
+  assert(await start.isHidden(), 'Download should replace the compression button');
+  assert(await dock.isHidden());
+  await page.screenshot({ path: resolve(resultDir, 'mobile-390-compress-download.png') });
+  const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+  assert.match(file.suggestedFilename(), /\.png$/);
+
+  await page.locator('#max-width').selectOption('1200');
+  await start.waitFor();
+  assert(await download.isHidden());
+  await start.click();
+  await download.waitFor();
+
+  const [picker] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.locator('#replace-photo').click(),
+  ]);
+  await picker.setFiles(resolve('qa/fixtures/exif-1.jpg'));
+  await start.waitFor();
+  assert(await download.isHidden());
+
+  await input.setInputFiles(resolve('qa/fixtures/alpha.png'));
+  await start.click();
+  await downloadAll.waitFor();
+  assert(await start.isHidden());
+  assert(await download.isHidden());
+
+  await page.goto(url + '/rotate/');
+  await input.setInputFiles(resolve('qa/fixtures/alpha.png'));
+  await dock.waitFor();
 }
