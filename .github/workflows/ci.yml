@@ -31,6 +31,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: node qa/d7-directions.mjs
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run build
       - name: Verify the two D3 SW update cases before full regression

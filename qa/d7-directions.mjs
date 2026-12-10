@@ -6,7 +6,8 @@ import { tools } from '../src/tools.ts';
 import { activeDocumentIds } from '../src/documents/registry.ts';
 
 const routeCases = [
-  ['combined', 'photo,documents', '/image-tools/en/photo/', '/image-tools/en/documents/', '/image-tools/en/photo-to-pdf/', '/image-tools/en/documents/pdf-merge/'],
+  ['combined', '', '/image-tools/en/photo/', '/image-tools/en/documents/', '/image-tools/en/photo-to-pdf/', '/image-tools/en/documents/pdf-merge/'],
+  ['combined', 'photo,documents', 'https://photo.goldlexx.ru/en/', 'https://docs.goldlexx.ru/en/', 'https://photo.goldlexx.ru/en/photo-to-pdf/', 'https://docs.goldlexx.ru/en/documents/pdf-merge/'],
   ['portal', '', 'https://tools.goldlexx.ru/en/photo/', 'https://tools.goldlexx.ru/en/documents/', 'https://tools.goldlexx.ru/en/photo-to-pdf/', 'https://tools.goldlexx.ru/en/documents/pdf-merge/'],
   ['portal', 'photo', 'https://photo.goldlexx.ru/en/', 'https://tools.goldlexx.ru/en/documents/', 'https://photo.goldlexx.ru/en/photo-to-pdf/', 'https://tools.goldlexx.ru/en/documents/pdf-merge/'],
   ['portal', 'documents', 'https://tools.goldlexx.ru/en/photo/', 'https://docs.goldlexx.ru/en/', 'https://tools.goldlexx.ru/en/photo-to-pdf/', 'https://docs.goldlexx.ru/en/documents/pdf-merge/'],
@@ -17,14 +18,14 @@ const routeCases = [
 
 for (const [mode, ready, ...expected] of routeCases) {
   const actual = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
-    import { directionHref, directionPath } from './src/directions.ts';
+    import { directionHomeHref } from './src/directions.ts';
     import { searchTools } from './src/ui/tool-search.ts';
     const base = '/image-tools/';
     const items = searchTools('en', base, '', 'documents');
     const photo = items.filter(item => item.id === 'photo-to-pdf');
     const merge = items.find(item => item.id === 'pdf-merge');
     console.log(JSON.stringify([
-      ...['images', 'documents'].map(id => directionHref(id, base, directionPath(id, 'en'))),
+      ...['images', 'documents'].map(id => directionHomeHref(id, base, 'en')),
       photo[0].href, merge.href, photo.length, photo[0].direction, merge.direction
     ]));
   `], { encoding: 'utf8', env: { ...process.env, IMAGE_TOOLS_DIRECTION: mode, IMAGE_TOOLS_READY_DIRECTIONS: ready } }));
@@ -33,7 +34,60 @@ for (const [mode, ready, ...expected] of routeCases) {
 
 console.log('D7.7 routing, readiness and search ownership passed');
 
+for (const mode of ['combined', 'portal', 'photo', 'documents']) {
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { readFileSync } from 'node:fs';
+    import { renderHeader, renderFooter } from './src/ui/shell.ts';
+    import { renderPortal } from './src/portal-content.ts';
+    import { catalogContent, renderDocumentHtml } from './src/documents/catalog.ts';
+    import { searchTools } from './src/ui/tool-search.ts';
+    const mode = process.env.IMAGE_TOOLS_DIRECTION;
+    const base = '/';
+    const portal = 'https://tools.goldlexx.ru';
+    const photo = 'https://photo.goldlexx.ru';
+    const docs = 'https://docs.goldlexx.ru';
+    const headerDirection = mode === 'photo' ? 'images' : mode === 'documents' ? 'documents' : 'portal';
+    for (const [lang, path] of [['ru', '/'], ['en', '/en/']]) {
+      const photoHome = (mode === 'photo' ? '' : photo) + path;
+      const docsHome = (mode === 'documents' ? '' : docs) + path;
+      const header = renderHeader(lang, base, headerDirection);
+      for (const [id, href] of [['images', photoHome], ['documents', docsHome]]) {
+        assert.ok(header.includes('id="section-' + id + '" href="' + href + '"'), mode + ' header ' + lang + ' ' + id);
+        assert.ok(header.includes('id="mobile-section-' + id + '" href="' + href + '"'), mode + ' mobile ' + lang + ' ' + id);
+        assert.ok(renderFooter(lang, base, true).includes('class="footer-link" href="' + href + '"'), mode + ' footer ' + lang + ' ' + id);
+      }
+      const portalHome = (headerDirection === 'portal' ? '' : portal) + path;
+      assert.ok(header.includes('href="' + portalHome + '" class="brand"'), mode + ' portal home ' + lang);
+      const photoToPdf = (mode === 'photo' ? '' : photo) + path + 'photo-to-pdf/';
+      const merge = (mode === 'documents' ? '' : docs) + path + 'documents/pdf-merge/';
+      const results = searchTools(lang, base, '');
+      assert.equal(results.find(item => item.id === 'photo-to-pdf').href, photoToPdf);
+      assert.equal(results.find(item => item.id === 'pdf-merge').href, merge);
+      if (headerDirection === 'portal') {
+        const html = renderPortal(readFileSync('portal.html', 'utf8'), lang, base, portal);
+        assert.ok(html.includes('class="direction-card" data-palette="blue" href="' + photoHome + '"'));
+        assert.ok(html.includes('class="direction-card" data-palette="violet" href="' + docsHome + '"'));
+        assert.ok(html.includes('rel="canonical" href="' + portal + path + '"'));
+      }
+      if (mode === 'documents') {
+        assert.ok(catalogContent(lang, base).includes('href="' + photoToPdf + '"'));
+        const html = renderDocumentHtml(readFileSync('documents.html', 'utf8'), lang, base, docs, 'pdf-merge');
+        assert.ok(html.includes('class="u-related__link" href="' + photoToPdf + '"'));
+        assert.ok(html.includes('href="/documents/pdf-merge/" data-lang-switch="ru"'));
+        assert.ok(html.includes('href="/en/documents/pdf-merge/" data-lang-switch="en"'));
+      }
+    }
+  `], { stdio: 'inherit', env: { ...process.env, IMAGE_TOOLS_DIRECTION: mode, IMAGE_TOOLS_READY_DIRECTIONS: 'photo,documents' } });
+}
+
+console.log('D7.8.3 cross-domain navigation and tool links passed in RU/EN');
+
 if (process.argv.includes('--artifacts')) {
+  const ready = (process.env.IMAGE_TOOLS_READY_DIRECTIONS ?? '').split(',').map(mode => mode.trim());
+  const photoOrigin = 'https://photo.goldlexx.ru';
+  const docsOrigin = 'https://docs.goldlexx.ru';
+  const portalOrigin = 'https://tools.goldlexx.ru';
   const photoPaths = tools.map(tool => `/${tool.id}/`);
   const docPaths = activeDocumentIds.map(id => `/documents/${id}/`);
   for (const [mode, host, ruPaths] of [
@@ -78,12 +132,18 @@ if (process.argv.includes('--artifacts')) {
     if (mode === 'portal') assert.ok(!names.some(path => /(?:worker[^/]*\.js|\.wasm)$/.test(path)), 'portal compute assets');
     if (mode === 'documents') {
       assert.ok(!names.includes('documents/index.html'), 'one canonical DOCUMENTS catalog');
-      assert.match(await read('index.html'), /href="https:\/\/tools\.goldlexx\.ru\/photo-to-pdf\/"/);
+      assert.ok((await read('index.html')).includes(`href="${ready.includes('photo') ? photoOrigin : portalOrigin}/photo-to-pdf/"`));
       assert.match(await read('documents/pdf-merge/index.html'), /class="btn btn--ghost btn--sm" href="\/"/);
     }
-    if (mode === 'portal') {
-      assert.match(await read('index.html'), /href="https:\/\/tools\.goldlexx\.ru\/photo\/"/);
-      assert.match(await read('index.html'), /href="https:\/\/tools\.goldlexx\.ru\/documents\/"/);
+    if (mode === 'portal' || mode === 'combined') {
+      for (const prefix of ['', 'en/']) {
+        const html = await read(prefix + 'index.html');
+        const fallback = mode === 'portal' ? portalOrigin : '';
+        const photo = ready.includes('photo') ? photoOrigin + '/' + prefix : fallback + '/' + prefix + 'photo/';
+        const docs = ready.includes('documents') ? docsOrigin + '/' + prefix : fallback + '/' + prefix + 'documents/';
+        assert.ok(html.includes(`class="direction-card" data-palette="blue" href="${photo}"`), mode + ' PHOTO card');
+        assert.ok(html.includes(`class="direction-card" data-palette="violet" href="${docs}"`), mode + ' DOCUMENTS card');
+      }
     }
     const sw = await read('sw.js');
     const routes = JSON.parse(sw.match(/^const shellPrecache = (.*);$/m)[1]).filter(path => path.endsWith('/'));

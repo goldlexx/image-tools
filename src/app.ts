@@ -314,7 +314,7 @@ document.addEventListener('click', event => {
     return;
   }
   const link = target.closest<HTMLAnchorElement>('a[data-nav]');
-  if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  if (!link || link.origin !== location.origin || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
   event.preventDefault();
   const fromDrawer = drawer.contains(link);
   const sameView = link.dataset.nav === currentView.split(':')[1];

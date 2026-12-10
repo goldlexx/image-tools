@@ -129,6 +129,6 @@ export function renderDocumentHtml(template: string, lang: Lang, base: string, o
 function toolContent(tool: ActiveDocumentId, lang: Lang, base: string) {
   const t = basicCopy[lang][tool], ru = lang === 'ru', locale=getLocale(lang);
   const related=documentCatalogItems(lang,base).filter(item=>item.id!==tool).slice(0,4);
-  const home=directionHref('documents',base,directionPath('documents',lang));
+  const home=base.slice(0,-1)+directionPath('documents',lang);
   return `${workspaceHeading(t.title,ru?'К документам':'Documents',home,{description:t.description})}<div class="container doc-tool"><div id="document-workspace" data-document-tool="${tool}"><p>${ru?'Загрузка рабочей области…':'Loading workspace…'}</p><noscript>${ru?'Для локальной обработки необходим JavaScript.':'JavaScript is required for local processing.'}</noscript></div><section class="doc-tool__help workspace-help" aria-labelledby="doc-how"><h2 id="doc-how">${ru?'Как использовать':'How to use'}</h2><p>${esc(t.how)}</p><p>${esc(toolWarning(tool,lang))}</p></section><section class="u-faq">${faqBody(locale.toolFaqTitle,documentFaq[lang])}</section>${relatedLinks(locale.relatedToolsTitle,related)}<div class="privacy-bar"><span class="privacy-bar__icon">${icon('shield')}</span><p>${documentCopy[lang].privacy}</p></div></div>`;
 }

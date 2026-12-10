@@ -4,16 +4,17 @@ import { icon } from './icons.ts';
 import { escapeCatalogText as esc } from './catalog-components.ts';
 import type { ToolId } from '../tools.ts';
 import { applyThemePreference } from './theme.ts';
-import { catalogDirections, directionHref, directionPath } from '../directions.ts';
+import { catalogDirections, directionHomeHref, directionPath } from '../directions.ts';
 
 export type Direction = 'portal' | 'images' | 'documents';
 const navAttr = (nav?:string) => nav ? ' data-nav="'+esc(nav)+'"' : '';
 const current = (active:boolean) => active ? ' aria-current="page"' : '';
-const homeHref=(direction:Direction,lang:Lang,base:string)=>directionHref(direction,base,directionPath(direction,lang));
+const homeHref=(direction:Direction,lang:Lang,base:string)=>directionHomeHref(direction,base,lang);
 const activeDirection=(dir:Direction,tool?:string)=>tool==='photo-to-pdf'?'documents':dir;
 function localized(dir:Direction,lang:Lang,base:string,tool?:string){
-  if(!tool)return homeHref(dir,lang,base);
-  return directionHref(dir,base,dir==='documents'?documentToolPath(tool as ActiveDocumentId,lang):localizedToolPath(tool as ToolId,lang));
+  const path = !tool ? directionPath(dir,lang)
+    : dir==='documents' ? documentToolPath(tool as ActiveDocumentId,lang) : localizedToolPath(tool as ToolId,lang);
+  return base.slice(0,-1)+path;
 }
 const langSwitch=(lang:Lang,base:string,dir:Direction,tool?:string,mobile=false)=>
   '<nav class="lang-switch"'+(mobile?'':' id="lang-switch"')+' aria-label="'+esc(getLocale(lang).langSwitchAria)+'">'+(['ru','en'] as const).map(l=>'<a class="lang-switch__btn" href="'+esc(localized(dir,l,base,tool))+'" data-lang-switch="'+l+'"'+(l===lang?' aria-current="true"':'')+'>'+l.toUpperCase()+'</a>').join('')+'</nav>';
