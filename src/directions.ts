@@ -35,12 +35,19 @@ const readyDirections = (readyBuilds ?? '').split(',').map(build => directionFor
 
 export function directionPath(direction: BuiltDirection, lang: Lang) {
   const prefix = lang === 'en' ? '/en/' : '/';
-  if (direction === 'portal' || direction === currentDirection || (currentDirection && readyDirections.includes(direction))) return prefix;
+  if (direction === 'portal' || direction === currentDirection) return prefix;
   return direction === 'documents' ? documentsPath(lang) : prefix + 'photo/';
 }
 
+export function directionHomeHref(direction: BuiltDirection, base: string, lang: Lang) {
+  const path = readyDirections.includes(direction) ? (lang === 'en' ? '/en/' : '/') : directionPath(direction, lang);
+  return directionHref(direction, base, path);
+}
+
 export function directionHref(direction: BuiltDirection, base: string, pathname: string) {
-  if (!currentDirection || currentDirection === direction) return base.slice(0, -1) + pathname;
+  if (currentDirection === direction || (!currentDirection && (direction === 'portal' || !readyDirections.includes(direction)))) {
+    return base.slice(0, -1) + pathname;
+  }
   const destination = readyDirections.includes(direction) ? direction : 'portal';
   return directionOrigin(destination) + pathname;
 }
