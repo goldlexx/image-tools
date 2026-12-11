@@ -17,6 +17,7 @@ const mime = {
   '.css': /^text\/css$/,
   '.woff2': /^(font\/woff2|application\/font-woff2?)$/,
   '.txt': /^text\/plain$/,
+  '.svg': /^image\/svg\+xml$/,
   '.json': /^application\/json$/,
 };
 

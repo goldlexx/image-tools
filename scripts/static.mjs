@@ -392,6 +392,7 @@ if (portalStatic) {
     const url = new URL(page, dist);
     await writeFile(url, portalStatic.rewriteHtml(await readFile(url, 'utf8')));
   }
+  await portalStatic.stageShell();
 }
 
 const robotsTxt = `User-agent: *\nAllow: /\n\nSitemap: ${origin}${base}sitemap.xml\n`;
@@ -435,6 +436,9 @@ if (includeDocuments) {
   if (!includePortal) precache.set(base+'pdf-engine-manifest.json','pdf-engine-manifest.json');
 }
 const shellPrecache = new Map(precache);
+if (portalStatic) {
+  for (const path of Object.keys(portalStatic.aliases)) shellPrecache.delete(path);
+}
 const photoPrecache = new Map();
 for (const folder of ['assets', 'fonts']) {
   for (const name of (await readdir(new URL(folder + '/', dist))).sort()) {
@@ -451,7 +455,7 @@ const pdfLazy = new Map(includePortal ? [] : verifiedEngines.map(file => [base +
 let worker = await readFile(new URL('./sw.template.js', import.meta.url), 'utf8');
 if (portalStatic) {
   for (const [file, url] of portalStatic.urls) shellPrecache.set(url, file);
-  worker += '\nconst portalNotice = ' + JSON.stringify(portalStatic.urls.get('THIRD-PARTY-NOTICES.txt')) + ';\n' +
+  worker += '\nconst portalAliases = ' + JSON.stringify(portalStatic.aliases) + ';\n' +
     await readFile(new URL('./sw.portal-static.js', import.meta.url), 'utf8');
 }
 // Keep an identical approved pack available across HTML/CSS/JS-only updates.

@@ -9,16 +9,18 @@ async function staticResponse(url) {
   return fresh;
 }
 
-const portalNoticePath = new URL('THIRD-PARTY-NOTICES.txt', self.registration.scope);
 self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;
-  if (request.url === portalNoticePath.href) {
+  const { origin, pathname } = new URL(request.url);
+  if (origin === self.location.origin) {
+    const alias = portalAliases[pathname] ?? (request.mode === 'navigate' ? portalAliases[pathname + '/'] : undefined);
+    if (!alias) return;
+    const [url, type] = alias;
     event.respondWith((async () => {
-      const notice = await staticResponse(portalNotice);
-      if (!notice.ok) return Response.error();
-      // Serve the cached CORS body at the existing same-origin legal address.
-      return new Response(notice.body, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      const response = await staticResponse(url);
+      if (!response.ok) return Response.error();
+      return new Response(response.body, { headers: { 'Content-Type': type } });
     })());
   } else if (request.mode === 'cors' && paths.has(request.url)) {
     // CORS subresources of controlled portal documents.

@@ -20,7 +20,12 @@ async function serve(directory, cors = false) {
   const server = createServer(async (req, res) => {
     const root = resolve(directory());
     const path = new URL(req.url, 'http://localhost').pathname;
-    if (!cors && phase === 'new' && path === '/THIRD-PARTY-NOTICES.txt') return res.writeHead(503).end();
+    if (!cors && phase === 'new' && (path === '/THIRD-PARTY-NOTICES.txt' ||
+      (['/', '/en/'].includes(path) && req.headers['sec-fetch-dest'] !== 'document'))) {
+      return res.writeHead(503).end();
+    }
+    if (!cors && path === '/compress/') return res.writeHead(301, { Location: '/qa-redirect-landing/' }).end();
+    if (!cors && path === '/qa-redirect-landing/') return res.writeHead(200).end('redirect landed');
     const file = resolve(root, '.' + path + (path.endsWith('/') ? 'index.html' : ''));
     try {
       assert.ok(file.startsWith(root + sep));
@@ -143,6 +148,9 @@ try {
   const page = await installed.newPage();
   await page.goto(portal.origin);
   await waitForPortalWorker(page);
+  const landed = await page.goto(portal.origin + '/compress/');
+  assert.equal(landed.url(), portal.origin + '/qa-redirect-landing/');
+  assert.equal((await landed.request().redirectedFrom().response()).status(), 301);
   await installed.setOffline(true);
   await page.goto(portal.origin + '/en/');
   await verifyPortalInteraction(page);

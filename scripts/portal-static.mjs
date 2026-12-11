@@ -24,6 +24,7 @@ export async function buildPortalStatic(dist, manifest) {
   const urls = new Map();
   const hashes = new Map();
   const files = {};
+  const aliases = {};
   async function stage(file, bytes, destination = file) {
     const digest = sha256(bytes);
     const path = `portal/${destination.replace(/(\.[^.]+)$/, `.${digest}$1`)}`;
@@ -54,10 +55,9 @@ export async function buildPortalStatic(dist, manifest) {
   await stage(cssFile, Buffer.from(css));
   const notice = 'THIRD-PARTY-NOTICES.txt';
   await stage(notice, await readFile(new URL(notice, dist)), 'legal/' + notice);
+  aliases[base + notice] = [urls.get(notice), 'text/plain; charset=utf-8'];
 
   const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  await mkdir(new URL('portal/releases/', output), { recursive: true });
-  await writeFile(new URL(`portal/releases/${sha}.json`, output), JSON.stringify({ sha, files }, null, 2) + '\n');
 
   // Keep legal documents at their existing addresses for direct requests.
   urls.delete('fonts/manrope-LICENSE.txt');
@@ -73,6 +73,20 @@ export async function buildPortalStatic(dist, manifest) {
   return {
     urls,
     hashes,
+    aliases,
+    async stageShell() {
+      // These are exact snapshots, served as HTML only by the PORTAL Service Worker.
+      for (const [lang, path] of [['ru', ''], ['en', 'en/']]) {
+        const page = path + 'index.html';
+        await stage(page, await readFile(new URL(page, dist)), `shell/${lang}.txt`);
+        aliases[base + path] = [urls.get(page), 'text/html; charset=utf-8'];
+      }
+      const favicon = 'favicon.svg';
+      await stage(favicon, await readFile(new URL(favicon, dist)), 'shell/' + favicon);
+      aliases[base + favicon] = [urls.get(favicon), 'image/svg+xml'];
+      await mkdir(new URL('portal/releases/', output), { recursive: true });
+      await writeFile(new URL(`portal/releases/${sha}.json`, output), JSON.stringify({ sha, files }, null, 2) + '\n');
+    },
     rewriteHtml(html, includeModule = true) {
       const assets = [[cssFile, 'href']];
       if (includeModule) assets.push([entry.file, 'src']);
