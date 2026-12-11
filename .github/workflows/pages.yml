@@ -43,11 +43,13 @@ jobs:
         id: pages
         uses: actions/configure-pages@v5
       - run: npm ci --ignore-scripts
+      - run: curl --fail --silent --show-error --max-time 20 https://static.goldlexx.ru/ --output /dev/null
       - run: IMAGE_TOOLS_BASE="${PAGES_PATH%/}/" npm run build
         env:
           PAGES_PATH: ${{ steps.pages.outputs.base_path }}
           SITE_ORIGIN: ${{ steps.pages.outputs.origin }}
           IMAGE_TOOLS_DIRECTION: portal
+          IMAGE_TOOLS_PORTAL_STATIC_ORIGIN: https://static.goldlexx.ru
           IMAGE_TOOLS_READY_DIRECTIONS: photo,documents
           VITE_YM_ID: ${{ vars.VITE_YM_ID }}
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
@@ -59,6 +61,36 @@ jobs:
         run: |
           python3 scripts/stage-legal-sources.py dist-portal
           IMAGE_TOOLS_BASE="${PAGES_PATH%/}/" node qa/legal-release.mjs
+      - name: Check out the existing static asset repository
+        uses: actions/checkout@v6
+        with:
+          repository: goldlexx/static-tools
+          ref: main
+          path: static-publisher
+          ssh-key: ${{ secrets.STATIC_TOOLS_DEPLOY_KEY }}
+      - name: Publish immutable PORTAL assets
+        shell: bash
+        run: |
+          git -C static-publisher config user.name 'github-actions[bot]'
+          git -C static-publisher config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          manifest="portal/releases/$GITHUB_SHA.json"
+          paths=$(jq -er '.files | keys[]' "dist-portal-static/$manifest")
+          while IFS= read -r path; do
+            file="dist-portal-static/$path"
+            target="static-publisher/site/$path"
+            if [ -e "$target" ]; then
+              cmp "$file" "$target"
+            else
+              install -D -m 644 "$file" "$target"
+            fi
+          done <<< "$paths"$'\n'"$manifest"
+          git -C static-publisher add -- site/portal
+          if ! git -C static-publisher diff --cached --quiet; then
+            git -C static-publisher commit -m "Publish PORTAL assets for $GITHUB_SHA"
+            git -C static-publisher push origin HEAD:main
+          fi
+      - name: Verify the exact public asset release before deploying PORTAL
+        run: node scripts/verify-portal-static.mjs "$GITHUB_SHA"
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist-portal

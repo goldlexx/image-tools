@@ -33,6 +33,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: node qa/d7-directions.mjs
       - run: npx playwright install --with-deps chromium firefox webkit
+      - run: node qa/portal-static.mjs
+        if: matrix.base == '/'
       - run: npm run build
       - name: Verify the two D3 SW update cases before full regression
         env:

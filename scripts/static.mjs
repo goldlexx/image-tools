@@ -15,6 +15,7 @@ import { documentToolPath, activeDocumentTools, isActiveDocumentId } from '../sr
 import { renderDocumentHtml } from '../src/documents/catalog.ts';
 import { documentPrivacyHead } from '../src/documents/privacy.ts';
 import { verifiedPdfAssets, approvedPdfAssets, sha256 } from './pdf-assets.mjs';
+import { buildPortalStatic } from './portal-static.mjs';
 
 const dist = new URL('../' + outDir + '/', import.meta.url);
 // Refuse any production build whose accepted engine pack is missing.
@@ -325,6 +326,7 @@ if (includeDocuments) {
   await rm(new URL('documents.html', dist));
 }
 const manifest = JSON.parse(await readFile(new URL('.vite/manifest.json', dist), 'utf8'));
+const portalStatic = await buildPortalStatic(dist, manifest);
 const eagerAssets = new Set();
 const seen = new Set();
 function visit(key) {
@@ -383,7 +385,13 @@ function renderStandaloneNotFound() {
 }
 
 const notFound = includePhotos ? buildPageHtml(cleanShell, 'ru', undefined, true) : renderStandaloneNotFound();
-await writeFile(new URL('404.html', dist), notFound);
+await writeFile(new URL('404.html', dist), portalStatic ? portalStatic.rewriteHtml(notFound, false) : notFound);
+if (portalStatic) {
+  for (const page of ['index.html', 'en/index.html']) {
+    const url = new URL(page, dist);
+    await writeFile(url, portalStatic.rewriteHtml(await readFile(url, 'utf8')));
+  }
+}
 
 const robotsTxt = `User-agent: *\nAllow: /\n\nSitemap: ${origin}${base}sitemap.xml\n`;
 await writeFile(new URL('robots.txt', dist), robotsTxt);
@@ -431,13 +439,19 @@ for (const folder of ['assets', 'fonts']) {
   for (const name of (await readdir(new URL(folder + '/', dist))).sort()) {
     if (!/\.(css|js|wasm|woff2)$/.test(name)) continue;
     const path = folder + '/' + name;
-    if (folder === 'fonts' || eagerAssets.has(path)) shellPrecache.set(base + path, path);
+    if (folder === 'fonts' || eagerAssets.has(path)) {
+      if (!portalStatic?.urls.has(path)) shellPrecache.set(base + path, path);
+    }
     else if (!includePortal) photoPrecache.set(base + path, path);
   }
 }
 await rm(new URL('.vite/', dist), { recursive: true, force: true });
 const pdfLazy = new Map(includePortal ? [] : verifiedEngines.map(file => [base + 'pdf-engines/' + file, 'pdf-engines/' + file]));
-const worker = await readFile(new URL('./sw.template.js', import.meta.url), 'utf8');
+let worker = await readFile(new URL('./sw.template.js', import.meta.url), 'utf8');
+if (portalStatic) {
+  for (const [file, url] of portalStatic.urls) shellPrecache.set(url, file);
+  worker += await readFile(new URL('./sw.portal-static.js', import.meta.url), 'utf8');
+}
 // Keep an identical approved pack available across HTML/CSS/JS-only updates.
 const packHash=createHash('sha256');
 for(const name of verifiedEngines)packHash.update(name).update(approvedPdfAssets[name]);
@@ -445,7 +459,7 @@ const pdfPackVersion=packHash.digest('hex').slice(0,16);
 const hash = createHash('sha256').update(worker);
 const assetHashes = {};
 for (const [url, file] of [...shellPrecache, ...photoPrecache, ...pdfLazy]) {
-  const digest = sha256(await readFile(new URL(file, dist)));
+  const digest = portalStatic?.hashes.get(file) ?? sha256(await readFile(new URL(file, dist)));
   assetHashes[url] = digest;
   hash.update(url).update(digest);
 }
