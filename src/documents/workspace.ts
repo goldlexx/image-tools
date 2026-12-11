@@ -16,31 +16,47 @@ export function mountDocumentWorkspace(root: HTMLElement, lang: Lang, makeReques
   const artifacts = new DocumentArtifacts();
   let files: File[] = [], result: DocumentResult | undefined, disposed = false, busy = false, sequence = 0;
   let inputVersion = 0;
+  let checking = false;
   const controller = new AbortController();
   root.innerHTML = `<div class="container ws-body"><div class="u-drop-panel"><div class="u-dropzone" data-doc-drop><label>${text('Выбрать PDF','Choose PDF')} <input type="file" accept="application/pdf,.pdf" multiple data-doc-input></label><p>${text('Можно перетащить файлы сюда.','You can drop files here.')}</p></div></div><ul data-doc-files></ul><div class="documents-actions"><button class="btn btn--primary" data-doc-run disabled>${text('Обработать','Process')}</button><button class="btn btn--secondary" data-doc-cancel disabled>${text('Отменить','Cancel')}</button><button class="btn btn--secondary" data-doc-clear>${text('Очистить','Clear')}</button></div><progress data-doc-progress aria-label="${text('Ход обработки','Processing progress')}" hidden></progress><p role="status" aria-live="polite" data-doc-status></p><p role="alert" data-doc-error></p><div data-doc-results></div></div>`;
   const select = <T extends HTMLElement>(attr: string) => root.querySelector<T>(`[data-doc-${attr}]`)!;
   const input = select<HTMLInputElement>('input'), start = select<HTMLButtonElement>('run'), cancel = select<HTMLButtonElement>('cancel');
   const clear = select<HTMLButtonElement>('clear'), status = select('status'), issue = select('error'), progress = select<HTMLProgressElement>('progress');
   const results = select('results'), list = select('files');
-  function sync() { start.disabled = busy || !files.length; input.disabled = busy; cancel.disabled = !busy; clear.disabled = busy; }
+  function sync() { start.disabled = busy || checking || !files.length; input.disabled = busy || checking; cancel.disabled = !busy; clear.disabled = busy; }
   function resetResults() { artifacts.clear(); result = undefined; results.replaceChildren(); }
   async function add(picked: File[]) {
     if (disposed || busy || !picked.length) return;
     const version = ++inputVersion;
+    checking = true;
+    issue.textContent = '';
+    beginDocumentCheck(lang, status, progress);
+    sync();
     try {
       await validatePdfInputs(picked);
       if (disposed || busy || version !== inputVersion) return;
-      files = [...picked]; resetResults(); issue.textContent = ''; status.textContent = '';
+      files = [...picked]; resetResults(); issue.textContent = ''; status.textContent = text('Готово к обработке','Ready to process');
       list.replaceChildren(...files.map(file => { const li = document.createElement('li'); li.textContent = file.name; return li; }));
       sync();
-    } catch (error) { if (!disposed && !busy && version === inputVersion) issue.textContent = documentErrors[lang][documentError(error)]; }
+    } catch (error) {
+      if (!disposed && !busy && version === inputVersion) {
+        issue.textContent = documentErrors[lang][documentError(error)];
+        status.textContent = '';
+      }
+    } finally {
+      if (!disposed && version === inputVersion) {
+        checking = false;
+        progress.hidden = true;
+        sync();
+      }
+    }
   }
   const update = (p: DocumentProgress) => updateDocumentProgress(p, lang, status, progress);
   const renderResults = (value: DocumentResult) => renderDocumentResults(value,lang,results,artifacts,()=>{ if (!disposed && result===value) issue.textContent=documentErrors[lang].failed; });
   input.addEventListener('change', () => { const picked = Array.from(input.files ?? []); input.value = ''; void add(picked); }, { signal: controller.signal });
   bindDrop(select('drop'), picked => { void add(picked); });
   start.addEventListener('click', async () => {
-    if (busy || disposed || !files.length) return;
+    if (busy || checking || disposed || !files.length) return;
     busy = true; inputVersion++; resetResults(); issue.textContent = ''; sync();
     try {
       const job = makeRequest([...files], String(++sequence));
@@ -52,15 +68,23 @@ export function mountDocumentWorkspace(root: HTMLElement, lang: Lang, makeReques
     finally { busy = false; progress.hidden = true; if (!disposed) sync(); }
   }, { signal: controller.signal });
   cancel.addEventListener('click', () => dispatcher.cancel(), { signal: controller.signal });
-  clear.addEventListener('click', () => { inputVersion++; files = []; input.value = ''; resetResults(); list.replaceChildren(); issue.textContent = ''; status.textContent = ''; sync(); }, { signal: controller.signal });
+  clear.addEventListener('click', () => { inputVersion++; checking = false; progress.hidden = true; files = []; input.value = ''; resetResults(); list.replaceChildren(); issue.textContent = ''; status.textContent = ''; sync(); }, { signal: controller.signal });
   const dispose = () => { if (disposed) return; disposed = true; controller.abort(); dispatcher.dispose(); artifacts.dispose(); files = []; result = undefined; root.replaceChildren(); };
   addEventListener('pagehide', dispose, { signal: controller.signal });
   return { add, isBusy: () => busy, dispose };
 }
 
-export function updateDocumentProgress(p: DocumentProgress, lang: Lang, status: HTMLElement, progress: HTMLProgressElement) {
+const checkingPdf: Record<Lang, string> = { ru: 'Проверяем PDF…', en: 'Checking PDF…' };
+
+export function beginDocumentCheck(lang: Lang, status: HTMLElement, progress: HTMLProgressElement) {
+  status.textContent = checkingPdf[lang];
+  progress.removeAttribute('value');
+  progress.hidden = false;
+}
+
+export function updateDocumentProgress(p: DocumentProgress, lang: Lang, status: HTMLElement, progress: HTMLProgressElement, checking = false) {
   const labels: Record<DocumentProgress['stage'], readonly [string,string]> = { read:['Чтение','Reading'],engine:['Загрузка компонента','Loading engine'],process:['Обработка','Processing'],verify:['Проверка','Verifying'],export:['Подготовка результата','Preparing result'] };
-  status.textContent = labels[p.stage][lang==='ru'?0:1]; progress.hidden=false;
+  status.textContent = checking ? checkingPdf[lang] : labels[p.stage][lang==='ru'?0:1]; progress.hidden=false;
   if(p.total===null) progress.removeAttribute('value'); else { progress.max=p.total; progress.value=p.completed; status.textContent+=` ${p.completed}/${p.total}`; }
 }
 export function renderDocumentResults(value: DocumentResult, lang: Lang, results: HTMLElement, artifacts: DocumentArtifacts, onError:()=>void, prioritizeDownload = false) {

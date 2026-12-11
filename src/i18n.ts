@@ -169,6 +169,7 @@ export interface LocalePack {
     allowResizeRetry: string;
     limitWidthRetry: (w: number) => string;
     checkingFiles: string;
+    filesChecked: (count: number) => string;
     largePreviewHint: string;
     openingPreview: string;
     openingAvifPreview: string;
@@ -478,11 +479,11 @@ export const locales: Record<Lang, LocalePack> = {
     resetFilters: 'Сбросить фильтры',
     openWorkspace: 'Открыть инструмент →',
     privacyStrong: 'Фото остаются в браузере.',
-    privacyBody: 'Файлы не отправляются на сервер, работают даже без интернета после первой загрузки.',
+    privacyBody: 'Фото остаются в браузере и не отправляются на сервер. Фотоинструменты работают без интернета после того, как браузер сохранит нужную страницу и компоненты.',
     faqTitle: 'Частые вопросы',
     homeFaq: [
       ['Передаются ли фотографии на сервер?', 'Нет. Все 12 инструментов работают полностью локально в вашем браузере через File API, Canvas 2D, Web Workers и WebAssembly. Фотографии никогда не покидают ваше устройство.'],
-      ['Работает ли сервис без интернета?', 'Да. После первого открытия сайта Service Worker сохраняет интерфейс и все кодеки (включая PDF, AVIF и HEIC) локально для работы офлайн.'],
+      ['Работает ли сервис без интернета?', 'Да. Откройте нужную страницу фотоинструмента с интернетом и дождитесь её полной загрузки. Фотоинструменты доступны офлайн после того, как браузер сохранит страницы и компоненты. После очистки кеша откройте нужную страницу снова с интернетом.'],
       ['Какие ограничения действуют при обработке?', 'До 50 МБ на один файл, до 24 Мп и 8192 px по стороне для исходного снимка и до 12 Мп для результата. Можно обрабатывать пакеты до 20 фото (для коллажа — от 2 до 9).'],
       ['Как скачать сразу несколько обработанных файлов?', 'При обработке двух и более фотографий появляется кнопка «Скачать все (N)» для сохранения единым ZIP-архивом без повторного перекодирования, а также доступно скачивание по одному файлу.'],
     ],
@@ -651,7 +652,7 @@ export const locales: Record<Lang, LocalePack> = {
         heading: 'Поворот и зеркальное отражение',
         badge: '90° · 180° · 270°',
         formats: '0° · 90° · 180° · 270° · Отражение',
-        description: 'Разверните перевёрнутый кадр, выровняйте ориентир или отразите фото по горизонтали и вертикали.',
+        description: 'Разверните перевёрнутый кадр или отразите фото по горизонтали и вертикали.',
         seoTitle: 'Повернуть и отразить фото онлайн на 90, 180, 270° · IMAGE TOOLS',
         seoDescription: 'Поворот фотографий JPG, PNG и WebP на 90°, 180°, 270° и зеркальное отражение по горизонтали или вертикали. Учёт EXIF-ориентации и пакеты до 20 фото.',
         actionLabel: 'Повернуть фото',
@@ -717,7 +718,7 @@ export const locales: Record<Lang, LocalePack> = {
         heading: 'Удаление EXIF и GPS-метаданных',
         badge: 'EXIF · GPS · XMP',
         formats: 'EXIF · GPS · XMP · IPTC',
-        description: 'Удалите геолокацию, XMP, IPTC, дату съёмки, модель камеры и комментарии (при стандартной ориентации — без перекодирования).',
+        description: 'Удалите геолокацию, дату съёмки, модель камеры и скрытые данные (EXIF, XMP, IPTC). При стандартной ориентации качество фото не меняется.',
         seoTitle: 'Удалить EXIF и GPS-метаданные из фото онлайн · IMAGE TOOLS',
         seoDescription: 'Локальная очистка EXIF, GPS-координат, XMP, IPTC и модели камеры из JPG, PNG и WebP. При стандартной ориентации удаляет блоки без повторного сжатия.',
         actionLabel: 'Очистить метаданные',
@@ -739,7 +740,7 @@ export const locales: Record<Lang, LocalePack> = {
         heading: 'Коррекция яркости, контраста и насыщенности',
         badge: 'Свет · Цвет',
         formats: 'Свет · Контраст · Цвет',
-        description: 'Настройте яркость, контраст и насыщенность.',
+        description: 'Настройте яркость, контраст и насыщенность и сравните фото до и после.',
         seoTitle: 'Яркость, контраст и насыщенность фото онлайн · IMAGE TOOLS',
         seoDescription: 'Точная коррекция яркости, контраста и насыщенности изображений в браузере с живым предпросмотром, сравнением до/после и пакетной обработкой до 20 файлов.',
         actionLabel: 'Применить коррекцию',
@@ -842,6 +843,7 @@ export const locales: Record<Lang, LocalePack> = {
       allowResizeRetry: 'Разрешить уменьшение и повторить',
       limitWidthRetry: w => `Ограничить до ${w} px и повторить`,
       checkingFiles: 'Проверка файлов…',
+      filesChecked: count => `Готово к обработке: ${count}.`,
       largePreviewHint: 'Для большого фото превью появится после обработки с ограничением ширины.',
       openingPreview: 'Открываем превью…',
       openingAvifPreview: 'Открываем AVIF превью…',
@@ -1167,11 +1169,11 @@ export const locales: Record<Lang, LocalePack> = {
     resetFilters: 'Reset filters',
     openWorkspace: 'Open tool →',
     privacyStrong: 'Photos stay in your browser.',
-    privacyBody: 'Zero server uploads. Works offline once loaded.',
+    privacyBody: 'Photos stay in your browser and are never uploaded. Photo tools work offline once your browser has saved the page and its components.',
     faqTitle: 'Frequently asked questions',
     homeFaq: [
       ['Are my photos uploaded to a server?', 'No. All 12 tools run entirely inside your browser using File API, Canvas 2D, Web Workers, and WebAssembly. Your images never leave your device.'],
-      ['Does it work offline?', 'Yes. After the first page load, the Service Worker caches the interface and codecs (including PDF, AVIF, and HEIC) for offline use.'],
+      ['Does it work offline?', 'Yes. Open the photo tool while online and let the page finish loading. Photo tools are available offline once the browser has saved the pages and components. If you clear the cache, open the tool again while online.'],
       ['What file limits apply?', 'Up to 50 MB per file, up to 24 MP and 8192 px per side for input images, and up to 12 MP for output. Batch tools support up to 20 files (2–9 for Collage).'],
       ['How can I download multiple processed images at once?', 'When 2 or more images finish processing, a "Download all (N ZIP)" button appears to save everything in a single ZIP archive, alongside individual downloads.'],
     ],
@@ -1406,7 +1408,7 @@ export const locales: Record<Lang, LocalePack> = {
         heading: 'Remove EXIF & GPS metadata',
         badge: 'EXIF · GPS · XMP',
         formats: 'EXIF · GPS · XMP · IPTC',
-        description: 'Strip GPS location, XMP, IPTC, capture date, camera model, and comments (losslessly when upright).',
+        description: 'Remove location, capture date, camera model, and hidden data (EXIF, XMP, IPTC). Photo quality stays the same when orientation is standard.',
         seoTitle: 'Remove EXIF and GPS Metadata from Photos Online · IMAGE TOOLS',
         seoDescription: 'Strip EXIF tags, GPS coordinates, XMP, IPTC, and camera info from JPEG, PNG, and WebP locally. Binary removal without re-encoding for upright photos.',
         actionLabel: 'Strip metadata',
@@ -1428,7 +1430,7 @@ export const locales: Record<Lang, LocalePack> = {
         heading: 'Adjust brightness, contrast & saturation',
         badge: 'Light · Color',
         formats: 'Light · Contrast · Color',
-        description: 'Adjust brightness, contrast, and saturation.',
+        description: 'Adjust brightness, contrast, and saturation, then compare the photo before and after.',
         seoTitle: 'Photo Brightness, Contrast & Saturation Online · IMAGE TOOLS',
         seoDescription: 'Fine-tune brightness, contrast, and saturation on up to 20 images in your browser with live preview, split comparison, and Rec.709 pixel math.',
         actionLabel: 'Apply adjustments',
@@ -1531,6 +1533,7 @@ export const locales: Record<Lang, LocalePack> = {
       allowResizeRetry: 'Allow downscaling and retry',
       limitWidthRetry: w => `Cap width to ${w} px and retry`,
       checkingFiles: 'Checking files…',
+      filesChecked: count => `Ready to process: ${count}.`,
       largePreviewHint: 'Preview for large photos appears after processing with a width limit.',
       openingPreview: 'Opening preview…',
       openingAvifPreview: 'Decoding AVIF preview…',

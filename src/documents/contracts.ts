@@ -51,7 +51,10 @@ export async function validatePdfInputs(files: readonly File[]) {
     throw new DocumentError('input-limit');
   }
   for (const file of files) {
-    if (new TextDecoder().decode(await file.slice(0, 5).arrayBuffer()) !== '%PDF-') throw new DocumentError('invalid-pdf');
+    // Match a versioned header in the readers' supported opening window. The
+    // PDF engines still validate document structure and operation-specific rules.
+    const opening = new TextDecoder('latin1').decode(await file.slice(0, 1024).arrayBuffer());
+    if (!/%PDF-\d\.\d[ \t\r\n]/.test(opening)) throw new DocumentError('invalid-pdf');
   }
 }
 export function safeArtifactName(name: string) {

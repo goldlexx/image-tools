@@ -6,7 +6,7 @@ import { DocumentArtifacts } from './artifacts.ts';
 import { DocumentDispatcher } from './dispatcher.ts';
 import { DocumentError, documentError, documentLimits, validatePdfInputs, type DocumentProgress, type DocumentRequest, type DocumentResult, type PdfInputInfo } from './contracts.ts';
 import { splitGroups } from './page-selection.ts';
-import { documentErrors, renderDocumentResults, updateDocumentProgress } from './workspace.ts';
+import { beginDocumentCheck, documentErrors, renderDocumentResults, updateDocumentProgress } from './workspace.ts';
 import { renderPageThumbnails } from './preview.ts';
 import { prepareDocumentOffline } from './offline.ts';
 
@@ -106,12 +106,13 @@ export function mountBasicDocumentWorkspace(root: HTMLElement, lang: Lang, opera
   async function add(picked:File[]){
     if(!picked.length||busy||disposed)return;
     const c=begin();if(!c)return;const signal=c.signal;
+    beginDocumentCheck(lang,status,progress);
     const timeout=setTimeout(()=>c.abort(new DocumentError('timeout')),documentLimits.timeoutMs);
     try{
       if(!merge&&picked.length!==1)throw new DocumentError('input-limit');
       if(rotate&&picked[0].size>25*1024*1024)throw new DocumentError('input-limit');
       await validatePdfInputs(merge?[...entries.map(e=>e.file),...picked]:picked);
-      const meta=await dispatcher.run({id:String(++sequence),operation:'pdf-info',files:picked,options:{}},signal,update);
+      const meta=await dispatcher.run({id:String(++sequence),operation:'pdf-info',files:picked,options:{}},signal,p=>updateDocumentProgress(p,lang,status,progress,true));
       if(!meta.documents||meta.documents.length!==picked.length||meta.documents.some(x=>!x.pages.length))throw new DocumentError('verification-failed');
       const next=picked.map((file,i)=>({file,info:meta.documents![i]}));
       if(merge&&pageCount()+next.reduce((n,e)=>n+e.info.pages.length,0)>documentLimits.pages)throw new DocumentError('page-limit');

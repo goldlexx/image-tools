@@ -10,6 +10,7 @@ import './headers.mjs';
 import './collage-geometry.mjs';
 import { verifyAvif } from './avif.mjs';
 import { verifyCompression } from './compression.mjs';
+import { verifyD11Ux } from './d11-ux.mjs';
 import { verifyHeif } from './heif.mjs';
 import { verifyI18nInteractive, verifySeoArtifacts, portalSeoExpected } from './i18n-seo.mjs';
 import { verifyRegression } from './regression.mjs';
@@ -30,6 +31,8 @@ const dist = resolve('dist');
 const mime = {
   '.css': 'text/css',
   '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.json': 'application/json',
   '.html': 'text/html; charset=utf-8',
   '.woff2': 'font/woff2',
   '.wasm': 'application/wasm',
@@ -145,6 +148,11 @@ try {
 
   const chrome = await chromium.launch();
   browsers.push(chrome);
+  const d11 = await chrome.newPage({serviceWorkers:'block'});
+  observe(d11);
+  await verifyD11Ux(d11, url);
+  await d11.close();
+  report.flows.push('D11 intake states, PDF chooser and drop, warning before processing, theme icon coordinates');
   const missing = await chrome.newPage({serviceWorkers:'block'});
   assert.equal((await missing.goto(url + '/unknown/')).status(),404);
   await missing.getByRole('heading',{name:'Страница не найдена'}).waitFor();

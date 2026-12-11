@@ -79,6 +79,7 @@ export function layout(tool: Tool, formats: string, lang: Lang = 'ru', basePath:
     ${workspaceHeading(toolLoc.heading,t.backToCatalog,homeHref,{nav:'home',description:toolLoc.description})}
     <div class="container ws-body">
       <div id="tool-alert" class="u-alert u-alert--err" role="alert" hidden></div>
+      <p id="photo-intake-status" class="file-intake-status" role="status" aria-atomic="true"></p>
       <div id="standalone-drop" class="u-drop-panel"></div>
       <div id="workbench">
         <div id="queue" class="queue-ribbon${collage ? ' queue-ribbon--collage' : ''}" aria-label="${ws.queueAria}" hidden>
@@ -175,6 +176,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
   container.innerHTML = layout(tool, accepts, lang, base);
   const input = required<HTMLInputElement>('tool-file-input');
   const alert = required('tool-alert');
+  const intakeStatus = required('photo-intake-status');
   const stage = required('stage');
   const dropRoot = required('standalone-drop');
   const workbench = required('workbench');
@@ -512,6 +514,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
 
   function syncLockState() {
     const locked = busy || Boolean(compression?.running);
+    dropButton.disabled = locked;
     remove.disabled = !photos[active] || locked;
     pickInPanel.disabled = locked || (limit > 1 && photos.length >= limit);
     queueClear.disabled = locked;
@@ -532,6 +535,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
       active--;
     }
     alert.hidden = true;
+    intakeStatus.textContent = '';
     render();
     if (!photos.length) {
       dropButton.focus();
@@ -544,6 +548,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
 
   async function add(files: File[], replacePhoto?: LocalPhoto) {
     if (!files.length || busy || !alive || compression?.running) return;
+    const focusDrop = document.activeElement === dropButton;
     busy = true;
     syncLockState();
     compression?.render();
@@ -551,10 +556,22 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
     alert.hidden = true;
     stage.setAttribute('aria-busy', 'true');
     const replacing = limit === 1 || Boolean(replacePhoto);
-    const { photos: accepted, issues } = await inspectFiles(files, allowed, replacing ? 1 : limit - photos.length);
+    intakeStatus.classList.add('is-checking');
+    let inspected: Awaited<ReturnType<typeof inspectFiles>>;
+    try {
+      inspected = await inspectFiles(files, allowed, replacing ? 1 : limit - photos.length, (done, total) => {
+        if (alive) intakeStatus.textContent = total > 1 ? `${ws.checkingFiles} ${done} / ${total}` : ws.checkingFiles;
+      });
+    } catch {
+      inspected = { photos: [], issues: [{ code: 'file-read' }] };
+    } finally {
+      busy = false;
+      stage.removeAttribute('aria-busy');
+      intakeStatus.classList.remove('is-checking');
+    }
     if (!alive) return;
-    busy = false;
-    stage.removeAttribute('aria-busy');
+    const { photos: accepted, issues } = inspected;
+    intakeStatus.textContent = accepted.length ? ws.filesChecked(accepted.length) : '';
     const list = document.createElement('ul');
     for (const issue of issues) {
       const item = document.createElement('li');
@@ -564,7 +581,6 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
     alert.replaceChildren(list);
     alert.hidden = issues.length === 0;
     const hadPhoto = Boolean(photos[active]);
-    const focusDrop = document.activeElement === dropButton;
     if (accepted.length) {
       if (replacePhoto) {
         active = photos.indexOf(replacePhoto);
@@ -577,7 +593,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
       }
       compression?.invalidateAggregate();
       render();
-      if (!hadPhoto && focusDrop) {
+      if (!hadPhoto && focusDrop && (document.activeElement === document.body || document.activeElement === dropButton)) {
         (pickInPanel.disabled ? remove : pickInPanel).focus();
       }
     } else {
@@ -587,6 +603,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
   }
 
   function pickFiles() {
+    if (busy) return;
     replacement = undefined;
     input.multiple = limit !== 1;
     input.click();
@@ -603,6 +620,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
     active = 0;
     alert.hidden = true;
     alert.replaceChildren();
+    intakeStatus.textContent = '';
     render();
     dropButton.focus();
   });
