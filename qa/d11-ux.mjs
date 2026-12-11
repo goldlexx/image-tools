@@ -28,6 +28,9 @@ export async function verifyD11Ux(page, url) {
 
   for (const [width, prefix] of [[390, ''], [1440, '/en']]) {
     await page.setViewportSize({ width, height: 900 });
+    await page.goto(url + prefix + '/photo/');
+    assert.match(await page.locator('#privacy-strong').innerText(), prefix ? /never uploaded/ : /не отправляются на сервер/);
+    assert.match(await page.locator('#privacy-body').innerText(), prefix ? /^Photo tools work offline/ : /^Фотоинструменты работают без интернета/);
     await page.goto(url + prefix + '/compress/');
     const status = '#photo-intake-status';
     await page.locator('#tool-file-input').setInputFiles([

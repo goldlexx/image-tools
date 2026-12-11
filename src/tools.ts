@@ -145,7 +145,7 @@ export const tools = [
     title: "Удаление EXIF и GPS-метаданных",
     category: "protect",
     formats: "EXIF · GPS · XMP · IPTC",
-    description: "Удалите геолокацию, дату съёмки, модель камеры и скрытые данные (EXIF, XMP, IPTC). При стандартной ориентации качество фото не меняется.",
+    description: "Удалите геолокацию, дату съёмки, модель камеры и скрытые данные (EXIF, XMP, IPTC). При обычной ориентации качество фото не меняется.",
     icon: "exif",
     featured: false,
     input: "batch",
