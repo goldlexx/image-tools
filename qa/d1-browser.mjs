@@ -8,6 +8,7 @@ import { resolve, extname, sep } from 'node:path';
 import { chromium, firefox, webkit } from 'playwright';
 import axe from 'axe-core';
 import { base } from '../scripts/base.mjs';
+import { ensureDirectionDist } from './direction-dist.mjs';
 import { tools } from '../src/tools.ts';
 import { plannedDocumentTools } from '../src/documents/registry.ts';
 const resultDir = resolve(process.env.D1_QA_DIR ?? 'qa-results/d1'); await mkdir(resultDir,{recursive:true});
@@ -29,7 +30,18 @@ denyProxy.on('connect',(req,socket)=>{network.proxy.push(['CONNECT',req.url]);so
 await new Promise(r=>denyProxy.listen(0,'127.0.0.1',r));
 const proxy={server:'http://127.0.0.1:'+denyProxy.address().port,bypass:'127.0.0.1'};
 const report=[];
-const offlinePaths=['/documents/','/en/documents/','/photo-to-pdf/','/en/photo-to-pdf/','/compress/','/heic-to-jpg/'];
+const offlinePaths=['/','/en/','/photo-to-pdf/','/en/photo-to-pdf/','/compress/','/heic-to-jpg/'];
+function startDistServer(rootDir) {
+  const srv = createServer(async(req,res)=>{
+    const path=new URL(req.url,'http://localhost').pathname;
+    if(!path.startsWith(base))return res.writeHead(404).end();
+    const fp=resolve(rootDir,'./'+decodeURIComponent(path.slice(base.length))+(path.endsWith('/')?'index.html':''));
+    if(!fp.startsWith(rootDir+sep))return res.writeHead(404).end();
+    try { const bytes=await readFile(fp);res.writeHead(200,{'Content-Type':mime[extname(fp)]??'application/octet-stream','Cache-Control':'no-store'}).end(bytes); }
+    catch {res.writeHead(404,{'Content-Type':'text/html'}).end(await readFile(resolve(rootDir,'404.html')));}
+  });
+  return new Promise(r=>srv.listen(0,'127.0.0.1',()=>r({ srv, origin:'http://127.0.0.1:'+srv.address().port })));
+}
 const localResource=value=>value.startsWith(origin+'/')||value.startsWith('blob:'+origin+'/')||value.startsWith('data:');
 function docPath(lang){return lang==='en'?'/en/documents/':'/documents/';}
 function privateAssertions(page){return page.evaluate(()=>({ym:typeof window.ym,csp:!!document.querySelector('meta[http-equiv="Content-Security-Policy"]'),consent:localStorage.getItem('image-tools.analytics-consent.v1')}));}
@@ -135,14 +147,50 @@ try {
       assert(requests.every(r=>r.startsWith(origin+'/')));
     });
     await ctx.close();
-    await record(name,'SW install + no eager new PDF engines + offline direct navigation and PDF export',async()=>{
+    await record(name,'combined SW caches portal only; legacy routes go to network',async()=>{
       const c=await browser.newContext({acceptDownloads:true});const p=await c.newPage();const net=[];c.on('request',r=>net.push(r.url()));
       failurePage=p; observe(c);
-      try{await p.goto(url+'/');await p.waitForFunction(()=>!!navigator.serviceWorker.controller);const cached=await p.evaluate(async()=>{const out=[];for(const key of await caches.keys())for(const req of await(await caches.open(key)).keys())out.push(new URL(req.url).pathname);return out;});
-        for(const rel of offlinePaths)assert.ok(cached.includes(base.slice(0,-1)+rel));assert.ok(!cached.some(path=>path.includes('/pdf-engines/')));assert.ok(!net.some(path=>path.includes('/pdf-engines/')));
-        await c.setOffline(true);for(const rel of offlinePaths){await p.goto(url+rel);if(rel.includes('documents/'))assert.equal(await p.locator('.documents-grid :is(.feat-card, .compact-tile)').count(),14);else await p.locator('#tool-file-input').waitFor({state:'attached'});}
-        await p.goto(url+'/photo-to-pdf/');await p.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/alpha.png'));await p.locator('#compress-start').click();await p.locator('#compress-download').waitFor();
+      try{
+        await p.goto(url+'/');await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
+        const cached=await p.evaluate(async()=>{const out=[];for(const key of await caches.keys())for(const req of await(await caches.open(key)).keys())out.push(new URL(req.url).pathname);return out;});
+        for(const rel of ['/','/en/'])assert.ok(cached.includes(base.slice(0,-1)+rel));
+        for(const legacy of ['/documents/','/photo-to-pdf/','/compress/'])assert.ok(!cached.includes(base.slice(0,-1)+legacy));
+        assert.ok(!cached.some(path=>path.includes('/pdf-engines/')));assert.ok(!net.some(path=>path.includes('/pdf-engines/')));
+        await c.setOffline(true);
+        await p.goto(url+'/');await p.locator('#portal-title').waitFor();
+        await p.goto(url+'/en/');await p.locator('#portal-title').waitFor();
       }finally{await c.close();}
+    });
+    await record(name,'PHOTO SW install + offline direct navigation and PDF export (dist-photo)',async()=>{
+      const photoDir=ensureDirectionDist('photo',base);
+      const { srv, origin: pOrigin }=await startDistServer(photoDir);
+      const pUrl=pOrigin+base.slice(0,-1);
+      const c=await browser.newContext({acceptDownloads:true});const p=await c.newPage();const net=[];c.on('request',r=>net.push(r.url()));
+      failurePage=p; observe(c);
+      try{
+        await p.goto(pUrl+'/');await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
+        const cached=await p.evaluate(async()=>{const out=[];for(const key of await caches.keys())for(const req of await(await caches.open(key)).keys())out.push(new URL(req.url).pathname);return out;});
+        for(const rel of offlinePaths)assert.ok(cached.includes(base.slice(0,-1)+rel), rel);
+        assert.ok(!cached.some(path=>path.includes('/pdf-engines/')));assert.ok(!net.some(path=>path.includes('/pdf-engines/')));
+        await c.setOffline(true);for(const rel of offlinePaths){await p.goto(pUrl+rel);await p.locator(rel==='/'||rel==='/en/'?'#utility-title':'#tool-file-input').waitFor({state:'attached'});}
+        await p.goto(pUrl+'/photo-to-pdf/');await p.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/alpha.png'));await p.locator('#compress-start').click();await p.locator('#compress-download').waitFor();
+      }finally{await c.close();srv.closeAllConnections();await new Promise(r=>srv.close(r));}
+    });
+    await record(name,'DOCUMENTS SW install + offline catalog & tool (dist-documents)',async()=>{
+      const docsDir=ensureDirectionDist('documents',base);
+      const { srv, origin: dOrigin }=await startDistServer(docsDir);
+      const dUrl=dOrigin+base.slice(0,-1);
+      const c=await browser.newContext({acceptDownloads:true});const p=await c.newPage();const net=[];c.on('request',r=>net.push(r.url()));
+      failurePage=p; observe(c);
+      try{
+        await p.goto(dUrl+'/');await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
+        const cached=await p.evaluate(async()=>{const out=[];for(const key of await caches.keys())for(const req of await(await caches.open(key)).keys())out.push(new URL(req.url).pathname);return out;});
+        for(const rel of ['/','/en/','/documents/pdf-merge/'])assert.ok(cached.includes(base.slice(0,-1)+rel), rel);
+        assert.ok(!cached.some(path=>path.includes('/pdf-engines/')));assert.ok(!net.some(path=>path.includes('/pdf-engines/')));
+        await c.setOffline(true);
+        await p.goto(dUrl+'/');assert.equal(await p.locator('.documents-grid :is(.feat-card, .compact-tile)').count(),14);
+        await p.goto(dUrl+'/documents/pdf-merge/');await p.locator('#doc-file-input').waitFor({state:'attached'});
+      }finally{await c.close();srv.closeAllConnections();await new Promise(r=>srv.close(r));}
     });
     await browser.close();
   }

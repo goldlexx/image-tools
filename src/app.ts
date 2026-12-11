@@ -149,6 +149,15 @@ function renderPrivacyDialog(lang: Lang) {
   closeBtn.textContent = t.privacyCloseBtn;
 }
 
+function setHeadingElement(id: string, tag: 'h1' | 'p') {
+  const el = required(id);
+  if (el.tagName.toLowerCase() === tag) return;
+  const next = document.createElement(tag);
+  for (const attr of el.attributes) next.setAttribute(attr.name, attr.value);
+  next.textContent = el.textContent;
+  el.replaceWith(next);
+}
+
 function applyShellLocale(lang: Lang, tool: Tool | undefined, viewKey: string) {
   const t = getLocale(lang);
   document.documentElement.lang = lang;
@@ -157,6 +166,8 @@ function applyShellLocale(lang: Lang, tool: Tool | undefined, viewKey: string) {
   required('skip-link').textContent=t.skipLink;
   syncHeaderLocale(lang,base,'images',tool?.id);
 
+  setHeadingElement('utility-title', viewKey === 'home' ? 'h1' : 'p');
+  setHeadingElement('not-found-title', viewKey === 'not-found' ? 'h1' : 'p');
   required('utility-title').textContent = t.homeH1;
   required('utility-sub').textContent = t.homeSub;
 

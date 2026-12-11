@@ -13,8 +13,18 @@ function fromRelease(response, path) {
   return new Response(response.body, { headers });
 }
 
+function isRedirectResponse(response) {
+  return Boolean(
+    response && (
+      response.type === 'opaqueredirect' ||
+      response.redirected ||
+      (response.status >= 300 && response.status < 400)
+    )
+  );
+}
+
 async function verified(response, path) {
-  if (!response?.ok || response.redirected || response.type === 'opaque') return false;
+  if (!response?.ok || isRedirectResponse(response) || response.type === 'opaque') return false;
   const bytes = await response.arrayBuffer();
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('') === assetHashes[path];
@@ -39,7 +49,13 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const names = await caches.keys();
-    if (!self.registration.installing && !self.registration.waiting) await Promise.all(names.filter(name => name.startsWith(prefix) && name !== cacheName && name !== pdfCacheName).map(name => caches.delete(name)));
+    if (!self.registration.installing && !self.registration.waiting) {
+      await Promise.all(
+        names
+          .filter(name => name.startsWith(prefix) && name !== cacheName && (pdfPaths.size === 0 || name !== pdfCacheName))
+          .map(name => caches.delete(name))
+      );
+    }
     await self.clients.claim();
   })());
 });
@@ -57,6 +73,7 @@ self.addEventListener('fetch', event => {
       const cached = await cache.match(path);
       if (cached && await verified(cached.clone(), path)) return cached;
       const fresh = await fetch(new Request(request, { cache: 'reload' }));
+      if (isRedirectResponse(fresh)) return fresh;
       if (!await verified(fresh.clone(), path)) return Response.error();
       await cache.put(path, fresh.clone());
       return fresh;
@@ -69,8 +86,12 @@ self.addEventListener('fetch', event => {
     const cache = await caches.open(cacheName);
     const cached = await cache.match(key);
     if (cached) return fromRelease(cached, key);
-    // An evicted entry can only be restored with the bytes of this release.
-    const fresh = await fetch(new Request(key, { cache: 'reload' }));
+    // An evicted entry can only be restored with the bytes of this release; pass redirects through untouched.
+    const fetchOptions = request.redirect === 'manual'
+      ? { cache: 'reload', redirect: 'manual' }
+      : { cache: 'reload' };
+    const fresh = await fetch(new Request(key, fetchOptions));
+    if (isRedirectResponse(fresh)) return fresh;
     if (!await verified(fresh.clone(), key)) return Response.error();
     await cache.put(key, fresh.clone());
     return fromRelease(fresh, key);

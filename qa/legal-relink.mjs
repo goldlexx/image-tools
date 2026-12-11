@@ -1,12 +1,13 @@
 // Proof of the source-based recombination route, not a native rebuild claim.
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { readFile,writeFile,readdir,mkdtemp,rename,rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { resolve,extname,sep } from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
-import { base,outDir } from '../scripts/base.mjs';
+import { base } from '../scripts/base.mjs';
+import { ensureDirectionDist } from './direction-dist.mjs';
 
 const wasmPath=resolve('node_modules/libheif-js/libheif-wasm/libheif.wasm');
 const original=await readFile(wasmPath);
@@ -17,12 +18,12 @@ assert(payload.length<128);
 const changed=Buffer.concat([original,Buffer.from([0,payload.length]),payload]); // valid custom section
 assert(WebAssembly.validate(changed));
 const digest=createHash('sha256').update(changed).digest('hex');
-const saved=await mkdtemp(resolve('.qa-relink-')),dist=resolve(outDir),backup=resolve(saved,'original-dist');
-await rename(dist,backup);
+const saved=await mkdtemp(resolve('.qa-relink-')),dist=resolve('dist-photo'),backup=resolve(saved,'original-dist'),hadBackup=existsSync(dist);
+if(hadBackup)await rename(dist,backup);
 let browser,server;
 try{
  await writeFile(wasmPath,changed);
- execFileSync('npm',['run','build'],{stdio:'inherit'});
+ assert.equal(ensureDirectionDist('photo',base),dist);
  const files=await readdir(resolve(dist,'assets'));
  const shipped=[];
  for(const file of files.filter(x=>x.endsWith('.wasm'))){
@@ -63,5 +64,5 @@ try{
  console.log('D7.3 recombination: changed WASM, new hash, actual HEIC-to-JPEG conversion PASS');
 }finally{
  try{await browser?.close();if(server)await new Promise(r=>server.close(r));}
- finally{await writeFile(wasmPath,original);await rm(dist,{recursive:true,force:true});await rename(backup,dist);await rm(saved,{recursive:true,force:true});}
+ finally{await writeFile(wasmPath,original);await rm(dist,{recursive:true,force:true});if(hadBackup)await rename(backup,dist);await rm(saved,{recursive:true,force:true});}
 }

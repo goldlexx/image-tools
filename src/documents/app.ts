@@ -36,6 +36,11 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && !navigator.serviceWo
 
 const workspace=document.querySelector<HTMLElement>('#document-workspace');
 const tool=workspace?.dataset.documentTool;
+if(workspace&&tool&&(isBasicDocumentId(tool)||isExtendedDocumentId(tool)||isSecurityDocumentId(tool)||isOverlayDocumentId(tool))){
+  const loading=document.createElement('p');
+  loading.textContent=en?'Loading workspace…':'Загрузка рабочей области…';
+  workspace.replaceChildren(loading);
+}
 if(workspace&&tool&&isBasicDocumentId(tool)) {
   void import('./basic-workspace.ts').then(({mountBasicDocumentWorkspace})=>mountBasicDocumentWorkspace(workspace,en?'en':'ru',tool)).catch(()=>{workspace.textContent=en?'Unable to load the PDF workspace. Reload or prepare components online.':'Не удалось загрузить рабочую область PDF. Перезагрузите страницу или загрузите компоненты онлайн.';});
 }

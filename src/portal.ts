@@ -18,5 +18,7 @@ bindPortalSearch(lang,base);
 bindToolSearch(()=>lang,base,()=>'portal');
 bindPrivatePrivacy(()=>lang);
 if(import.meta.env.PROD&&'serviceWorker' in navigator){
-  void navigator.serviceWorker.register(base+'sw.js',{scope:base,updateViaCache:'none'}).catch(()=>undefined);
+  void navigator.serviceWorker.register(base+'sw.js',{scope:base,updateViaCache:'none'})
+    .then(registration=>registration.update().catch(()=>undefined))
+    .catch(()=>undefined);
 }

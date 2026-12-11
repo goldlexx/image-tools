@@ -6,12 +6,12 @@ const code=await readFile(new URL('../scripts/sw.template.js',import.meta.url),'
 for(const base of ['/','/image-tools/']){
   const origin='https://tools.goldlexx.ru', version='d1-test', handlers={}, store=new Map(), requested=[];
   const digest=text=>createHash('sha256').update(text).digest('hex');
-  let staticBody='static', engineBody='asset', skipped=false;
+  let staticBody='static', engineBody='asset', skipped=false, customResponse=null;
   const normalize=r=>typeof r==='string'?new URL(r,origin).href:r.url;
   const makeCache=()=>{const items=new Map();return {items,addAll:async rs=>{for(const r of rs){requested.push(normalize(r));items.set(normalize(r),new Response(staticBody));}},match:async r=>items.get(normalize(r))?.clone(),put:async(r,v)=>{items.set(normalize(r),v);}};};
   const caches={open:async k=>{if(!store.has(k))store.set(k,makeCache());return store.get(k);},keys:async()=>[...store.keys()],delete:async k=>store.delete(k)};
   const shell=[base,base+'documents/',base+'en/documents/'];const photo=[base+'assets/photo.js'];const lazy=[base+'pdf-engines/engine/qpdf.wasm'];
-  const globals={caches,crypto:webcrypto,URL,Request:class {constructor(path,options){this.url=normalize(path);this.options=options;}},Response,fetch:async r=>{requested.push(normalize(r));return new Response(engineBody);},self:{registration:{scope:origin+base},location:{origin},skipWaiting:async()=>{skipped=true;},clients:{claim:async()=>{}},addEventListener:(type,fn)=>handlers[type]=fn}};
+  const globals={caches,crypto:webcrypto,URL,Request:class {constructor(path,options){this.url=normalize(path);this.options=options;}},Response,fetch:async r=>{requested.push(normalize(r));return customResponse ?? new Response(engineBody);},self:{registration:{scope:origin+base},location:{origin},skipWaiting:async()=>{skipped=true;},clients:{claim:async()=>{}},addEventListener:(type,fn)=>handlers[type]=fn}};
   vm.runInNewContext(`const version=${JSON.stringify(version)};const shellPrecache=${JSON.stringify(shell)};const photoPrecache=${JSON.stringify(photo)};const pdfLazy=${JSON.stringify(lazy)};const assetHashes=${JSON.stringify(Object.fromEntries([...shell,...photo].map(p=>[p,digest('static')]).concat(lazy.map(p=>[p,digest('asset')]))))};\n`+code,globals);
   const prefix='image-tools-static-'+base+'-';
   await caches.open(prefix+'old');
@@ -27,6 +27,21 @@ for(const base of ['/','/image-tools/']){
   const shellCalls=requested.length;
   assert.equal(await (await fetchEvent(origin+base+'documents', 'GET', 'navigate')).text(),'static');
   assert.equal(requested.length,shellCalls);
+  assert.equal(fetchEvent(origin+base+'compress/', 'GET', 'navigate'), undefined);
+  assert.equal(fetchEvent(origin+base+'photo/', 'GET', 'navigate'), undefined);
+  // Evicted shell entry hitting a redirect must pass redirect through, never Response.error().
+  const shellCache = store.get(prefix+version);
+  shellCache.items.delete(origin+base);
+  customResponse = { ok: false, status: 0, type: 'opaqueredirect', redirected: false, clone() { return this; } };
+  const opaqueRes = await handlers.fetch({ request: { url: origin+base, method: 'GET', mode: 'navigate', redirect: 'manual' }, respondWith: p => { pending = p; } }) || await pending;
+  assert.equal(opaqueRes.type, 'opaqueredirect');
+  assert.equal(shellCache.items.has(origin+base), false);
+  customResponse = { ok: true, status: 200, type: 'basic', redirected: true, url: 'https://photo.goldlexx.ru/', clone() { return this; } };
+  const redirectedRes = await (async () => { let r; handlers.fetch({ request: { url: origin+base, method: 'GET', mode: 'navigate' }, respondWith: p => { r = p; } }); return r; })();
+  assert.equal(redirectedRes.redirected, true);
+  assert.notEqual(redirectedRes.type, 'error');
+  assert.equal(shellCache.items.has(origin+base), false);
+  customResponse = null;
   engineBody='wrong pack';assert.equal((await fetchEvent(origin+lazy[0])).ok,false);engineBody='asset';
   const before=requested.length;assert.equal(await (await fetchEvent(origin+lazy[0])).text(),'asset');assert.equal(requested.length,before+1);
   assert.equal(await (await fetchEvent(origin+lazy[0])).text(),'asset');assert.equal(requested.length,before+1);

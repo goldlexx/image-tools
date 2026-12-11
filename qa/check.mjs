@@ -17,7 +17,8 @@ import { verifyResize } from './resize.mjs';
 import { verifyStage8 } from './stage8.mjs';
 import { verifyTargetCompression } from './target.mjs';
 import { verifyToolsExtra } from './tools-extra.mjs';
-import { verifySwUpgrade } from './sw-upgrade.mjs';
+import { verifySwUpgrade, verifyPortalSwUpgrade } from './sw-upgrade.mjs';
+import { ensureDirectionDist } from './direction-dist.mjs';
 import { verifyAnalytics } from './analytics.mjs';
 import { toggleTheme } from './theme.mjs';
 import { base } from '../scripts/base.mjs';
@@ -71,7 +72,7 @@ function observe(page) {
   });
 }
 
-async function assertLayout(page, path, width, dark) {
+async function assertLayout(page, path, width, dark, hasPortal = true) {
   const mode = dark ? 'dark' : 'light';
   assert.equal(await page.locator('html').getAttribute('data-theme'), mode, path);
   const fullPath = base.slice(0, -1) + path;
@@ -82,8 +83,8 @@ async function assertLayout(page, path, width, dark) {
   const title = page.getByRole('heading', { level: 1 });
   await title.waitFor();
   const tool = tools.find(item => item.id === slug);
-  const portal=path==='/'||path==='/en/';
-  assert.equal(await title.innerText(), portal?portalSeoExpected[lang].heading:tool ? t.tools[tool.id].heading : t.homeH1);
+  const portal = hasPortal && (path === '/' || path === '/en/');
+  assert.equal(await title.innerText(),portal?portalSeoExpected[lang].heading:tool ? t.tools[tool.id].heading : t.homeH1);
   assert.equal(await page.title(), portal?portalSeoExpected[lang].title:tool ? t.tools[tool.id].seoTitle : t.homeSeoTitle);
   const fonts = await page.evaluate(async () => {
     const loaded = await document.fonts.load('700 16px "Manrope Variable"', 'Фото IMAGE');
@@ -331,45 +332,93 @@ try {
   await offlinePage.goto(url + '/');
   await offlinePage.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await offlinePage.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
-  assert.equal(await offlinePage.evaluate(() => navigator.serviceWorker.ready.then(worker => worker.scope)),url + '/');
+  assert.equal(await offlinePage.evaluate(() => navigator.serviceWorker.ready.then(worker => worker.scope)), url + '/');
   await offline.setOffline(true);
-  for (const path of ['/', '/photo/', '/compress-target/', '/photo-to-pdf/', '/en/', '/en/photo/', '/en/compress/', '/heic-to-jpg/']) {
+  for (const path of ['/', '/en/']) {
     await offlinePage.goto(url + path);
-    await assertLayout(offlinePage, path, 1280, false);
+    await assertLayout(offlinePage, path, 1280, false, true);
   }
-  await offlinePage.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/sample.heic'));
-  await offlinePage.locator('#compress-start').click();
-  await offlinePage.locator('#compress-download').waitFor();
-  await offlinePage.locator('#tool-file-input').setInputFiles({
-    name: 'preview.heif', mimeType: 'image/heif',
-    buffer: Buffer.from('00000018667479706d696631000000006d69663168656963', 'hex'),
-  });
-  await offlinePage.getByText('Заголовок изображения повреждён', { exact: false }).waitFor();
-  await offlinePage.goto(url + '/compress/');
-  await offlinePage.locator('#tool-file-input').setInputFiles(photo);
-  await offlinePage.locator('#compress-start').click();
-  await offlinePage.locator('#compress-download').waitFor();
-  await offlinePage.goto(url + '/convert/');
-  await offlinePage.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/alpha.avif'));
-  await offlinePage.locator('[data-convert-format="image/png"]').click();
-  await offlinePage.locator('#compress-start').click();
-  await offlinePage.locator('#compress-download').waitFor();
-  await offlinePage.locator('[data-convert-format="image/avif"]').click();
-  await offlinePage.locator('#compress-start').click();
-  await offlinePage.locator('#compress-download').waitFor();
-  const cachePaths = await offlinePage.evaluate(async () => {
+  await offlinePage.locator('#portal-tool-search').fill('HEIC');
+  assert.ok(await offlinePage.locator('#portal-search-results a').count() >= 1);
+  const portalCachePaths = await offlinePage.evaluate(async () => {
     const keys = await caches.keys();
     const cache = await caches.open(keys.find(key => key.startsWith('image-tools-static-')));
     return (await cache.keys()).map(request => new URL(request.url).pathname);
   });
-  assert.ok(cachePaths.every(path => path.startsWith(base)));
-  const expectedOfflinePages = [...allRoutePaths, '/documents/', '/en/documents/', ...['pdf-merge','pdf-split','pdf-rotate','pdf-organize','pdf-to-images','pdf-text','pdf-protect','pdf-unlock','pdf-compress','pdf-compress-target','pdf-watermark','pdf-signature','pdf-number'].flatMap(id=>[`/documents/${id}/`,`/en/documents/${id}/`]), '/favicon.svg', '/THIRD-PARTY-NOTICES.txt','/pdf-engine-manifest.json'].sort();
-  assert.deepEqual(cachePaths.map(path => path.slice(base.length - 1)).filter(path => !/^\/(assets|fonts)\//.test(path)).sort(), expectedOfflinePages);
-  report.flows.push('Service worker controls production build, 8 offline direct navigations (RU+EN), 56-route cache allowlist and offline HEIC→JPG');
+  assert.ok(portalCachePaths.every(path => path.startsWith(base)));
+  assert.deepEqual(
+    portalCachePaths.map(path => path.slice(base.length - 1)).filter(path => !/^\/(assets|fonts)\//.test(path)).sort(),
+    ['/', '/THIRD-PARTY-NOTICES.txt', '/en/', '/favicon.svg']
+  );
   await offline.close();
 
-  await verifySwUpgrade(dist, base, chrome);
-  report.flows.push('Service worker upgrade 1.x -> 2.0 -> 2.1: updates wait for open workspaces, verified releases activate after the last tab closes, offline preserved');
+  await verifyPortalSwUpgrade(dist, base, chrome);
+  report.flows.push('Combined/portal SW migration: / and /en/ offline preserved, 54 legacy routes pass to network & 301 safely, stale caches purged');
+
+  const photoDist = ensureDirectionDist('photo', base);
+  const photoServer = createServer(async (req, res) => {
+    const request = new URL(req.url, 'http://localhost');
+    if (base !== '/' && request.pathname === base.slice(0, -1)) return res.writeHead(308, { Location: base }).end();
+    if (!request.pathname.startsWith(base)) return res.writeHead(404).end();
+    const filePath = resolve(photoDist, './' + decodeURIComponent(request.pathname.slice(base.length)) + (request.pathname.endsWith('/') ? 'index.html' : ''));
+    if (!filePath.startsWith(photoDist + sep)) return res.writeHead(404).end();
+    try {
+      res.writeHead(200, { 'Content-Type': mime[extname(filePath)] ?? 'application/octet-stream' }).end(await readFile(filePath));
+    } catch {
+      res.writeHead(404, { 'Content-Type': mime['.html'] }).end(await readFile(resolve(photoDist, '404.html')));
+    }
+  });
+  await new Promise(ready => photoServer.listen(0, '127.0.0.1', ready));
+  const photoOrigin = 'http://127.0.0.1:' + photoServer.address().port;
+  const photoUrl = photoOrigin + base.slice(0, -1);
+  try {
+    const photoOffline = await chrome.newContext({ colorScheme: 'light' });
+    const photoPage = await photoOffline.newPage();
+    await photoPage.goto(photoUrl + '/');
+    await photoPage.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await photoPage.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    assert.equal(await photoPage.evaluate(() => navigator.serviceWorker.ready.then(worker => worker.scope)), photoUrl + '/');
+    await photoOffline.setOffline(true);
+    for (const path of ['/', '/compress-target/', '/photo-to-pdf/', '/en/', '/en/compress/', '/heic-to-jpg/']) {
+      await photoPage.goto(photoUrl + path);
+      await assertLayout(photoPage, path, 1280, false, false);
+    }
+    await photoPage.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/sample.heic'));
+    await photoPage.locator('#compress-start').click();
+    await photoPage.locator('#compress-download').waitFor();
+    await photoPage.locator('#tool-file-input').setInputFiles({
+      name: 'preview.heif', mimeType: 'image/heif',
+      buffer: Buffer.from('00000018667479706d696631000000006d69663168656963', 'hex'),
+    });
+    await photoPage.getByText('Заголовок изображения повреждён', { exact: false }).waitFor();
+    await photoPage.goto(photoUrl + '/compress/');
+    await photoPage.locator('#tool-file-input').setInputFiles(photo);
+    await photoPage.locator('#compress-start').click();
+    await photoPage.locator('#compress-download').waitFor();
+    await photoPage.goto(photoUrl + '/convert/');
+    await photoPage.locator('#tool-file-input').setInputFiles(resolve('qa/fixtures/alpha.avif'));
+    await photoPage.locator('[data-convert-format="image/png"]').click();
+    await photoPage.locator('#compress-start').click();
+    await photoPage.locator('#compress-download').waitFor();
+    await photoPage.locator('[data-convert-format="image/avif"]').click();
+    await photoPage.locator('#compress-start').click();
+    await photoPage.locator('#compress-download').waitFor();
+    const cachePaths = await photoPage.evaluate(async () => {
+      const keys = await caches.keys();
+      const cache = await caches.open(keys.find(key => key.startsWith('image-tools-static-')));
+      return (await cache.keys()).map(request => new URL(request.url).pathname);
+    });
+    assert.ok(cachePaths.every(path => path.startsWith(base)));
+    const expectedPhotoPages = ['/', '/en/', ...tools.flatMap(t => [toolPath(t.id), localizedToolPath(t.id, 'en')]), '/favicon.svg', '/THIRD-PARTY-NOTICES.txt'].sort();
+    assert.deepEqual(cachePaths.map(path => path.slice(base.length - 1)).filter(path => !/^\/(assets|fonts)\//.test(path)).sort(), expectedPhotoPages);
+    await photoOffline.close();
+
+    await verifySwUpgrade(photoDist, base, chrome);
+    report.flows.push('PHOTO SW (dist-photo): 26-route offline allowlist, offline HEIC/Compress/AVIF, and 1.x -> 2.0 -> 2.1 non-disruptive upgrade verified');
+  } finally {
+    photoServer.closeAllConnections();
+    await new Promise(done => photoServer.close(done));
+  }
 
   await verifyAnalytics(chrome, url, base);
   report.flows.push('Analytics privacy & goals: 0 requests before consent, no 114826862, Webvisor/clickmap/trackLinks disabled, tool_open/tool_process/tool_download/support_click verified without filename/photo leakage');

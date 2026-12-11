@@ -6,6 +6,7 @@ import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import {chromium,firefox,webkit} from 'playwright';
 import {base} from '../scripts/base.mjs';
+import {ensureDirectionDist} from './direction-dist.mjs';
 const dist=resolve('dist'), dir=resolve('qa-results/a2-1-photo'), fx=resolve('qa-results/a2-1-fixtures');
 await mkdir(dir,{recursive:true});
 const manifest=[],http=[],external=[];
@@ -24,8 +25,18 @@ deny.on('connect',(req,s)=>{external.push(req.url);s.end('HTTP/1.1 502 Bad Gatew
 await new Promise(r=>deny.listen(0,'127.0.0.1',r));
 const proxy={server:'http://127.0.0.1:'+deny.address().port,bypass:'127.0.0.1'};
 const sources=names=>names.map(n=>resolve(fx,n));
-const route=lang=>url+(lang==='en'?'/en':'')+'/photo-to-pdf/';
-const local=u=>u.startsWith(origin+'/')||u.startsWith('blob:'+origin+'/')||u.startsWith('data:');
+const route=(lang,rootUrl=url)=>rootUrl+(lang==='en'?'/en':'')+'/photo-to-pdf/';
+const local=(u,allowedOrigin=origin)=>u.startsWith(allowedOrigin+'/')||u.startsWith('blob:'+allowedOrigin+'/')||u.startsWith('data:');
+function startStaticServer(rootDir){
+ const srv=createServer(async(req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;http.push({method:req.method,url:req.url});
+  if(req.method!=='GET'||!path.startsWith(base))return res.writeHead(404).end();
+  const fp=resolve(rootDir,'./'+decodeURIComponent(path.slice(base.length))+(path.endsWith('/')?'index.html':''));
+  if(!fp.startsWith(rootDir+sep))return res.writeHead(404).end();
+  try{const bytes=await readFile(fp);res.writeHead(200,{'Content-Type':mime[extname(fp)]??'application/octet-stream','Cache-Control':'no-store'}).end(bytes);}catch{res.writeHead(404).end();}
+ });
+ return new Promise(r=>srv.listen(0,'127.0.0.1',()=>r({srv,srvOrigin:'http://127.0.0.1:'+srv.address().port})));
+}
 async function context(b,offline=false,fallback=false){
  const c=await b.newContext({acceptDownloads:true,serviceWorkers:offline?'allow':'block',colorScheme:'light'});
  c.setDefaultTimeout(30000);
@@ -46,8 +57,8 @@ async function context(b,offline=false,fallback=false){
  },{fallback});
  return {c,requests};
 }
-async function open(p,lang='en'){
- await p.goto(route(lang),{waitUntil:'load'});
+async function open(p,lang='en',rootUrl=url){
+ await p.goto(route(lang,rootUrl),{waitUntil:'load'});
  await p.locator('#tool-file-input').waitFor({state:'attached'});
  assert.equal(await p.locator('html').getAttribute('lang'),lang);
  assert.equal(await p.evaluate(()=>typeof window.ym),'undefined');
@@ -73,8 +84,8 @@ async function save(p,name,files,mode='fit'){
  const pdf=name+'.pdf';await writeFile(resolve(dir,pdf),bytes);manifest.push({pdf,sources:files,mode});
 }
 async function fit(p){await p.locator('[data-pdf-format="fit"]').click();}
-async function privacy(p,requests,allowCache=false){
- assert.ok(requests.every(r=>local(r.url)&&r.method==='GET'),JSON.stringify(requests.filter(r=>!local(r.url)||r.method!=='GET')));
+async function privacy(p,requests,allowCache=false,allowedOrigin=origin){
+ assert.ok(requests.every(r=>local(r.url,allowedOrigin)&&r.method==='GET'),JSON.stringify(requests.filter(r=>!local(r.url,allowedOrigin)||r.method!=='GET')));
  const storage=await p.evaluate(async()=>({
   local:Object.keys(localStorage),session:Object.keys(sessionStorage),
   db:typeof indexedDB.databases==='function'?(await indexedDB.databases()).map(x=>x.name):[],
@@ -143,16 +154,19 @@ try{
     const {c,requests}=await context(b,false,true);
     try{const p=await c.newPage(),files=sources(['exif-6.jpg','alpha.webp']);await open(p);await pick(p,files);await fit(p);await run(p);await save(p,'dom-fallback',files);await privacy(p,requests);}
     finally{await c.close();}
+    const photoDist=ensureDirectionDist('photo',base);
+    const {srv:photoServer,srvOrigin:photoOrigin}=await startStaticServer(photoDist);
+    const photoUrl=photoOrigin+base.slice(0,-1);
     const off=await context(b,true);
     try{
-     const p=await off.c.newPage();await open(p);
+     const p=await off.c.newPage();await open(p,'en',photoUrl);
      await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
      await off.c.setOffline(true);
-     await open(p);const files=sources(['metadata.jpg','alpha.png']);await pick(p,files);await fit(p);await run(p);await save(p,'offline',files);
-     await privacy(p,off.requests,true);
+     await open(p,'en',photoUrl);const files=sources(['metadata.jpg','alpha.png']);await pick(p,files);await fit(p);await run(p);await save(p,'offline',files);
+     await privacy(p,off.requests,true,photoOrigin);
      assert.ok(await p.evaluate(async()=>{for(const n of await caches.keys())for(const k of await (await caches.open(n)).keys())if(!k.url.startsWith(location.origin+'/')||k.method!=='GET'||k.url.includes('PRIVATE_')||k.url.includes('metadata.jpg'))return false;return true;}));
-     console.log('PASS A2-1 Chromium offline and DOM fallback');
-    }finally{await off.c.close();}
+     console.log('PASS A2-1 Chromium offline (dist-photo) and DOM fallback');
+    }finally{await off.c.close();photoServer.closeAllConnections();await new Promise(r=>photoServer.close(r));}
    }
   }catch(e){failed++;console.error('FAIL A2-1',name,e.stack??e);}
   finally{await b.close();}

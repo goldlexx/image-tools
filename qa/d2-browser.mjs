@@ -10,10 +10,11 @@ import {resolve,extname,sep} from 'node:path';
 import {chromium,firefox,webkit} from 'playwright';
 import axe from 'axe-core';
 import {base} from '../scripts/base.mjs';
+import {ensureDirectionDist} from './direction-dist.mjs';
 import {basicDocumentIds,plannedDocumentTools,documentToolPath} from '../src/documents/registry.ts';
 import {approvedPdfAssets,sha256} from '../scripts/pdf-assets.mjs';
 const dir=resolve(process.env.D2_BROWSER_RESULTS??'qa-results/d2-browser');await mkdir(dir,{recursive:true});
-const dist=resolve('dist'),fixtureDir=resolve(process.env.D2_P1_FIXTURES??'qa/fixtures/d2-p1');
+const dist=ensureDirectionDist('documents',base),fixtureDir=resolve(process.env.D2_P1_FIXTURES??'qa/fixtures/d2-p1');
 const expected=JSON.parse(await readFile('qa/fixtures/d2-p1/SHA256.json','utf8'));const fixture=name=>resolve(fixtureDir,name);
 for(const name of ['rich.pdf','small.pdf','pages.pdf','signed.pdf','input-encrypted.pdf','recoverable.pdf','damaged.pdf'])assert.equal(sha256(await readFile(fixture(name))),expected[name]);
 const activations=new EventEmitter();
@@ -74,8 +75,8 @@ async function inspect(page,bytes){return page.evaluate(async({data,base})=>{
  },{data:Array.from(bytes),base});}
 function zipEntries(buffer){let offset=0;const out=[];while(offset+30<=buffer.length&&buffer.readUInt32LE(offset)===0x04034b50){assert.equal(buffer.readUInt16LE(offset+8),0);const size=buffer.readUInt32LE(offset+18),n=buffer.readUInt16LE(offset+26),extra=buffer.readUInt16LE(offset+28);const start=offset+30+n+extra;out.push({name:buffer.subarray(offset+30,offset+30+n).toString('utf8'),bytes:buffer.subarray(start,start+size)});offset=start+size;}assert.equal(buffer.readUInt32LE(offset),0x02014b50);return out;}
 try{
- await record('build complete, approved assets, 56 sitemap URLs and no unfinished routes',async()=>{
-  const sitemap=await(await fetch(root+'sitemap.xml')).text();assert.equal((sitemap.match(/<loc>/g)??[]).length,56);
+ await record('build complete, approved assets, 28 documents sitemap URLs and no unfinished routes',async()=>{
+  const sitemap=await(await fetch(root+'sitemap.xml')).text();assert.equal((sitemap.match(/<loc>/g)??[]).length,28);
   for(const lang of ['ru','en']){for(const id of basicDocumentIds){const html=await(await fetch(route(id,lang))).text();assert(html.includes(`data-document-tool="${id}"`));assert(html.includes('Content-Security-Policy'));assert(sitemap.includes(documentToolPath(id,lang)));}for(const t of plannedDocumentTools){assert.equal((await fetch(prefix+documentToolPath(t.id,lang))).status,404);assert(!sitemap.includes(documentToolPath(t.id,lang)));}}
   const manifest=JSON.parse(await readFile(resolve(dist,'pdf-engine-manifest.json'),'utf8'));assert.deepEqual([...manifest].sort(),Object.keys(approvedPdfAssets).sort());for(const path of manifest)assert.equal(sha256(await readFile(resolve(dist,'pdf-engines',path))),approvedPdfAssets[path]);
   const sw=await readFile(resolve(dist,'sw.js'),'utf8');for(const name of ['shellPrecache','photoPrecache'])assert(!JSON.parse(new RegExp('^const '+name+' = (\\[.*\\]);$','m').exec(sw)[1]).some(x=>x.includes('/pdf-engines/')));assert.match(sw,/const pdfPackVersion = "[0-9a-f]{16}"/);
@@ -108,7 +109,7 @@ try{
    page=await ctx.newPage();const pageErrors=[];page.on('pageerror',e=>pageErrors.push(String(e)));
    await record('lazy engine loading on image/catalog and empty document pages',async()=>{
     const start=requests.length;assert.equal((await page.goto(root)).status(),200);await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
-    for(const url of [root+'compress/',root+'documents/',route('pdf-merge'),route('pdf-split'),route('pdf-rotate')]){assert.equal((await page.goto(url)).status(),200);if(url.endsWith('/compress/'))await page.locator('#tool-file-input').waitFor({state:'attached'});if(url===root+'documents/')await page.evaluate(()=>localStorage.setItem('image-tools.analytics-consent.v1','allowed'));if(url.includes('pdf-'))await sel(page,'input').waitFor({state:'attached'});}
+    for(const url of [root,root+'en/',route('pdf-merge'),route('pdf-split'),route('pdf-rotate')]){assert.equal((await page.goto(url)).status(),200);if(url===root)await page.evaluate(()=>localStorage.setItem('image-tools.analytics-consent.v1','allowed'));if(url.includes('pdf-'))await sel(page,'input').waitFor({state:'attached'});}
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);assert(!requests.slice(start).some(r=>r.url.includes('/pdf-engines/')));
     const cached=await page.evaluate(async()=>{const out=[];for(const k of await caches.keys())out.push(...(await(await caches.open(k)).keys()).map(x=>x.url));return out;});assert(!cached.some(x=>x.includes('/pdf-engines/')));
    },page);
@@ -222,7 +223,7 @@ try{
       assert.equal((await download(page,sel(page,'results').locator('.doc-result'))).bytes.subarray(0,5).toString(),'%PDF-');
      }finally{await ctx.setOffline(false);}
     }else{
-     await page.goto(root+'en/documents/');
+     await page.goto(root+'en/');
      await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
      await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
      try{

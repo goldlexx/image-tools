@@ -9,10 +9,11 @@ import {chromium,firefox,webkit} from 'playwright';
 import axe from 'axe-core';
 import { PDFDocument } from 'pdf-lib';
 import {base} from '../scripts/base.mjs';
+import {ensureDirectionDist} from './direction-dist.mjs';
 import {activeDocumentIds,securityDocumentIds,plannedDocumentTools,documentToolPath} from '../src/documents/registry.ts';
 import {approvedPdfAssets,sha256} from '../scripts/pdf-assets.mjs';
 const out=resolve(process.env.D4_BROWSER_RESULTS??'qa-results/d4-browser');await mkdir(out,{recursive:true});
-const dist=resolve('dist'),fixture=name=>resolve('qa/fixtures',name),checks=[],requests=[],serverRequests=[],external=[],versions={};let release=1,phase="setup";
+const dist=ensureDirectionDist('documents',base),fixture=name=>resolve('qa/fixtures',name),checks=[],requests=[],serverRequests=[],external=[],versions={};let release=1,phase="setup";
 const updates=swUpdateProbe(base,"d4");
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.wasm':'application/wasm','.woff2':'font/woff2','.txt':'text/plain; charset=utf-8','.xml':'application/xml','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.bcmap':'application/octet-stream'};
 const server=createServer(async(req,res)=>{serverRequests.push({phase,method:req.method,url:req.url,body:!!req.headers['content-length']});try{const url=new URL(req.url,'http://127.0.0.1'),path=url.pathname;if(req.method!=='GET'||!path.startsWith(base))return res.writeHead(404).end();if(updates.respond(url,res))return;const target=resolve(dist,'./'+decodeURIComponent(path.slice(base.length))+(path.endsWith('/')?'index.html':''));if(!target.startsWith(dist+sep))return res.writeHead(404).end();let data=await readFile(target);if(path===base+"sw.js")data=updates.decorate(data,release);res.writeHead(200,{'Content-Type':mime[extname(target)]??'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-QA-Release':String(release)}).end(data);}catch{res.writeHead(404).end();}});
@@ -34,7 +35,7 @@ async function download(page,button){const [d]=await Promise.all([page.waitForEv
 const result=page=>sel(page,'results').locator('button').first();
 const password='QA-Привет-🔐-12345';
 try{
- await record('static','56 sitemap URLs, active and planned routes, engine hashes',async()=>{const sitemap=await(await fetch(root+'sitemap.xml')).text();assert.equal((sitemap.match(/<loc>/g)??[]).length,56);for(const lang of ['ru','en']){for(const id of activeDocumentIds){const r=await fetch(route(id,lang));assert.equal(r.status,200);assert((await r.text()).includes('Content-Security-Policy'));assert(sitemap.includes(documentToolPath(id,lang)));}for(const t of plannedDocumentTools){assert.equal((await fetch(route(t.id,lang))).status,404);assert(!sitemap.includes(documentToolPath(t.id,lang)));}}for(const [f,h] of Object.entries(approvedPdfAssets))assert.equal(sha256(await readFile(resolve(dist,'pdf-engines',f))),h);});
+ await record('static','28 documents sitemap URLs, active and planned routes, engine hashes',async()=>{const sitemap=await(await fetch(root+'sitemap.xml')).text();assert.equal((sitemap.match(/<loc>/g)??[]).length,28);for(const lang of ['ru','en']){for(const id of activeDocumentIds){const r=await fetch(route(id,lang));assert.equal(r.status,200);assert((await r.text()).includes('Content-Security-Policy'));assert(sitemap.includes(documentToolPath(id,lang)));}for(const t of plannedDocumentTools){assert.equal((await fetch(route(t.id,lang))).status,404);assert(!sitemap.includes(documentToolPath(t.id,lang)));}}for(const [f,h] of Object.entries(approvedPdfAssets))assert.equal(sha256(await readFile(resolve(dist,'pdf-engines',f))),h);});
  for(const [name,type] of Object.entries({chromium,firefox,webkit})){
   if(process.env.D4_BROWSER&&name!==process.env.D4_BROWSER)continue;
   let browser,ctx;release=1;try{

@@ -9,10 +9,11 @@ import axe from 'axe-core';
 import {PDFDocument} from 'pdf-lib';
 import {makeOverlayFixture} from './d5-fixture.mjs';
 import {base} from '../scripts/base.mjs';
+import {ensureDirectionDist} from './direction-dist.mjs';
 import {overlayDocumentIds,documentToolPath} from '../src/documents/registry.ts';
 
 const out=resolve('qa-results/d5-browser');await mkdir(out,{recursive:true});
-const dist=resolve('dist'),checks=[],requests=[],external=[],geometry=Buffer.from(await makeOverlayFixture());
+const dist=ensureDirectionDist('documents',base),checks=[],requests=[],external=[],geometry=Buffer.from(await makeOverlayFixture());
 let release=1;
 const activations=new EventEmitter();
 const updateOnly=process.env.D5_UPDATE_ONLY==='1';
@@ -52,7 +53,7 @@ async function pagePreview(page,index){
  await sel(page,'preview-page').selectOption(String(index));await page.waitForFunction(()=>document.querySelector('[data-doc-cancel]').disabled&&document.querySelector('[data-doc-preview-canvas]').width>0,null,{timeout:55000});assert.equal(await sel(page,'error').innerText(),'');
 }
 try{
- await record('static','56 URLs and 14 document cards',async()=>{const sitemap=await(await fetch(root+'sitemap.xml')).text();assert.equal((sitemap.match(/<loc>/g)??[]).length,56);for(const lang of ['ru','en'])for(const id of overlayDocumentIds){assert(sitemap.includes(documentToolPath(id,lang)));assert.equal((await fetch(route(id,lang))).status,200);}});
+ await record('static','28 documents URLs and 14 document cards',async()=>{const sitemap=await(await fetch(root+'sitemap.xml')).text();assert.equal((sitemap.match(/<loc>/g)??[]).length,28);for(const lang of ['ru','en'])for(const id of overlayDocumentIds){assert(sitemap.includes(documentToolPath(id,lang)));assert.equal((await fetch(route(id,lang))).status,200);}});
  for(const [name,type] of Object.entries({chromium,firefox,webkit})){
   if(process.env.D5_BROWSER&&process.env.D5_BROWSER!==name)continue;let browser,ctx;release=1;
   try{

@@ -86,6 +86,11 @@ function renderToolSsr(tool, lang) {
     </div>`;
 }
 
+function demoteHeading(html, id) {
+  const pattern = new RegExp(`<h1([^>]*\\bid="${id}"[^>]*)>([\\s\\S]*?)<\\/h1>`, 'i');
+  return html.replace(pattern, '<p$1>$2</p>');
+}
+
 function applyLocaleToShell(html, lang, tool, isNotFound = false) {
   const t = getLocale(lang);
   let out = html.replace(/<html lang="[^"]*"/i, `<html lang="${lang}"`);
@@ -114,11 +119,13 @@ function applyLocaleToShell(html, lang, tool, isNotFound = false) {
   out = renderHomeSections(out, lang);
 
   if (tool && !isNotFound) {
+    out = demoteHeading(demoteHeading(out, 'utility-title'), 'not-found-title');
     out = out
       .replace('<section id="view-home" ', '<section id="view-home" hidden ')
       .replace('<section id="view-tool" aria-labelledby="tool-title" hidden></section>',
         `<section id="view-tool" aria-labelledby="tool-title">${renderToolSsr(tool, lang)}</section>`);
   } else if (isNotFound) {
+    out = demoteHeading(out, 'utility-title');
     out = out
       .replace('<section id="view-home" ', '<section id="view-home" hidden ')
       .replace('<section id="view-not-found" ', '<section id="view-not-found" ');
@@ -126,6 +133,8 @@ function applyLocaleToShell(html, lang, tool, isNotFound = false) {
       /(<section id="view-not-found"[^>]*)\shidden/i,
       '$1',
     );
+  } else {
+    out = demoteHeading(out, 'not-found-title');
   }
   return out;
 }
@@ -261,7 +270,8 @@ if (includePhotos) for (const lang of ['ru', 'en']) {
   const homeRelDir = directionPath('images',lang).slice(1);
   if (homeRelDir) await mkdir(new URL(homeRelDir, dist), { recursive: true });
   await writeFile(new URL(homeRelDir + 'index.html', dist), buildPageHtml(cleanShell, lang, undefined, false));
-  precache.set(homeUrlPath, homeRelDir + 'index.html');
+  // Combined portal builds keep legacy HTML on disk/sitemap for now, but must not Cache-First precache them.
+  if (!includePortal) precache.set(homeUrlPath, homeRelDir + 'index.html');
   sitemapEntries.push({ id: 'home', lang, urlPath: homeUrlPath });
 
   for (const tool of tools) {
@@ -269,17 +279,19 @@ if (includePhotos) for (const lang of ['ru', 'en']) {
     const relDir = (lang === 'en' ? 'en/' : '') + tool.id + '/';
     await mkdir(new URL(relDir, dist), { recursive: true });
     await writeFile(new URL(relDir + 'index.html', dist), buildPageHtml(cleanShell, lang, tool, false));
-    precache.set(toolUrlPath, relDir + 'index.html');
+    if (!includePortal) precache.set(toolUrlPath, relDir + 'index.html');
     sitemapEntries.push({ id: tool.id, lang, urlPath: toolUrlPath });
   }
 }
+
+const verification = { google: googleVerification, yandex: yandexVerification };
 
 if (includePortal) {
   const template=await readFile(new URL('portal.html',dist),'utf8');
   for(const lang of ['ru','en']){
     const path=directionPath('portal',lang),relDir=path.slice(1);
     if(relDir)await mkdir(new URL(relDir,dist),{recursive:true});
-    await writeFile(new URL(relDir+'index.html',dist),renderPortal(template,lang,base,origin));
+    await writeFile(new URL(relDir+'index.html',dist),renderPortal(template,lang,base,origin,verification));
     precache.set(base+relDir,relDir+'index.html');
     sitemapEntries.push({id:'portal',lang,urlPath:base.slice(0,-1)+path});
   }
@@ -292,10 +304,10 @@ if (includeDocuments) {
     const relDir = home.slice(1);
     const urlPath = base.slice(0, -1) + home;
     await mkdir(new URL(relDir, dist), { recursive: true });
-    const html = renderDocumentHtml(documentsTemplate, lang, base, origin);
+    const html = renderDocumentHtml(documentsTemplate, lang, base, origin, undefined, verification);
     if (!html.includes('Content-Security-Policy') || !html.includes('documents-tools-heading')) throw new Error('Document template markers missing');
     await writeFile(new URL(relDir + 'index.html', dist), html);
-    precache.set(urlPath, relDir + 'index.html');
+    if (!includePortal) precache.set(urlPath, relDir + 'index.html');
     sitemapEntries.push({ id: 'documents', lang, urlPath });
     for (const tool of activeDocumentTools) {
       const id=tool.id; if(!isActiveDocumentId(id)) throw new Error('Invalid public PDF route');
@@ -303,16 +315,74 @@ if (includeDocuments) {
       const path=base.slice(0,-1)+toolPath;
       const dir=toolPath.slice(1);
       await mkdir(new URL(dir,dist),{recursive:true});
-      const html=renderDocumentHtml(documentsTemplate,lang,base,origin,id);
+      const html=renderDocumentHtml(documentsTemplate,lang,base,origin,id,verification);
       if(!html.includes('Content-Security-Policy')||!html.includes(`data-document-tool="${id}"`))throw new Error('Document tool template markers missing');
       await writeFile(new URL(dir+'index.html',dist),html);
-      precache.set(path,dir+'index.html');sitemapEntries.push({id,lang,urlPath:path});
+      if (!includePortal) precache.set(path,dir+'index.html');
+      sitemapEntries.push({id,lang,urlPath:path});
     }
   }
   await rm(new URL('documents.html', dist));
 }
-const notFound = includePhotos ? buildPageHtml(cleanShell, 'ru', undefined, true)
-  : '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="robots" content="noindex"><title>404</title><h1>Страница не найдена</h1><a href="'+base.slice(0,-1)+directionPath(includePortal?'portal':'documents','ru')+'">'+(includePortal?'GOLDLEXX TOOLS':'Документы')+'</a></html>';
+const manifest = JSON.parse(await readFile(new URL('.vite/manifest.json', dist), 'utf8'));
+const eagerAssets = new Set();
+const seen = new Set();
+function visit(key) {
+  if (seen.has(key)) return;
+  seen.add(key);
+  const chunk = manifest[key];
+  if (!chunk) throw new Error('Missing Vite manifest entry: ' + key);
+  if (chunk.file) eagerAssets.add(chunk.file);
+  for (const item of [...(chunk.css ?? []), ...(chunk.assets ?? [])]) eagerAssets.add(item);
+  for (const imported of chunk.imports ?? []) visit(imported);
+}
+for (const [key, chunk] of Object.entries(manifest)) if (chunk.isEntry) visit(key);
+
+function renderStandaloneNotFound() {
+  const brand = includePortal ? 'GOLDLEXX TOOLS' : 'DOCUMENT TOOLS';
+  const dirKey = includePortal ? 'portal' : 'documents';
+  const ruHref = base.slice(0, -1) + directionPath(dirKey, 'ru');
+  const enHref = base.slice(0, -1) + directionPath(dirKey, 'en');
+  const cssLinks = [...eagerAssets]
+    .filter(asset => asset.endsWith('.css'))
+    .map(asset => `<link rel="stylesheet" href="${escapeHtml(base + asset)}">`)
+    .join('\n  ');
+  const privacyMeta = includePortal ? '' : `\n  ${documentPrivacyHead}`;
+  return `<!doctype html>
+<html lang="ru" data-direction="${includePortal ? 'portal' : 'documents'}" data-theme="light">
+<head>
+  <meta charset="UTF-8">${privacyMeta}
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex,nofollow">
+  <title>404 — Страница не найдена / Page not found · ${brand}</title>
+  <link rel="icon" type="image/svg+xml" href="${escapeHtml(base)}favicon.svg">
+  ${cssLinks}
+</head>
+<body>
+  <header class="site-header ecosystem-header">
+    <div class="container site-header__inner">
+      <a href="${escapeHtml(ruHref)}" class="brand">
+        <span class="brand__symbol">${icon('layers', 20)}</span>
+        <span class="brand__name">GOLDLEXX TOOLS</span>
+      </a>
+    </div>
+  </header>
+  <main class="main-shell" id="main-content">
+    <section class="container ws-body" aria-labelledby="not-found-title">
+      <h1 id="not-found-title">Страница не найдена · Page not found</h1>
+      <p>Проверьте адрес или вернитесь на главную страницу.</p>
+      <p lang="en">Check the URL or return to the home page.</p>
+      <p>
+        <a class="btn btn--primary" href="${escapeHtml(ruHref)}">${includePortal ? 'На главную (RU)' : 'К документам (RU)'}</a>
+        <a class="btn btn--secondary" href="${escapeHtml(enHref)}">${includePortal ? 'Home (EN)' : 'Documents (EN)'}</a>
+      </p>
+    </section>
+  </main>
+</body>
+</html>`;
+}
+
+const notFound = includePhotos ? buildPageHtml(cleanShell, 'ru', undefined, true) : renderStandaloneNotFound();
 await writeFile(new URL('404.html', dist), notFound);
 
 const robotsTxt = `User-agent: *\nAllow: /\n\nSitemap: ${origin}${base}sitemap.xml\n`;
@@ -353,32 +423,20 @@ for (const staticFile of ['favicon.svg', 'THIRD-PARTY-NOTICES.txt']) {
 // codecs remain in the legacy photo group. Newly staged PDF engines are separate.
 if (includeDocuments) {
   await writeFile(new URL('pdf-engine-manifest.json',dist),JSON.stringify(verifiedEngines));
-  precache.set(base+'pdf-engine-manifest.json','pdf-engine-manifest.json');
+  if (!includePortal) precache.set(base+'pdf-engine-manifest.json','pdf-engine-manifest.json');
 }
 const shellPrecache = new Map(precache);
 const photoPrecache = new Map();
-const manifest = JSON.parse(await readFile(new URL('.vite/manifest.json', dist), 'utf8'));
-const eagerAssets = new Set();
-const seen = new Set();
-function visit(key) {
-  if (seen.has(key)) return;
-  seen.add(key);
-  const chunk = manifest[key];
-  if (!chunk) throw new Error('Missing Vite manifest entry: ' + key);
-  if (chunk.file) eagerAssets.add(chunk.file);
-  for (const item of [...(chunk.css ?? []), ...(chunk.assets ?? [])]) eagerAssets.add(item);
-  for (const imported of chunk.imports ?? []) visit(imported);
-}
-for (const [key, chunk] of Object.entries(manifest)) if (chunk.isEntry) visit(key);
 for (const folder of ['assets', 'fonts']) {
   for (const name of (await readdir(new URL(folder + '/', dist))).sort()) {
     if (!/\.(css|js|wasm|woff2)$/.test(name)) continue;
     const path = folder + '/' + name;
-    (folder === 'fonts' || eagerAssets.has(path) ? shellPrecache : photoPrecache).set(base + path, path);
+    if (folder === 'fonts' || eagerAssets.has(path)) shellPrecache.set(base + path, path);
+    else if (!includePortal) photoPrecache.set(base + path, path);
   }
 }
 await rm(new URL('.vite/', dist), { recursive: true, force: true });
-const pdfLazy = new Map(verifiedEngines.map(file => [base + 'pdf-engines/' + file, 'pdf-engines/' + file]));
+const pdfLazy = new Map(includePortal ? [] : verifiedEngines.map(file => [base + 'pdf-engines/' + file, 'pdf-engines/' + file]));
 const worker = await readFile(new URL('./sw.template.js', import.meta.url), 'utf8');
 // Keep an identical approved pack available across HTML/CSS/JS-only updates.
 const packHash=createHash('sha256');

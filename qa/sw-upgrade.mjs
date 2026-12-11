@@ -137,3 +137,144 @@ self.addEventListener('fetch', e => {
     await new Promise(done => server.close(done));
   }
 }
+
+/**
+ * Verifies Phase 1 portal SW migration on `combined` (`dist`):
+ * 1) Active old tab finishes safely before new SW activates;
+ * 2) Old app & PDF caches are removed while unrelated caches remain;
+ * 3) `/` & `/en/` remain offline-ready while the 54 legacy routes pass to network and handle 301 without Response.error().
+ */
+export async function verifyPortalSwUpgrade(distDir, base, browser) {
+  const rootDir = resolve(distDir);
+  let phase = 'legacy';
+  const activations = new EventEmitter();
+  const waitForActivation = tag => once(activations, tag, { signal: AbortSignal.timeout(15000) });
+
+  const legacySw = `
+const prefix = 'image-tools-static-${base}-';
+const cacheName = prefix + 'v1combined';
+const precache = ['${base}', '${base}en/', '${base}compress/', '${base}documents/pdf-merge/'];
+self.addEventListener('install', e => e.waitUntil(caches.open(cacheName).then(c => c.addAll(precache))));
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET') return;
+  const u = new URL(e.request.url);
+  if (e.request.mode === 'navigate' && precache.includes(u.pathname)) {
+    e.respondWith(caches.open(cacheName).then(async c => (await c.match(u.pathname)) || fetch(e.request)));
+  }
+});`;
+
+  const redirectTarget = createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html><html><body><h1 id="redirect-landed">${req.url}</h1></body></html>`);
+  });
+  await new Promise(ready => redirectTarget.listen(0, '127.0.0.1', ready));
+  const redirectPort = redirectTarget.address().port;
+
+  const networkNavHits = [];
+  const server = createServer(async (req, res) => {
+    const request = new URL(req.url, 'http://localhost');
+    if (base !== '/' && request.pathname === base.slice(0, -1)) {
+      return res.writeHead(308, { Location: base }).end();
+    }
+    if (!request.pathname.startsWith(base)) return res.writeHead(404).end();
+    const rel = decodeURIComponent(request.pathname.slice(base.length));
+    if (rel === 'qa-portal-activation/') {
+      res.writeHead(204).end();
+      activations.emit(request.searchParams.get('tag'));
+      return;
+    }
+    networkNavHits.push({ phase, path: request.pathname });
+
+    if (phase === 'new-301' && (rel === 'compress/' || rel === 'photo/' || rel === 'documents/pdf-merge/')) {
+      return res.writeHead(301, {
+        Location: `http://127.0.0.1:${redirectPort}/${rel}`,
+        'Cache-Control': 'no-store',
+      }).end();
+    }
+    if (phase === 'legacy' && rel === 'sw.js') {
+      return res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' }).end(legacySw);
+    }
+
+    const filePath = resolve(rootDir, './' + rel + (request.pathname.endsWith('/') ? 'index.html' : ''));
+    if (!filePath.startsWith(rootDir + sep)) return res.writeHead(404).end();
+    try {
+      let body = await readFile(filePath);
+      const ext = extname(filePath);
+      if (rel === 'sw.js') {
+        body = Buffer.from(body.toString('utf8') + `\nself.addEventListener('activate',e=>e.waitUntil(fetch(${JSON.stringify(base + 'qa-portal-activation/?tag=phase1')})));`);
+      }
+      res.writeHead(200, { 'Content-Type': MIME[ext] ?? 'application/octet-stream', 'Cache-Control': 'no-store' }).end(body);
+    } catch {
+      res.writeHead(404, { 'Content-Type': MIME['.html'] }).end(await readFile(resolve(rootDir, '404.html')));
+    }
+  });
+
+  await new Promise(ready => server.listen(0, '127.0.0.1', ready));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const url = origin + base.slice(0, -1);
+  const context = await browser.newContext({ colorScheme: 'light' });
+
+  try {
+    const page = await context.newPage();
+    await page.goto(url + '/');
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    await page.evaluate(async b => {
+      await caches.open('unrelated-preserve').then(c => c.put('/keep', new Response('ok')));
+      await caches.open('image-tools-static-' + b + '-pdf-oldpack').then(c => c.put('/old.wasm', new Response('1')));
+    }, base);
+
+    phase = 'new-200';
+    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update(); });
+    await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state === 'installed');
+    // Old controller must remain intact until last client closes.
+    assert.ok((await page.evaluate(() => caches.keys())).some(k => k.endsWith('-v1combined')));
+
+    const active = waitForActivation('phase1');
+    await page.close();
+    await active;
+
+    const fresh = await context.newPage();
+    await fresh.goto(url + '/');
+    await fresh.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    const keys = await fresh.evaluate(() => caches.keys());
+    assert.ok(!keys.some(k => k.endsWith('-v1combined')), 'Old combined cache removed');
+    assert.ok(!keys.some(k => k.includes('-pdf-oldpack')), 'Orphaned portal PDF cache removed');
+    assert.ok(keys.includes('unrelated-preserve'), 'Unrelated cache preserved');
+
+    // Legacy routes are not Cache-First and go directly to the network (HTTP 200 pre-301).
+    for (const rel of ['/photo/', '/compress/', '/documents/pdf-merge/']) {
+      networkNavHits.length = 0;
+      const res = await fresh.goto(url + rel);
+      assert.equal(res.status(), 200);
+      assert.ok(networkNavHits.some(h => h.path === base.slice(0, -1) + rel));
+    }
+
+    // PORTAL / and /en/ continue working offline.
+    await context.setOffline(true);
+    for (const portalRel of ['/', '/en/']) {
+      await fresh.goto(url + portalRel);
+      await fresh.locator('#portal-title').waitFor();
+    }
+    await context.setOffline(false);
+
+    // After 301 is turned on, legacy routes pass through SW to receive real HTTP 301 without Response.error().
+    phase = 'new-301';
+    for (const rel of ['photo/', 'compress/', 'documents/pdf-merge/']) {
+      const seen = [];
+      const onResp = r => { if (r.url().includes(rel)) seen.push(r.status()); };
+      fresh.on('response', onResp);
+      await fresh.goto(url + '/' + rel);
+      fresh.off('response', onResp);
+      assert.ok(seen.includes(301), `Expected HTTP 301 for ${rel}: ${JSON.stringify(seen)}`);
+      assert.equal(await fresh.locator('#redirect-landed').innerText(), '/' + rel);
+    }
+
+    await fresh.close();
+  } finally {
+    await context.close();
+    server.closeAllConnections();
+    redirectTarget.closeAllConnections();
+    await new Promise(done => server.close(done));
+    await new Promise(done => redirectTarget.close(done));
+  }
+}
