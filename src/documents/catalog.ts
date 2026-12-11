@@ -11,10 +11,14 @@ import { documentPrivacyHead } from './privacy.ts';
 export const documentCopy = {
   ru: { section: 'Разделы инструментов', images: 'Фото', documents: 'Документы', title: 'Инструменты для документов в браузере',
     description: 'Создавайте PDF бесплатно и без регистрации. Файлы остаются на вашем устройстве.',
+    seoDescription: 'Бесплатные PDF-инструменты в браузере: объединение, разделение, сжатие, поворот, защита паролем, подпись и водяные знаки локально на устройстве.',
+    ogImageAlt: 'DOCUMENT TOOLS — локальные инструменты для работы с PDF в браузере без загрузки на сервер',
     available: 'Доступные инструменты', open: 'Открыть инструмент', privacy: 'Документы не отправляются на сервер. Аналитика отключена.',
     more: 'Новые PDF-инструменты появятся после проверки качества и безопасности.', licenses: 'Лицензии', skip: 'Перейти к инструментам', language: 'Выбор языка', light: 'Переключить на светлую тему', dark: 'Переключить на тёмную тему' },
   en: { section: 'Tool sections', images: 'Images', documents: 'Documents', title: 'Document tools in your browser',
     description: 'Create PDFs for free, without registration. Files stay on your device.',
+    seoDescription: 'Free browser PDF tools: merge, split, compress, rotate, protect with a password, sign, number, and watermark documents locally on your device.',
+    ogImageAlt: 'DOCUMENT TOOLS — client-side PDF tools running locally in your browser without uploads',
     available: 'Available tools', open: 'Open tool', privacy: 'Documents are not uploaded. Analytics is disabled.',
     more: 'New PDF tools will be added after quality and security checks.', licenses: 'Licenses', skip: 'Skip to tools', language: 'Choose language', light: 'Switch to light theme', dark: 'Switch to dark theme' },
 } as const;
@@ -110,13 +114,84 @@ export function catalogContent(lang:Lang,base:string){
     catalogSections(items,documentCatalogIds,documentCatalogLabels(lang))+
     '<div class="privacy-bar"><span class="privacy-bar__icon">'+icon('shield')+'</span><p>'+esc(t.privacy)+'</p></div><section class="u-faq home-faq" id="home-faq" aria-labelledby="home-faq-title">'+faqBody(locale.faqTitle,documentFaq[lang],'home-faq-title')+'</section></div>';
 }
-export function renderDocumentHtml(template: string, lang: Lang, base: string, origin: string, tool?: ActiveDocumentId) {
+export interface DocumentVerification {
+  google?: string;
+  yandex?: string;
+}
+
+export function renderDocumentHtml(template: string, lang: Lang, base: string, origin: string, tool?: ActiveDocumentId, verification: DocumentVerification = {}) {
   const t = documentCopy[lang], prefix = base.slice(0, -1);
   const path = (l: Lang) => tool ? documentToolPath(tool,l) : directionPath('documents',l);
   const ru = origin + prefix + path('ru'), en = origin + prefix + path('en');
   const copy = tool ? basicCopy[lang][tool] : t;
+  const seoTitle = `${copy.title} — DOCUMENT TOOLS`;
+  const seoDesc = copy.seoDescription;
   const canonical = lang === 'ru' ? ru : en;
-  const head = `<title>${esc(copy.title)} — DOCUMENT TOOLS</title><meta name="description" content="${esc(copy.description)}"><meta name="robots" content="index,follow"><link rel="canonical" href="${esc(canonical)}"><link rel="alternate" hreflang="ru" href="${esc(ru)}"><link rel="alternate" hreflang="en" href="${esc(en)}"><link rel="alternate" hreflang="x-default" href="${esc(ru)}">`;
+  const ogImage = `${origin}${base}og-docs-${lang}.png`;
+  const google = verification.google?.trim(), yandex = verification.yandex?.trim();
+  const verificationMeta = [
+    google ? `<meta name="google-site-verification" content="${esc(google)}">` : '',
+    yandex ? `<meta name="yandex-verification" content="${esc(yandex)}">` : '',
+  ].join('');
+  const faqEntries = documentFaq[lang].map(([q, a]) => ({
+    '@type': 'Question',
+    name: q,
+    acceptedAnswer: { '@type': 'Answer', text: a },
+  }));
+  const schemas: unknown[] = tool
+    ? [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'WebApplication',
+          name: seoTitle,
+          url: canonical,
+          inLanguage: lang,
+          applicationCategory: 'UtilitiesApplication',
+          operatingSystem: 'Any',
+          browserRequirements: 'Requires HTML5 / WebAssembly',
+          isAccessibleForFree: true,
+          offers: { '@type': 'Offer', price: '0', priceCurrency: lang === 'ru' ? 'RUB' : 'USD' },
+          description: seoDesc,
+        },
+        {
+          '@context': 'https://schema.org',
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: t.documents, item: origin + prefix + directionPath('documents', lang) },
+            { '@type': 'ListItem', position: 2, name: copy.title, item: canonical },
+          ],
+        },
+        { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqEntries },
+      ]
+    : [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'WebApplication',
+          name: 'DOCUMENT TOOLS',
+          url: canonical,
+          inLanguage: lang,
+          applicationCategory: 'UtilitiesApplication',
+          operatingSystem: 'Any',
+          browserRequirements: 'Requires HTML5 / WebAssembly',
+          isAccessibleForFree: true,
+          offers: { '@type': 'Offer', price: '0', priceCurrency: lang === 'ru' ? 'RUB' : 'USD' },
+          description: seoDesc,
+        },
+        {
+          '@context': 'https://schema.org',
+          '@type': 'ItemList',
+          name: t.available,
+          itemListElement: documentCatalogItems(lang, base).map((item, idx) => ({
+            '@type': 'ListItem',
+            position: idx + 1,
+            name: item.title,
+            url: item.href.startsWith('http') ? item.href : origin + item.href,
+          })),
+        },
+        { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqEntries },
+      ];
+  const jsonLd = JSON.stringify(schemas).replaceAll('<', '\\u003c');
+  const head = `<title>${esc(seoTitle)}</title><meta name="description" content="${esc(seoDesc)}"><meta name="robots" content="index,follow">${verificationMeta}<link rel="canonical" href="${esc(canonical)}"><link rel="alternate" hreflang="ru" href="${esc(ru)}"><link rel="alternate" hreflang="en" href="${esc(en)}"><link rel="alternate" hreflang="x-default" href="${esc(ru)}"><meta property="og:type" content="website"><meta property="og:site_name" content="DOCUMENT TOOLS"><meta property="og:locale" content="${lang === 'ru' ? 'ru_RU' : 'en_US'}"><meta property="og:locale:alternate" content="${lang === 'ru' ? 'en_US' : 'ru_RU'}"><meta property="og:title" content="${esc(seoTitle)}"><meta property="og:description" content="${esc(seoDesc)}"><meta property="og:url" content="${esc(canonical)}"><meta property="og:image" content="${esc(ogImage)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:type" content="image/png"><meta property="og:image:alt" content="${esc(t.ogImageAlt)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(seoTitle)}"><meta name="twitter:description" content="${esc(seoDesc)}"><meta name="twitter:image" content="${esc(ogImage)}"><meta name="twitter:image:alt" content="${esc(t.ogImageAlt)}"><script type="application/ld+json">${jsonLd}</script>`;
   return template.replace('<html lang="ru"', `<html lang="${lang}"`)
     .replace('<!--DOCUMENT_HEAD-->', head)
     .replace('<!--DOCUMENT_PRIVACY-->', documentPrivacyHead)
@@ -130,5 +205,5 @@ function toolContent(tool: ActiveDocumentId, lang: Lang, base: string) {
   const t = basicCopy[lang][tool], ru = lang === 'ru', locale=getLocale(lang);
   const related=documentCatalogItems(lang,base).filter(item=>item.id!==tool).slice(0,4);
   const home=base.slice(0,-1)+directionPath('documents',lang);
-  return `${workspaceHeading(t.title,ru?'К документам':'Documents',home,{description:t.description})}<div class="container doc-tool"><div id="document-workspace" data-document-tool="${tool}"><p>${ru?'Загрузка рабочей области…':'Loading workspace…'}</p><noscript>${ru?'Для локальной обработки необходим JavaScript.':'JavaScript is required for local processing.'}</noscript></div><section class="doc-tool__help workspace-help" aria-labelledby="doc-how"><h2 id="doc-how">${ru?'Как использовать':'How to use'}</h2><p>${esc(t.how)}</p><p>${esc(toolWarning(tool,lang))}</p></section><section class="u-faq">${faqBody(locale.toolFaqTitle,documentFaq[lang])}</section>${relatedLinks(locale.relatedToolsTitle,related)}<div class="privacy-bar"><span class="privacy-bar__icon">${icon('shield')}</span><p>${documentCopy[lang].privacy}</p></div></div>`;
+  return `${workspaceHeading(t.title,ru?'К документам':'Documents',home,{description:t.description})}<div class="container doc-tool"><div id="document-workspace" data-document-tool="${tool}"><noscript><p>${ru?'Для локальной обработки PDF необходим JavaScript.':'JavaScript is required for local PDF processing.'}</p></noscript></div><section class="doc-tool__help workspace-help" aria-labelledby="doc-how"><h2 id="doc-how">${ru?'Как использовать':'How to use'}</h2><p>${esc(t.how)}</p><p>${esc(toolWarning(tool,lang))}</p></section><section class="u-faq">${faqBody(locale.toolFaqTitle,documentFaq[lang])}</section>${relatedLinks(locale.relatedToolsTitle,related)}<div class="privacy-bar"><span class="privacy-bar__icon">${icon('shield')}</span><p>${documentCopy[lang].privacy}</p></div></div>`;
 }

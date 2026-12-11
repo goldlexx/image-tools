@@ -112,8 +112,28 @@ if (process.argv.includes('--artifacts')) {
         for (const [lang, alternate] of [['ru', ru], ['en', en], ['x-default', ru]]) {
           assert.ok(html.includes(`hreflang="${lang}" href="${origin + alternate}"`), `${mode} ${lang}: ${path}`);
         }
+        assert.equal((html.match(/<h1\b/g) ?? []).length, 1, `${mode} single h1: ${path}`);
+        for (const prop of ['og:type', 'og:site_name', 'og:locale', 'og:title', 'og:description', 'og:url', 'og:image', 'og:image:width', 'og:image:height', 'og:image:alt']) {
+          assert.ok(html.includes(`property="${prop}"`), `${mode} ${prop}: ${path}`);
+        }
+        for (const name of ['twitter:card', 'twitter:title', 'twitter:description', 'twitter:image', 'twitter:image:alt']) {
+          assert.ok(html.includes(`name="${name}"`), `${mode} ${name}: ${path}`);
+        }
+        const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+        assert.ok(ldMatch, `${mode} JSON-LD: ${path}`);
+        const ld = JSON.parse(ldMatch[1]);
+        const types = (Array.isArray(ld) ? ld : [ld]).map(entry => entry['@type']);
+        if (mode === 'portal') assert.deepEqual(types, ['WebSite', 'FAQPage'], `${mode} schema types: ${path}`);
+        if (mode === 'documents') {
+          assert.ok(types.includes('WebApplication') && types.includes('FAQPage'), `${mode} schema types: ${path}`);
+          assert.ok(!html.includes('Загрузка рабочей области') && !html.includes('Loading workspace'), `${mode} no static loading placeholder: ${path}`);
+        }
       }
     }
+    const notFound = await read('404.html');
+    assert.match(notFound, /name="viewport"/, `${mode} 404 viewport`);
+    assert.match(notFound, /name="robots"\s+content="noindex,nofollow"/, `${mode} 404 robots`);
+    assert.match(notFound, /<link rel="stylesheet"/, `${mode} 404 stylesheet`);
 
     const files = (await readdir(dir, { recursive: true, withFileTypes: true }))
       .filter(file => file.isFile()).map(file => join(file.parentPath, file.name));
