@@ -6,6 +6,7 @@ import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
+import { verifyPortalInteraction, waitForPortalWorker } from './portal-browser.mjs';
 
 const mime = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'application/javascript',
@@ -19,6 +20,7 @@ async function serve(directory, cors = false) {
   const server = createServer(async (req, res) => {
     const root = resolve(directory());
     const path = new URL(req.url, 'http://localhost').pathname;
+    if (!cors && phase === 'new' && path === '/THIRD-PARTY-NOTICES.txt') return res.writeHead(503).end();
     const file = resolve(root, '.' + path + (path.endsWith('/') ? 'index.html' : ''));
     try {
       assert.ok(file.startsWith(root + sep));
@@ -47,27 +49,6 @@ function build(staticHost = '') {
   }
 }
 
-async function interact(page) {
-  await page.locator('#portal-title').waitFor();
-  await page.locator('#portal-tool-search').fill('HEIC');
-  await page.locator('#portal-search-results a[href*="heic-to-jpg"]').first().waitFor();
-  const theme = await page.locator('html').getAttribute('data-theme');
-  await page.locator('#mobile-menu-toggle').click();
-  await page.locator('#mobile-drawer').waitFor();
-  assert.equal(await page.locator('#mobile-menu-toggle').getAttribute('aria-expanded'), 'true');
-  await page.locator('[data-mobile-theme]').click();
-  assert.equal(await page.locator('html').getAttribute('data-theme'), theme === 'dark' ? 'light' : 'dark');
-  await page.keyboard.press('Escape');
-  assert.equal(await page.locator('#mobile-menu-toggle').getAttribute('aria-expanded'), 'false');
-  const fonts = await page.evaluate(async () => {
-    const faces = await document.fonts.load('700 16px "Manrope Variable"', 'Фото IMAGE');
-    return [getComputedStyle(document.body).fontFamily, faces.length, faces.every(face => face.status === 'loaded')];
-  });
-  assert.match(fonts[0], /Manrope Variable/);
-  assert.ok(fonts[1] >= 2 && fonts[2], 'Both Manrope subsets loaded');
-}
-
-const controlled = page => page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
 const cachesOf = page => page.evaluate(() => caches.keys());
 const update = page => page.evaluate(async () => {
   const registration = await navigator.serviceWorker.getRegistration();
@@ -99,8 +80,8 @@ try {
   const active = await browser.newContext(settings);
   const old = await active.newPage();
   await old.goto(portal.origin);
-  await controlled(old);
-  await interact(old);
+  await waitForPortalWorker(old);
+  await verifyPortalInteraction(old);
   const oldCaches = await cachesOf(old);
   assert.equal(oldCaches.length, 1);
   phase = 'new';
@@ -114,7 +95,7 @@ try {
     if (response.url().startsWith(cdn.origin + '/')) cdnResponses.set(new URL(response.url()).pathname, response);
   });
   await first.goto(portal.origin);
-  await interact(first);
+  await verifyPortalInteraction(first);
   assert.deepEqual(consoleErrors, []);
   const paths = [...cdnResponses.keys()];
   for (const ext of ['.js', '.css', '.woff2']) assert.ok(paths.some(path => path.endsWith(ext)), ext);
@@ -134,7 +115,7 @@ try {
   corrupt = paths.find(path => path.endsWith('.woff2'));
   assert.equal(await update(old), 'redundant', 'Modified font must fail worker installation');
   assert.deepEqual(await cachesOf(old), oldCaches);
-  await interact(old);
+  await verifyPortalInteraction(old);
 
   // Retry after Chromium rejects the corrupt installation.
   corrupt = '';
@@ -142,29 +123,31 @@ try {
   assert.equal((await cachesOf(old)).length, 2);
   await active.setOffline(true);
   await old.reload();
-  await interact(old);
+  await verifyPortalInteraction(old);
   await active.setOffline(false);
   await old.close();
   const fresh = await active.newPage();
   await fresh.goto(portal.origin);
-  await controlled(fresh);
+  await waitForPortalWorker(fresh);
   await fresh.waitForFunction(async key => !(await caches.keys()).includes(key), oldCaches[0]);
   await active.setOffline(true);
   for (const path of ['/', '/en/']) {
     await fresh.goto(portal.origin + path);
-    await interact(fresh);
+    await verifyPortalInteraction(fresh);
   }
+  const notice = await (await fresh.goto(portal.origin + '/THIRD-PARTY-NOTICES.txt')).text();
+  assert.equal(notice, await readFile('dist-portal/THIRD-PARTY-NOTICES.txt', 'utf8'));
   await active.close();
 
   const installed = await browser.newContext(settings);
   const page = await installed.newPage();
   await page.goto(portal.origin);
-  await controlled(page);
+  await waitForPortalWorker(page);
   await installed.setOffline(true);
   await page.goto(portal.origin + '/en/');
-  await interact(page);
+  await verifyPortalInteraction(page);
   await installed.close();
-  console.log('PORTAL Chromium: first visit, CORS/CSP, CSS/JS and fonts, SRI rejection, failed/safe SW updates, offline RU/EN');
+  console.log('PORTAL Chromium: first visit, CORS/CSP, CSS/JS and fonts, SRI rejection, failed/safe SW updates, offline RU/EN and notices');
 } finally {
   await browser.close();
   cdn.server.close();

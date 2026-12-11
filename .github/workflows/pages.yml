@@ -58,6 +58,7 @@ jobs:
         env:
           PAGES_PATH: ${{ steps.pages.outputs.base_path }}
           IMAGE_TOOLS_DIRECTION: portal
+          IMAGE_TOOLS_PORTAL_STATIC_ORIGIN: https://static.goldlexx.ru
         run: |
           python3 scripts/stage-legal-sources.py dist-portal
           IMAGE_TOOLS_BASE="${PAGES_PATH%/}/" node qa/legal-release.mjs
@@ -108,3 +109,20 @@ jobs:
       - name: Deploy static site
         id: deployment
         uses: actions/deploy-pages@v4
+
+  verify-production:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - run: node qa/portal-live.mjs "$GITHUB_SHA"

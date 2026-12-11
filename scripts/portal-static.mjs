@@ -24,9 +24,9 @@ export async function buildPortalStatic(dist, manifest) {
   const urls = new Map();
   const hashes = new Map();
   const files = {};
-  async function stage(file, bytes) {
+  async function stage(file, bytes, destination = file) {
     const digest = sha256(bytes);
-    const path = `portal/${file.replace(/(\.[^.]+)$/, `.${digest}$1`)}`;
+    const path = `portal/${destination.replace(/(\.[^.]+)$/, `.${digest}$1`)}`;
     const target = new URL(path, output);
     await mkdir(new URL('./', target), { recursive: true });
     await writeFile(target, bytes);
@@ -52,15 +52,17 @@ export async function buildPortalStatic(dist, manifest) {
     css = css.replaceAll(oldUrl, '../fonts/' + basename(urls.get(file)));
   }
   await stage(cssFile, Buffer.from(css));
+  const notice = 'THIRD-PARTY-NOTICES.txt';
+  await stage(notice, await readFile(new URL(notice, dist)), 'legal/' + notice);
 
   const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   await mkdir(new URL('portal/releases/', output), { recursive: true });
   await writeFile(new URL(`portal/releases/${sha}.json`, output), JSON.stringify({ sha, files }, null, 2) + '\n');
 
-  // Keep the license at its existing address on the portal as well as next to the fonts.
+  // Keep legal documents at their existing addresses for direct requests.
+  urls.delete('fonts/manrope-LICENSE.txt');
   for (const file of urls.keys()) {
-    if (file.endsWith('.txt')) urls.delete(file);
-    else await unlink(new URL(file, dist));
+    if (!file.endsWith('.txt')) await unlink(new URL(file, dist));
   }
 
   const csp = [
@@ -80,7 +82,7 @@ export async function buildPortalStatic(dist, manifest) {
         const sri = Buffer.from(hashes.get(file), 'hex').toString('base64');
         html = html.replace(oldAttribute, `${attribute}="${urls.get(file)}" crossorigin="anonymous" integrity="sha256-${sri}"`);
       }
-      return html.replace('<head>', `<head>\n  <meta http-equiv="Content-Security-Policy" content="${csp}">`);
+      return html.replace('<head>', `<head>\n  <meta http-equiv="Content-Security-Policy" content="${csp}">\n  <meta name="goldlexx-release" content="${sha}">`);
     },
   };
 }

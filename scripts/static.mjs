@@ -325,6 +325,7 @@ if (includeDocuments) {
   }
   await rm(new URL('documents.html', dist));
 }
+await writeReleaseNotices(dist,origin,base,includeDocuments);
 const manifest = JSON.parse(await readFile(new URL('.vite/manifest.json', dist), 'utf8'));
 const portalStatic = await buildPortalStatic(dist, manifest);
 const eagerAssets = new Set();
@@ -418,8 +419,8 @@ ${sitemapUrls}
 </urlset>\n`;
 await writeFile(new URL('sitemap.xml', dist), sitemapXml);
 
-await writeReleaseNotices(dist,origin,base,includeDocuments);
 for (const staticFile of ['favicon.svg', 'THIRD-PARTY-NOTICES.txt']) {
+  if (portalStatic?.urls.has(staticFile)) continue;
   try {
     await access(new URL(staticFile, dist));
     precache.set(base + staticFile, staticFile);
@@ -450,7 +451,8 @@ const pdfLazy = new Map(includePortal ? [] : verifiedEngines.map(file => [base +
 let worker = await readFile(new URL('./sw.template.js', import.meta.url), 'utf8');
 if (portalStatic) {
   for (const [file, url] of portalStatic.urls) shellPrecache.set(url, file);
-  worker += await readFile(new URL('./sw.portal-static.js', import.meta.url), 'utf8');
+  worker += '\nconst portalNotice = ' + JSON.stringify(portalStatic.urls.get('THIRD-PARTY-NOTICES.txt')) + ';\n' +
+    await readFile(new URL('./sw.portal-static.js', import.meta.url), 'utf8');
 }
 // Keep an identical approved pack available across HTML/CSS/JS-only updates.
 const packHash=createHash('sha256');

@@ -28,7 +28,11 @@ if(includeDocuments)for(const path of Object.keys(approvedPdfAssets).filter(f=>/
 }
 const sw=await read('sw.js');
 const hashes=JSON.parse(sw.match(/^const assetHashes = (.+);$/m)[1]);
-assert.equal(hashes[base+'THIRD-PARTY-NOTICES.txt'],createHash('sha256').update(notice).digest('hex'));
+const noticeHash=createHash('sha256').update(notice).digest('hex');
+const staticHost=process.env.IMAGE_TOOLS_PORTAL_STATIC_ORIGIN;
+const noticeKey=staticHost ? `${staticHost}/portal/legal/THIRD-PARTY-NOTICES.${noticeHash}.txt` : base+'THIRD-PARTY-NOTICES.txt';
+assert.equal(hashes[noticeKey],noticeHash);
+if(staticHost) assert.equal(createHash('sha256').update(await readFile(resolve('dist-portal-static',new URL(noticeKey).pathname.slice(1)))).digest('hex'),noticeHash);
 assert(!Object.keys(hashes).some(p=>p.includes('/legal-sources/')),'Source archives must not inflate precache');
 const config=JSON.parse(await readFile(resolve('vendor/legal/sources.json'),'utf8'));
 for(const entry of config)includes(base+'legal-sources/'+entry.name,'Source link '+entry.name);
