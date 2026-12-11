@@ -47,6 +47,7 @@ jobs:
         env:
           PAGES_PATH: ${{ steps.pages.outputs.base_path }}
           SITE_ORIGIN: ${{ steps.pages.outputs.origin }}
+          IMAGE_TOOLS_DIRECTION: portal
           IMAGE_TOOLS_READY_DIRECTIONS: photo,documents
           VITE_YM_ID: ${{ vars.VITE_YM_ID }}
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
@@ -54,12 +55,13 @@ jobs:
       - name: Include and verify corresponding source archives
         env:
           PAGES_PATH: ${{ steps.pages.outputs.base_path }}
+          IMAGE_TOOLS_DIRECTION: portal
         run: |
-          python3 scripts/stage-legal-sources.py
+          python3 scripts/stage-legal-sources.py dist-portal
           IMAGE_TOOLS_BASE="${PAGES_PATH%/}/" node qa/legal-release.mjs
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: dist
+          path: dist-portal
 
   deploy:
     needs: build
