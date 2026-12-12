@@ -29,6 +29,14 @@ export async function verifyD11Ux(page, url) {
   for (const [width, prefix] of [[390, ''], [1440, '/en']]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(url + prefix + '/photo/');
+    const protectTab = page.locator('button[data-cat="protect"]');
+    assert.equal((await protectTab.innerText()).trim(), prefix ? 'PDF & Protection (3)' : 'PDF и защита (3)');
+    const compressCard = page.locator('.tool-card').filter({hasText: prefix ? 'Compress Photos' : 'Сжать фото'});
+    assert.equal(await compressCard.count(), 1);
+    assert.match(await compressCard.innerText(), prefix ? /Multiple files in a ZIP/ : /Несколько файлов — в ZIP/);
+    const exifCard = page.locator('.tool-card').filter({hasText: prefix ? 'Remove EXIF & GPS Metadata' : 'Удалить EXIF и GPS-метаданные'});
+    assert.match(await exifCard.innerText(), prefix ? /does not need to be rotated/ : /Если фото не нужно поворачивать/);
+    assert.ok(!(await page.locator('body').innerText()).includes('Обьед'));
     assert.match(await page.locator('#privacy-strong').innerText(), prefix ? /never uploaded/ : /не отправляются на сервер/);
     assert.match(await page.locator('#privacy-body').innerText(), prefix ? /^Photo tools work offline/ : /^Фотоинструменты работают без интернета/);
     await page.goto(url + prefix + '/compress/');
@@ -71,14 +79,22 @@ export async function verifyD11Ux(page, url) {
 
   for (const [width, prefix] of [[390, ''], [1440, '/en']]) {
     await page.setViewportSize({ width, height: 900 });
+    await page.goto(url + prefix + '/documents/');
+    const imageExportCard = page.locator('.tool-card').filter({hasText: prefix ? 'PDF to JPG/PNG' : 'PDF в JPG/PNG'});
+    assert.match(await imageExportCard.innerText(), prefix ? /Images in a ZIP · 96 \/ 150 \/ 300 DPI/ : /Изображения в ZIP · 96 \/ 150 \/ 300 DPI/);
+    const documentsText = await page.locator('body').innerText();
+    assert.ok(documentsText.includes(prefix ? 'Merge PDF' : 'Объединить PDF'));
+    assert.ok(!documentsText.includes('Обьед'));
+
     await page.goto(url + prefix + '/documents/pdf-compress-target/');
     await page.locator('[data-doc-input]').setInputFiles({ name: 'target.pdf', mimeType: 'application/pdf', buffer: pdf });
     await page.locator('[data-doc-unit]').waitFor();
-    const units = prefix ? /KiB or MiB/ : /КиБ или МиБ/;
+    const units = prefix ? /KB or MB/ : /КБ или МБ/;
     assert.equal(await page.locator('#tool-title').innerText(), prefix ? 'Compress PDF to a target size' : 'Сжать PDF до заданного размера');
     assert.match(await page.locator('.workspace-intro').innerText(), units);
     assert.match(await page.locator('meta[name="description"]').getAttribute('content'), units);
-    assert.deepEqual(await page.locator('[data-doc-unit] option').allTextContents(), prefix ? ['MiB', 'KiB'] : ['МиБ', 'КиБ']);
+    assert.deepEqual(await page.locator('[data-doc-unit] option').allTextContents(), prefix ? ['MB', 'KB'] : ['МБ', 'КБ']);
+    assert.deepEqual(await page.locator('[data-doc-unit] option').evaluateAll(options => options.map(option => option.value)), ['MiB', 'KiB']);
     await page.locator('[data-doc-target]').fill('1');
     for (const [unit, bytes] of [['KiB', '1024'], ['MiB', '1048576']]) {
       await page.locator('[data-doc-unit]').selectOption(unit);
