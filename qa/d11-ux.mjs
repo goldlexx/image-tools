@@ -33,7 +33,9 @@ export async function verifyD11Ux(page, url) {
     assert.match(await page.locator('#privacy-body').innerText(), prefix ? /^Photo tools work offline/ : /^Фотоинструменты работают без интернета/);
     await page.goto(url + prefix + '/compress/');
     const status = '#photo-intake-status';
-    await page.locator('#tool-file-input').setInputFiles([
+    const input = page.locator('#tool-file-input');
+    const ready = count => prefix ? `Ready to process: ${count}.` : `Готово к обработке: ${count}.`;
+    await input.setInputFiles([
       { name: 'd11-photo.png', mimeType: 'image/png', buffer: png },
       { name: 'd11-bad.png', mimeType: 'image/png', buffer: Buffer.from('not an image') },
     ]);
@@ -42,14 +44,46 @@ export async function verifyD11Ux(page, url) {
     await page.evaluate(() => window.d11Release('d11-photo.png'));
     await waitText(status, '1 / 2');
     await page.evaluate(() => window.d11Release('d11-bad.png'));
-    await waitText(status, prefix ? 'Ready to process: 1' : 'Готово к обработке: 1');
+    await waitText(status, ready(1));
     assert.ok(!await page.locator(status).evaluate(node => node.classList.contains('is-checking')));
     assert.ok(await page.getByRole('alert').getByText(/d11-bad.png/).isVisible());
     assert.ok(await page.locator('#compress-start').isEnabled());
+
+    await page.reload();
+    await input.setInputFiles({ name: 'first.png', mimeType: 'image/png', buffer: png });
+    await waitText(status, ready(1));
+    await input.setInputFiles({ name: 'second.png', mimeType: 'image/png', buffer: png });
+    await waitText(status, ready(2));
+    await input.setInputFiles({ name: 'rejected.png', mimeType: 'image/png', buffer: Buffer.from('not an image') });
+    await page.getByRole('alert').getByText(/rejected.png/).waitFor();
+    assert.equal(await page.locator(status).textContent(), ready(2));
+
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('#replace-photo').click();
+    await (await chooser).setFiles({ name: 'replacement.png', mimeType: 'image/png', buffer: png });
+    await waitText('#photo-name', 'replacement.png');
+    assert.equal(await page.locator(status).textContent(), ready(2));
+    await page.locator('#remove-photo').click();
+    assert.equal(await page.locator(status).textContent(), ready(1));
+    await page.locator('#remove-photo').click();
+    assert.equal(await page.locator(status).textContent(), '');
   }
 
   for (const [width, prefix] of [[390, ''], [1440, '/en']]) {
     await page.setViewportSize({ width, height: 900 });
+    await page.goto(url + prefix + '/documents/pdf-compress-target/');
+    await page.locator('[data-doc-input]').setInputFiles({ name: 'target.pdf', mimeType: 'application/pdf', buffer: pdf });
+    await page.locator('[data-doc-unit]').waitFor();
+    const units = prefix ? /KiB or MiB/ : /КиБ или МиБ/;
+    assert.equal(await page.locator('#tool-title').innerText(), prefix ? 'Compress PDF to a target size' : 'Сжать PDF до заданного размера');
+    assert.match(await page.locator('.workspace-intro').innerText(), units);
+    assert.match(await page.locator('meta[name="description"]').getAttribute('content'), units);
+    assert.deepEqual(await page.locator('[data-doc-unit] option').allTextContents(), prefix ? ['MiB', 'KiB'] : ['МиБ', 'КиБ']);
+    await page.locator('[data-doc-target]').fill('1');
+    for (const [unit, bytes] of [['KiB', '1024'], ['MiB', '1048576']]) {
+      await page.locator('[data-doc-unit]').selectOption(unit);
+      assert.equal((await page.locator('[data-doc-target-exact]').innerText()).replace(/\D/g, ''), bytes);
+    }
     await page.goto(url + prefix + '/documents/pdf-split/');
     const input = page.locator('[data-doc-input]');
     await input.waitFor({ state: 'attached' });

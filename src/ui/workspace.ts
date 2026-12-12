@@ -522,6 +522,10 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
     if (replace) replace.disabled = remove.disabled;
   }
 
+  function syncIntakeStatus() {
+    intakeStatus.textContent = photos.length ? ws.filesChecked(photos.length) : '';
+  }
+
   function removeAt(index: number, focusTarget: 'queue' | 'panel' = 'queue') {
     if (busy || compression?.running || index < 0 || index >= photos.length) return;
     const wasActive = index === active;
@@ -535,7 +539,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
       active--;
     }
     alert.hidden = true;
-    intakeStatus.textContent = '';
+    syncIntakeStatus();
     render();
     if (!photos.length) {
       dropButton.focus();
@@ -571,7 +575,6 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
     }
     if (!alive) return;
     const { photos: accepted, issues } = inspected;
-    intakeStatus.textContent = accepted.length ? ws.filesChecked(accepted.length) : '';
     const list = document.createElement('ul');
     for (const issue of issues) {
       const item = document.createElement('li');
@@ -600,6 +603,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
       syncLockState();
       compression?.render();
     }
+    syncIntakeStatus();
   }
 
   function pickFiles() {
@@ -620,7 +624,7 @@ export function mountWorkspace(container: HTMLElement, tool: Tool, lang: Lang = 
     active = 0;
     alert.hidden = true;
     alert.replaceChildren();
-    intakeStatus.textContent = '';
+    syncIntakeStatus();
     render();
     dropButton.focus();
   });
