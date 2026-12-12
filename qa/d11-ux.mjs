@@ -80,7 +80,7 @@ export async function verifyD11Ux(page, url) {
   for (const [width, prefix] of [[390, ''], [1440, '/en']]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(url + prefix + '/documents/');
-    const imageExportCard = page.locator('.tool-card').filter({hasText: prefix ? 'PDF to JPG/PNG' : 'PDF в JPG/PNG'});
+    const imageExportCard = page.locator('.tool-card').filter({hasText: prefix ? 'Convert to JPG/PNG' : 'Конвертировать в JPG/PNG'});
     assert.match(await imageExportCard.innerText(), prefix ? /Images in a ZIP · 96 \/ 150 \/ 300 DPI/ : /Изображения в ZIP · 96 \/ 150 \/ 300 DPI/);
     const documentsText = await page.locator('body').innerText();
     assert.ok(documentsText.includes(prefix ? 'Merge PDF' : 'Объединить PDF'));
