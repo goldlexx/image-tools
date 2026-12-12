@@ -3,7 +3,7 @@ export const categories = [
   ["optimize", "Оптимизация"],
   ["geometry", "Размеры и кадр"],
   ["convert", "Конвертация"],
-  ["protect", "Документы и защита"],
+  ["protect", "PDF и защита"],
   ["color", "Коррекция и коллаж"],
 ] as const;
 
@@ -41,7 +41,7 @@ export interface Tool {
 export const tools = [
   {
     id: "compress",
-    title: "Сжатие фотографий",
+    title: "Сжать фото",
     category: "optimize",
     formats: "JPG · PNG · WebP",
     description: "Уменьшите размер файлов JPG, PNG и WebP для сайта, мессенджеров и маркетплейсов с настройкой качества и ширины.",
@@ -53,7 +53,7 @@ export const tools = [
   },
   {
     id: "crop",
-    title: "Обрезка фотографий",
+    title: "Обрезать фото",
     category: "geometry",
     formats: "1:1 · 4:3 · 3:2 · 16:9 · 9:16 · 4:5 · Свободно",
     description: "Кадрируйте изображение вручную или выберите готовые пропорции для карточек товаров и соцсетей.",
@@ -65,7 +65,7 @@ export const tools = [
   },
   {
     id: "resize",
-    title: "Изменение размера",
+    title: "Изменить размер фото",
     category: "geometry",
     formats: "px · % · Пресеты",
     description: "Задайте точную ширину, высоту или масштаб в процентах с сохранением пропорций.",
@@ -76,7 +76,7 @@ export const tools = [
   },
   {
     id: "convert",
-    title: "Конвертация JPG, PNG, WebP и AVIF",
+    title: "Конвертировать JPG, PNG, WebP и AVIF",
     category: "convert",
     formats: "JPG ↔ PNG ↔ WebP ↔ AVIF",
     description: "Переводите изображения между JPG, PNG, WebP и AVIF с сохранением прозрачности и контролем качества.",
@@ -87,7 +87,7 @@ export const tools = [
   },
   {
     id: "compress-target",
-    title: "Сжатие до заданного веса",
+    title: "Сжать фото до заданного размера",
     category: "optimize",
     formats: "До 100 КБ · 500 КБ · 2 МБ",
     description: "Автоматический подбор качества под строгий лимит размера файла для анкет, порталов и объявлений.",
@@ -98,7 +98,7 @@ export const tools = [
   },
   {
     id: "heic-to-jpg",
-    title: "HEIC в JPG",
+    title: "Конвертировать HEIC в JPG",
     category: "convert",
     formats: "Фото с iPhone → JPG",
     description: "Преобразуйте снимки HEIC с iPhone и iPad в JPG.",
@@ -109,7 +109,7 @@ export const tools = [
   },
   {
     id: "rotate",
-    title: "Поворот и зеркальное отражение",
+    title: "Повернуть и отразить фото",
     category: "geometry",
     formats: "0° · 90° · 180° · 270° · Отражение",
     description: "Разверните перевёрнутый кадр или отразите фото по горизонтали и вертикали.",
@@ -131,7 +131,7 @@ export const tools = [
   },
   {
     id: "watermark",
-    title: "Добавление водяных знаков",
+    title: "Добавить водяной знак",
     category: "protect",
     formats: "Текст · Логотип · Сетка · Поворот",
     description: "Нанесите текст, логотип или повторяющуюся сетку защиты на карточки товаров и портфолио.",
@@ -142,10 +142,10 @@ export const tools = [
   },
   {
     id: "remove-exif",
-    title: "Удаление EXIF и GPS-метаданных",
+    title: "Удалить EXIF и GPS-метаданные",
     category: "protect",
     formats: "EXIF · GPS · XMP · IPTC",
-    description: "Удалите геолокацию, дату съёмки, модель камеры и скрытые данные (EXIF, XMP, IPTC). При обычной ориентации качество фото не меняется.",
+    description: "Удалите геолокацию, дату съёмки, модель камеры и скрытые данные (EXIF, XMP, IPTC). Если фото не нужно поворачивать, качество изображения не меняется.",
     icon: "exif",
     featured: false,
     input: "batch",
@@ -153,7 +153,7 @@ export const tools = [
   },
   {
     id: "adjust",
-    title: "Коррекция яркости, контраста и насыщенности",
+    title: "Настроить яркость, контраст и насыщенность",
     category: "color",
     formats: "Свет · Контраст · Цвет",
     description: "Настройте яркость, контраст и насыщенность и сравните фото до и после.",
@@ -164,7 +164,7 @@ export const tools = [
   },
   {
     id: "collage",
-    title: "Объединение фотографий и коллажи",
+    title: "Создать коллаж из фото",
     category: "color",
     formats: "Ряд · Столбец · Сетка",
     description: "Соедините 2–9 фотографий в горизонтальную ленту, вертикальный столбец или сетку с отступами и фоном.",

@@ -7,7 +7,7 @@ import { base } from './routes.ts';
 
 type CatalogTool = typeof tools[number];
 const photoDetails = {
-  compress: ['Пакетный ZIP', 'Batch ZIP'],
+  compress: ['Несколько файлов — в ZIP', 'Multiple files in a ZIP'],
   crop: ['1:1 · 4:3 · 16:9 · 9:16', '1:1 · 4:3 · 16:9 · 9:16'],
   resize: ['Пресеты размеров', 'Size presets'],
   convert: ['', ''],
