@@ -7,11 +7,11 @@ import { base } from './routes.ts';
 
 type CatalogTool = typeof tools[number];
 const photoDetails = {
-  compress: ['Пакетный ZIP', 'Batch ZIP'],
+  compress: ['Несколько файлов — в ZIP', 'Multiple files in a ZIP'],
   crop: ['1:1 · 4:3 · 16:9 · 9:16', '1:1 · 4:3 · 16:9 · 9:16'],
   resize: ['Пресеты размеров', 'Size presets'],
   convert: ['', ''],
-  'compress-target': ['Пресеты 50–500 КБ', '50–500 KB presets'],
+  'compress-target': ['Пресеты 50–500 КиБ', '50–500 KiB presets'],
   'heic-to-jpg': ['Качество 15–100%', 'Quality 15–100%'],
   rotate: ['90° · 180° · 270°', '90° · 180° · 270°'],
   watermark: ['Прозрачность · Угол', 'Opacity · Angle'],
