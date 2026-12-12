@@ -114,6 +114,26 @@ button { cursor: pointer; }
   border-radius: var(--radius-sm);
 }
 .icon-btn:hover { background: var(--bg-subtle); }
+#theme-icon { display: flex; }
+#theme-toggle svg, [data-mobile-theme] svg { display: block; flex: none; }
+
+.file-intake-status { margin: 0; color: var(--ink-secondary); }
+.file-intake-status:not(:empty) { margin-block: 0 8px; }
+.file-intake-status.is-checking::before {
+  content: '';
+  display: inline-block;
+  width: .875em;
+  height: .875em;
+  margin-inline-end: .5em;
+  vertical-align: -.1em;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .file-intake-status.is-checking::before { animation: file-check-spin .75s linear infinite; }
+}
+@keyframes file-check-spin { to { transform: rotate(1turn); } }
 
 .mobile-menu-btn { display: none; }
 .mobile-drawer { border-top: 1px solid var(--border); background: var(--bg-surface); padding-block: 10px; }

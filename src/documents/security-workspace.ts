@@ -5,7 +5,7 @@ import { basicCopy, toolWarning } from './basic-copy.ts';
 import { DocumentArtifacts } from './artifacts.ts';
 import { DocumentDispatcher } from './dispatcher.ts';
 import { DocumentError, documentError, documentLimits, validatePdfInputs, type DocumentRequest, type DocumentProgress, type DocumentResult } from './contracts.ts';
-import { documentErrors, renderDocumentResults, updateDocumentProgress } from './workspace.ts';
+import { beginDocumentCheck, documentErrors, renderDocumentResults, updateDocumentProgress } from './workspace.ts';
 import { generateOwnerPassword, targetBytes, validPassword, validateProtection } from './security-settings.ts';
 import { compressionProfileLabel, compressionSummary } from './compression-copy.ts';
 import { prepareDocumentOffline } from './offline.ts';
@@ -47,8 +47,9 @@ export function mountSecurityWorkspace(root:HTMLElement,lang:Lang,operation:Secu
   function finish(){busy=false;current=undefined;progress.hidden=true;if(!disposed)sync();}
   async function add(picked:File[]){
     if(!picked.length||busy||disposed)return;const token=++version;const c=begin();if(!c)return;
+    beginDocumentCheck(lang,status,progress);
     try{if(picked.length!==1)throw new DocumentError('input-limit');await validatePdfInputs(picked);c.signal.throwIfAborted();if(disposed||token!==version)return;file=picked[0];resetResults();resetSecrets();if(protect)owner().value=generateOwnerPassword();sel('files').textContent=`${file.name} · ${file.size.toLocaleString(lang)} ${t('Б','B')}`;status.textContent=t('Готово к настройке','Ready to configure');}
-    catch(e){if(!disposed)issue.textContent=documentErrors[lang][c.signal.aborted?'cancelled':documentError(e)];}finally{finish();}
+    catch(e){if(!disposed){issue.textContent=documentErrors[lang][c.signal.aborted?'cancelled':documentError(e)];status.textContent='';}}finally{finish();}
   }
   input.addEventListener('change',()=>{const picked=Array.from(input.files??[]);input.value='';void add(picked);},listen);bindDrop(sel('drop'),picked=>void add(picked));
   root.querySelectorAll<HTMLButtonElement>('[data-secret-toggle]').forEach(button=>button.addEventListener('click',()=>{const f=sel<HTMLInputElement>(button.dataset.secretToggle!),show=f.type==='password';f.type=show?'text':'password';button.setAttribute('aria-pressed',String(show));button.textContent=show?t('Скрыть','Hide'):t('Показать','Show');},listen));

@@ -35,17 +35,21 @@ export function sniff(bytes: Uint8Array): ImageMime | undefined {
   if (brands.some(brand => brand === 'mif1' || brand === 'msf1')) return 'image/heif';
 }
 
-export async function inspectFiles(files: readonly File[], allowed: readonly ImageMime[], available: number) {
+export async function inspectFiles(files: readonly File[], allowed: readonly ImageMime[], available: number,
+  onProgress?: (completed: number, total: number) => void) {
   const photos: LocalPhoto[] = [];
   const issues: FileIssue[] = [];
   if (files.length > available) issues.push({ code: 'file-limit' });
-  for (const original of files.slice(0, available)) {
+  const pending = files.slice(0, available);
+  let completed = 0;
+  onProgress?.(0, pending.length);
+  for (const original of pending) {
     const fileName = original.name;
-    if (original.size === 0 || original.size > maxFileBytes) {
-      issues.push({ code: original.size ? 'file-too-large' : 'empty-file', fileName });
-      continue;
-    }
     try {
+      if (original.size === 0 || original.size > maxFileBytes) {
+        issues.push({ code: original.size ? 'file-too-large' : 'empty-file', fileName });
+        continue;
+      }
       const mime = sniff(new Uint8Array(await original.slice(0, 4096).arrayBuffer()));
       if (mime && allowed.includes(mime)) {
         const header = await readHeader(original, mime);
@@ -54,6 +58,8 @@ export async function inspectFiles(files: readonly File[], allowed: readonly Ima
       else issues.push({ code: 'unsupported-format', fileName });
     } catch (error) {
       issues.push({ code: error instanceof ImageError ? error.code : 'file-read', fileName, ...(error instanceof ImageError && error.dimensions ? { dimensions: error.dimensions } : {}) });
+    } finally {
+      onProgress?.(++completed, pending.length);
     }
   }
   return { photos, issues };

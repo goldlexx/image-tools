@@ -47,6 +47,13 @@ for (const base of ['/', '/image-tools/']) for (const lang of ['ru', 'en']) {
 const valid = new File(['%PDF-1.7\n'], 'fixture.pdf', { type:'application/pdf' });
 const invalid = new File(['notpdf'], 'bad.pdf', { type:'application/pdf' });
 await test('input preflight accepts PDF signature and rejects false MIME', async () => { await validatePdfInputs([valid]); await assert.rejects(validatePdfInputs([invalid]), { code:'invalid-pdf' }); });
+await test('input preflight reads a versioned PDF header near the start independently of the MIME type', async () => {
+  const file = (prefix, header, type) => new File([' '.repeat(prefix), header], 'sample.pdf', { type });
+  await validatePdfInputs([file(1015, '%PDF-1.7\n', 'application/octet-stream')]);
+  await validatePdfInputs([file(4, '%PDF-2.0\r\n', '')]);
+  await assert.rejects(validatePdfInputs([file(1024, '%PDF-1.7\n', 'application/pdf')]), { code:'invalid-pdf' });
+  await assert.rejects(validatePdfInputs([file(4, '%PDF-not-a-header', 'application/pdf')]), { code:'invalid-pdf' });
+});
 await test('input preflight limits empty/oversize/count', async () => {
   await assert.rejects(validatePdfInputs([]),{code:'input-limit'});
   await assert.rejects(validatePdfInputs(Array(9).fill(valid)),{code:'input-limit'});

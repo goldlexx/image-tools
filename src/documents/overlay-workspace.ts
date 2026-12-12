@@ -6,7 +6,7 @@ import type { OverlayDocumentId } from './registry.ts';
 import { basicCopy,toolWarning } from './basic-copy.ts';
 import { DocumentDispatcher } from './dispatcher.ts';
 import { DocumentArtifacts } from './artifacts.ts';
-import { documentErrors,renderDocumentResults,updateDocumentProgress } from './workspace.ts';
+import { beginDocumentCheck, documentErrors,renderDocumentResults,updateDocumentProgress } from './workspace.ts';
 import { overlayLimits,overlaySelection,numberLabels,type NumberFormat } from './overlay-layout.ts';
 import { makeTextStamp,makeImageStamp,makeDrawingStamp } from './overlay-images.ts';
 import { awaitPdf,openLocalPdf } from './engines.ts';
@@ -82,9 +82,9 @@ export function mountOverlayWorkspace(root:HTMLElement,lang:Lang,operation:Overl
  async function add(picked:File[]){
   if(!picked.length)return;
   await task(async signal=>{
-   resetFile();sync();if(picked.length!==1||picked[0].size>overlayLimits.inputBytes)throw new DocumentError('input-limit');
+   resetFile();sync();beginDocumentCheck(lang,status,progress);if(picked.length!==1||picked[0].size>overlayLimits.inputBytes)throw new DocumentError('input-limit');
    await validatePdfInputs(picked);
-   const meta=await dispatcher.run({id:String(++sequence),operation:'pdf-info',files:picked,options:{}},signal,update);
+   const meta=await dispatcher.run({id:String(++sequence),operation:'pdf-info',files:picked,options:{}},signal,p=>updateDocumentProgress(p,lang,status,progress,true));
    if(!meta.pageCount||!meta.documents?.[0]?.pages.length)throw new DocumentError('verification-failed');
    signal.throwIfAborted();file=picked[0];count=meta.pageCount;get('file-name').textContent=file.name+' · '+formatSize(file.size,lang)+' · '+count+' '+t('стр.','pages');status.textContent=t('Готово к настройке','Ready to configure');
   });

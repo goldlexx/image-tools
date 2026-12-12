@@ -10,13 +10,13 @@ import { documentPrivacyHead } from './privacy.ts';
 
 export const documentCopy = {
   ru: { section: 'Разделы инструментов', images: 'Фото', documents: 'Документы', title: 'Инструменты для документов в браузере',
-    description: 'Создавайте PDF бесплатно и без регистрации. Файлы остаются на вашем устройстве.',
+    description: 'Бесплатно и без регистрации. Файлы остаются на вашем устройстве.',
     seoDescription: 'Бесплатные PDF-инструменты в браузере: объединение, разделение, сжатие, поворот, защита паролем, подпись и водяные знаки локально на устройстве.',
     ogImageAlt: 'DOCUMENT TOOLS — локальные инструменты для работы с PDF в браузере без загрузки на сервер',
     available: 'Доступные инструменты', open: 'Открыть инструмент', privacy: 'Документы не отправляются на сервер. Аналитика отключена.',
     more: 'Новые PDF-инструменты появятся после проверки качества и безопасности.', licenses: 'Лицензии', skip: 'Перейти к инструментам', language: 'Выбор языка', light: 'Переключить на светлую тему', dark: 'Переключить на тёмную тему' },
   en: { section: 'Tool sections', images: 'Images', documents: 'Documents', title: 'Document tools in your browser',
-    description: 'Create PDFs for free, without registration. Files stay on your device.',
+    description: 'Free, with no registration. Files stay on your device.',
     seoDescription: 'Free browser PDF tools: merge, split, compress, rotate, protect with a password, sign, number, and watermark documents locally on your device.',
     ogImageAlt: 'DOCUMENT TOOLS — client-side PDF tools running locally in your browser without uploads',
     available: 'Available tools', open: 'Open tool', privacy: 'Documents are not uploaded. Analytics is disabled.',
@@ -28,7 +28,7 @@ const catalogGroups = {
   convert: { ru: 'Конвертация', en: 'Conversion' },
   optimize: { ru: 'Сжатие', en: 'Compression' },
   security: { ru: 'Защита', en: 'Security' },
-  annotate: { ru: 'Разметка', en: 'Markup' },
+  annotate: { ru: 'Оформление', en: 'Page design' },
 } as const;
 type DocumentCategory = Exclude<keyof typeof catalogGroups, 'all'>;
 const toolCategories = {
@@ -40,14 +40,14 @@ const toolCategories = {
 } satisfies Record<ActiveDocumentId, DocumentCategory>;
 const documentDetails = {
   'pdf-merge': ['2–8 файлов', '2–8 files'],
-  'pdf-split': ['ZIP', 'ZIP'],
+  'pdf-split': ['Результат в ZIP-архиве', 'Results in a ZIP archive'],
   'pdf-rotate': ['Миниатюры', 'Page thumbnails'],
   'pdf-organize': ['Выбор нескольких страниц', 'Multi-page selection'],
   'pdf-to-images': ['96 / 150 / 300 DPI · ZIP', '96 / 150 / 300 DPI · ZIP'],
   'pdf-text': ['Заголовки с номерами страниц', 'Page-number headings'],
-  'pdf-compress': ['JPEG 90 / 75 / 55', 'JPEG 90 / 75 / 55'],
+  'pdf-compress': ['Качество JPEG: 90 / 75 / 55', 'JPEG quality: 90 / 75 / 55'],
   'pdf-compress-target': ['JPEG по выбору', 'Optional JPEG compression'],
-  'pdf-protect': ['Отдельный пароль владельца', 'Separate owner password'],
+  'pdf-protect': ['Можно задать отдельный пароль владельца', 'Optional separate owner password'],
   'pdf-unlock': ['', ''],
   'pdf-watermark': ['Цвет · Угол · Прозрачность', 'Color · Angle · Opacity'],
   'pdf-signature': ['Рисование · Загрузка', 'Draw · Upload'],
@@ -93,7 +93,7 @@ export const documentFaq = {
   ru: [
     ['Бесплатны ли инструменты?', 'Да. Все доступные инструменты бесплатны, без регистрации и подписки.'],
     ['Загружаются ли документы на сервер?', 'Нет. Документы и пароли обрабатываются на вашем устройстве. Документные рабочие области не используют аналитику и не сохраняют ваши файлы в браузерных хранилищах.'],
-    ['Можно ли работать без интернета?', 'Да, после загрузки сайта и необходимых компонентов. В рабочей области нажмите «Подготовить офлайн», пока есть интернет. При очистке кеша браузера компоненты нужно загрузить заново.'],
+    ['Можно ли работать без интернета?', 'Пока есть интернет, откройте нужный PDF-инструмент, нажмите «Подготовить офлайн» и дождитесь подтверждения. Браузер сохранит компоненты обработки. Документы и пароли в кеш не попадают. После очистки кеша подготовку нужно повторить.'],
     ['Какие ограничения существуют?', 'Лимиты зависят от операции: до 100 страниц PDF, до 8 файлов и 32 МиБ суммарно для объединения, до 25 МиБ для ряда инструментов. Есть ограничения памяти и размера результата. Подписанные PDF не переписываются; повреждённые или неподдерживаемые структуры могут быть отклонены. Точные лимиты указаны в каждом инструменте.'],
     ['Можно ли снять пароль с PDF?', 'Да, если вы знаете действующий пароль. Инструмент снимает поддерживаемое шифрование с новой копии документа, не подбирает пароли и не переписывает подписанные PDF.'],
     ['Сохраняется ли качество исходного документа?', 'При операциях со страницами исходное содержимое не растрируется, а структурное сжатие не ухудшает качество изображений. При выбранном JPEG-сжатии с потерями качество может снижаться. Конвертация PDF в изображения зависит от выбранного разрешения и формата. Всегда сохраняйте оригинал.'],
@@ -101,7 +101,7 @@ export const documentFaq = {
   en: [
     ['Are the tools free?', 'Yes. All available tools are free, without registration or subscriptions.'],
     ['Are documents uploaded to a server?', 'No. Documents and passwords are processed on your device. Document workspaces do not use analytics or store your files in browser storage.'],
-    ['Can I work offline?', 'Yes, after loading the site and necessary components. Select “Prepare offline” in the workspace while online. If the browser cache is cleared, download the components again.'],
+    ['Can I work offline?', 'While online, open the PDF tool you need, select “Prepare offline,” and wait for confirmation. The browser saves the processing components. Documents and passwords are never cached. If you clear the cache, prepare the tool again.'],
     ['What limits apply?', 'Limits depend on the operation: up to 100 PDF pages, up to 8 files and 32 MiB total for merging, and up to 25 MiB for some tools. Memory and output-size limits apply. Signed PDFs are not rewritten; damaged or unsupported structures may be rejected. Check each tool for its exact limits.'],
     ['Can I remove a PDF password?', 'Yes, if you know a valid password. The tool removes supported encryption from a new copy, does not guess passwords, and does not rewrite signed PDFs.'],
     ['Is the original document quality preserved?', 'Page operations do not rasterize original content, and structural compression does not reduce image quality. If you choose lossy JPEG compression, quality may decrease. PDF-to-image conversion depends on the chosen resolution and format. Always keep the original.'],

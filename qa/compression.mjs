@@ -134,6 +134,45 @@ export async function verifyCompression(page, url, evidence, audit) {
   assert.deepEqual(await readFile(await output.path()), original, 'Optimized PNG must remain byte-identical');
   assert.match(await page.locator('#size-warning').innerText(), /Возвращён исходный файл без изменений/);
 
+  // Use two palette entries, one transparent. Pure compression must keep the
+  // bytes when the browser's encode is larger, but a requested resize must run.
+  ihdr.writeUInt32BE(1280, 0);
+  ihdr.writeUInt32BE(64, 4);
+  ihdr[9] = 3; // Indexed color.
+  const row = Buffer.alloc(161);
+  row.fill(255, 81);
+  const transparent = Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    chunk('IHDR', ihdr),
+    chunk('PLTE', Buffer.from([0, 0, 0, 255, 0, 0])),
+    chunk('tRNS', Buffer.from([0])),
+    chunk('IDAT', deflateSync(Buffer.concat(Array(64).fill(row)), {level: 9})),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+  await page.goto(url + '/compress/');
+  await picker.setInputFiles({name:'optimized-alpha.png', mimeType:'image/png', buffer:transparent});
+  await run.click();
+  const downloadAlpha = page.waitForEvent('download');
+  await page.locator('#compress-download').click();
+  assert.deepEqual(await readFile(await (await downloadAlpha).path()), transparent);
+  await page.locator('#max-width').selectOption('1200');
+  await run.click();
+  const downloadResize = page.waitForEvent('download');
+  await page.locator('#compress-download').click();
+  const resized = await readFile(await (await downloadResize).path());
+  assert.equal(resized.readUInt32BE(16), 1200, 'Requested resizing must not return the original');
+  const alpha = await page.evaluate(async bytes => {
+    const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], {type:'image/png'}));
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    return [context.getImageData(5, 5, 1, 1).data[3], context.getImageData(1190, 5, 1, 1).data[3]];
+  }, [...resized]);
+  assert.deepEqual(alpha, [0, 255], 'Transparency survives requested resizing');
+
   if (evidence) {
     await page.goto(url + '/compress/');
     await picker.setInputFiles(['12mp.jpg','24mp.jpg','48mp.jpg','wide.jpg','oversize-header.png','animated.png','animated.webp'].map(fixture));
