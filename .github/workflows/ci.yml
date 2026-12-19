@@ -253,6 +253,8 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run check
+      - name: Verify PHOTO analytics privacy (mock only)
+        run: node --test qa/photo-opt-in.test.mjs
       - name: Install browser
         run: |
           browser="${DOC_LARGE_PROFILE}"

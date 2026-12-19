@@ -35,6 +35,7 @@ for group in "$@"; do
       ;;
     routes)
       node qa/d7-directions.mjs --artifacts
+      python3 qa/production-seo.py
       node qa/platform-sw-privacy.mjs dist-photo dist-documents dist-audio dist-video dist-portal dist
       node qa/stage3-order.mjs
       ;;

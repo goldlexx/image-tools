@@ -266,8 +266,17 @@ function buildSeoHead(lang, tool, isNotFound = false) {
 const counter = Number(process.env.VITE_YM_ID);
 // Editors and byte-level verification read local blob URLs. No network host
 // is needed for this, and the stricter document routes remain unchanged.
+const strictPhoto = process.env.VITE_YM_PROFILE === 'photo-opt-in';
+// The vendor selects a regional collector. Only these exact fetch endpoints
+// are necessary for the tested page view and JavaScript goals. Do not open
+// image-based cookie sync, advertising pixels, JSONP, or replay frames.
+const photoWatch = ['mc.yandex.ru', 'mc.yandex.com'].flatMap(host =>
+  [`https://${host}/watch/${counter}`, `https://${host}/watch/${counter}/1`]).join(' ');
 const photoPolicy = (Number.isInteger(counter) && counter > 0
-  ? documentCsp
+  ? strictPhoto ? documentCsp
+      .replace("script-src 'self'", "script-src 'self' https://mc.yandex.ru/metrika/tag.js")
+      .replace("connect-src 'self'", "connect-src 'self' " + photoWatch)
+    : documentCsp
       .replace("script-src 'self'", "script-src 'self' https://mc.yandex.ru")
       .replace("img-src 'self'", "img-src 'self' https://mc.yandex.ru")
       .replace("connect-src 'self'", "connect-src 'self' https://mc.yandex.ru")

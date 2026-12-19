@@ -13,6 +13,9 @@ import { tools } from '../src/tools.ts';
 import { plannedDocumentTools } from '../src/documents/registry.ts';
 const resultDir = resolve(process.env.D1_QA_DIR ?? 'qa-results/d1'); await mkdir(resultDir,{recursive:true});
 const dist=resolve('dist');
+const metricaTag='https://mc.yandex.ru/metrika/tag.js';
+const stubPath=base+'__d1-metrica.js';
+const stubBody='window.__d1Metrica = true; window.__d1YmCalls = []; window.ym = (...a) => window.__d1YmCalls.push(a);';
 const network = { browsers: [], http: [], proxy: [], proxyPhases: [], versions: {} };
 let activeBrowser='setup', phase='setup';
 function logProxy(method,url){network.proxy.push([method,url]);network.proxyPhases.push({browser:activeBrowser,phase,method,url});console.error('DENY PROXY',activeBrowser,phase,method,url);}
@@ -20,6 +23,7 @@ const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'t
 const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
   res.once('finish',()=>network.http.push({url:req.url,method:req.method,status:res.statusCode,dest:req.headers['sec-fetch-dest']}));
+  if(path===stubPath)return res.writeHead(200,{'Content-Type':'application/javascript','Cache-Control':'no-store'}).end(stubBody);
   if(!path.startsWith(base))return res.writeHead(404).end();
   const fp=resolve(dist,'./'+decodeURIComponent(path.slice(base.length))+(path.endsWith('/')?'index.html':''));
   if(!fp.startsWith(dist+sep))return res.writeHead(404).end();
@@ -78,13 +82,35 @@ try {
     };
     observe(ctx);
     page.on('request',r=>requests.push(r.url()));page.on('pageerror',e=>errors.push(String(e)));
-    await ctx.route('https://mc.yandex.ru/**',async route=>{
-      const request=route.request(),frame=request.frame(),url=frame.url();
-      // A mock is allowed only on the two consented PHOTO paths. Any other attempt fails the suite.
-      if(!['/compress/','/photo/'].map(path=>origin+base.slice(0,-1)+path).includes(url)||request.url()!=='https://mc.yandex.ru/metrika/tag.js'){
-        logProxy('UNEXPECTED_MOCK',url+' → '+request.url());await route.abort();return;
+    const allowedPaths=['compress/','photo/'].map(path=>base+path);
+    const stubAttempts=[];
+    await ctx.exposeBinding('__d1RecordMetricaStub',({page:sourcePage},attempt)=>{
+      const source=new URL(sourcePage.url());
+      if(source.origin!==origin||!allowedPaths.includes(source.pathname)||attempt.tag!==metricaTag||attempt.path!==source.pathname||attempt.consent!=='allowed'){
+        logProxy('UNEXPECTED_MOCK',sourcePage.url()+' → '+attempt.tag);return;
       }
-      await route.fulfill({status:200,contentType:'application/javascript',body:'window.__d1Metrica = true; window.__d1YmCalls = []; window.ym = (...a) => window.__d1YmCalls.push(a);'});
+      stubAttempts.push(attempt.path);
+    });
+    // Browser routing may fulfill the JS after Chromium has already started a speculative
+    // CONNECT. Swap only the known positive fixture before native DOM insertion. Leave
+    // all ineligible/unknown attempts visible to the deny proxy and interception below.
+    await ctx.addInitScript(({fixtureOrigin,allowedPaths,metricaTag,stubPath})=>{
+      const append=Element.prototype.append;
+      Element.prototype.append=function(...nodes){
+        const node=nodes.length===1 ? nodes[0] : null;
+        if(node instanceof HTMLScriptElement&&node.src===metricaTag&&location.origin===fixtureOrigin&&
+           allowedPaths.includes(location.pathname)&&!location.search&&!location.hash&&
+           localStorage.getItem('image-tools.analytics-consent.v1')==='allowed'){
+          const attempt={tag:node.src,path:location.pathname,consent:'allowed'};
+          void window.__d1RecordMetricaStub(attempt);
+          node.src=stubPath;
+        }
+        return append.apply(this,nodes);
+      };
+    },{fixtureOrigin:origin,allowedPaths,metricaTag,stubPath});
+    await ctx.route('https://mc.yandex.ru/**',async route=>{
+      logProxy('UNEXPECTED_MOCK',route.request().frame().url()+' → '+route.request().url());
+      await route.abort();
     });
     for(const lang of ['ru','en'])for(const id of ['','photo','documents',...tools.map(t=>t.id)]){
       const rel=(lang==='en'?'/en/':'/')+(id?id+'/':'');
@@ -159,6 +185,7 @@ try {
       await page.goForward();await page.waitForURL(url+'/photo-to-pdf/');await assertPrivate();
       assert(requests.every(r=>r.startsWith(origin+'/')));
     });
+    await record(name,'only the expected consented PHOTO fixtures were remapped',async()=>assert.deepEqual([...new Set(stubAttempts)].sort(),[...allowedPaths].sort()));
     await ctx.close();
     await record(name,'combined SW caches portal only; legacy routes go to network',async()=>{
       const c=await browser.newContext({acceptDownloads:true});const p=await c.newPage();const net=[];c.on('request',r=>net.push(r.url()));
